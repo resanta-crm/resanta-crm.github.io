@@ -110,6 +110,10 @@ test('The compact effectiveness card uses verified plan/fact and keeps monthly c
  assert.match(ui,/Выполнение в даты акции/);
  assert.match(ui,/percent\(total,plan\)/);
  assert.match(ui,/Доступен факт 1С/);
+ assert.match(ui,/Нужна привязка точки к 1С/);
+ assert.match(ui,/План не задан/);
+ assert.match(ui,/По итогу закрытия/);
+ assert.match(ui,/После начала акции/);
  assert.match(ui,/actionCard\(p\)\+effectiveness\(p\)/);
  assert.match(ui,/Math\.max\(x\.plan,x\.fact\)/);
  assert.match(html,/20261112-sales-chart3/);

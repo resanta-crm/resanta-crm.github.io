@@ -139,10 +139,14 @@ function patchCards(){
 }
 function detailFact(p,e){
   const live=window.RESANTA_PROMOTIONS360_V1?.getPromotion(p.id)??S.early.get(p.id);
+  if(live?.completion_source==='closing_report')return {sales:num(live.completion_sales),label:'По итогу закрытия',quality:'good',source:'closing_report'};
+  if(live?.verification==='closing_conflict')return {sales:null,label:'Сверить итог закрытия',quality:'warn'};
+  if(['draft_manager','pending_df','pending_dfs','waiting_manager','approved','rejected'].includes(p.status))return {sales:null,label:'Акция не запущена',quality:'muted'};
+  if(live?.verification==='rejected'||live?.verification==='not_started')return {sales:null,label:'Акция не запущена',quality:'muted'};
   if(live?.confirmed_1c===true)return {sales:num(live.verified_sales),label:live.sales_through?'1С по '+shortDate(live.sales_through):'1С подтверждено',quality:'good'};
   if(live?.time_status==='active'&&e?.sales_source!=='confirmed_manual')return {sales:null,label:'Нужна сверка за даты акции',quality:'warn'};
   if(e?.sales_exact===true&&e.client_match_mode==='client_id'&&!e.manual_conflict&&e.data_quality!=='future')return {sales:num(e.current_sales_1c),label:'1С подтверждено',quality:'good'};
-  if(e?.sales_source==='confirmed_manual'&&!e.manual_conflict&&e.confirmed_sales!=null)return {sales:num(e.confirmed_sales),label:'Подтверждено руководителем',quality:'good'};
+  if(p.status==='completed'&&p.closed_at&&p.closed_by&&p.confirmed_sales!=null&&!e?.manual_conflict)return {sales:num(p.confirmed_sales),label:'По итогу закрытия',quality:'good',source:'closing_report'};
   return {sales:null,label:'Нужна сверка за даты акции',quality:'warn'};
 }
 function moveMonthNote(root){
@@ -179,7 +183,8 @@ function detailHtml(p,e){
   if(!ui?.effectiveness)return '';
   const fact=detailFact(p,e);
   const early=live?.early_shipments;
-  const content=ui.effectiveness({...p,...live,confirmed_1c:fact.sales!=null,verified_sales:fact.sales,early_shipments:early});
+  const content=ui.effectiveness({...p,...live,confirmed_1c:fact.sales!=null&&!fact.source,verified_sales:fact.sales,
+    completion_sales:fact.sales,completion_source:live?.completion_source??fact.source,early_shipments:early});
   const calendar=calendarBreakdownHtml(e);
   const note=calendar?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary><div>'+calendar+'</div></details>':'';
   return '<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132">'+content+note+'</div>';
