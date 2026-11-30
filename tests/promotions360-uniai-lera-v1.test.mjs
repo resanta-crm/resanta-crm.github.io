@@ -106,7 +106,10 @@ test('The compact effectiveness card uses verified plan/fact and keeps monthly c
  assert.match(ui,/missing_start_snapshot:'Нет среза перед началом акции'/);
  assert.match(ui,/Календарный оборот 1С/);
  assert.match(ui,/Точный факт рассчитывается за даты акции/);
- assert.match(ui,/months\.length===1/);
+ assert.match(ui,/Справочный оборот за календарные месяцы/);
+ assert.match(ui,/Выполнение в даты акции/);
+ assert.match(ui,/percent\(total,plan\)/);
+ assert.match(ui,/Доступен факт 1С/);
  assert.match(ui,/actionCard\(p\)\+effectiveness\(p\)/);
  assert.match(ui,/Math\.max\(x\.plan,x\.fact\)/);
  assert.match(html,/20261112-sales-chart3/);
