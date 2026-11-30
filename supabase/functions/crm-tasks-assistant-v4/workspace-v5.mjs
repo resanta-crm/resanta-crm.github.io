@@ -52,14 +52,15 @@ function masterBasis(master,basis){
  return 'Маст-лист · '+quarters+'. '+take(basis,1800);
 }
 
-const rotationHeading='\n\nРотация полки по этой ТТ. ';
+const rotationHeading='\n\nРотация полки по этой ТТ. Проверить движение и обсудить замену с клиентом: ';
+const generatedRotation=/\n\nРотация полки по этой ТТ\. Проверить движение и обсудить замену с клиентом: (?:[^\s,()]+ \([^()\n]+\)(?:, )?)+\./;
 function shelfRotationBasis(basis,rotation,exception=''){
- let original=basis.split(rotationHeading)[0];
+ let original=basis.replace(generatedRotation,'');
  const season=exception?'Основание сезонного исключения руководителя: '+exception:'';
- if(season&&original.endsWith(season))original=original.slice(0,-season.length).trimEnd();
+ if(season)original=original.replace(' '+season,'');
  const rows=Array.isArray(rotation)?rotation.slice(0,3):[];
  const products=rows.map(item=>item.sku+' ('+(item.rotation_reason==='marked_slow'?'отметка «Неликвид»':'одинаковый остаток на сверках с интервалом от 60 дней')+')').join(', ');
- const note=(season?' '+season:'')+(products?rotationHeading+'Проверить движение и обсудить замену с клиентом: '+products+'.':'');
+ const note=(season?' '+season:'')+(products?rotationHeading+products+'.':'');
  return take(original,2000-note.length)+note;
 }
 export function shortlistCandidates(items,analysis,directions,limit=100){
