@@ -88,11 +88,17 @@ begin
  perform public.crm_shelf_visit_save_v6(f.client_id,f.route_id,first_scan,'[{"sku":"67/3/16","status":"in_stock","shelf_qty":3}]');
  perform public.crm_shelf_visit_save_v6(f.client_id,f.route_id,first_scan,'[{"sku":"67/3/16","status":"in_stock","shelf_qty":3}]');
  second_ctx:=public.crm_shelf_visit_context_v6(f.client_id,f.return_route);
- if (second_ctx->>'month_due')::boolean then raise exception 'REPEATED_MONTHLY_CHECK'; end if;
+ if (second_ctx->>'month_due')::boolean or second_ctx->'monthly_items'->0->>'sku' is distinct from '67/3/16'
+ then raise exception 'REPEATED_MONTHLY_CHECK'; end if;
  if not ((public.crm_task_outlet_rules_v6(f.return_route,f.client_id)->'on_shelf') ? '67/3/16') then raise exception 'CURRENT_OUTLET_STOCK'; end if;
  begin
   perform public.crm_shelf_visit_save_v6(f.client_id,f.return_route,gen_random_uuid(),'[{"sku":"67/3/16","status":"in_stock","shelf_qty":3}]');
   raise exception 'REPEATED_MONTHLY_SAVE_ALLOWED';
+ exception when raise_exception then if sqlerrm<>'SHELF_MONTH_DONE' then raise; end if;
+ end;
+ begin
+  perform public.crm_shelf_save_v4(f.client_id,f.return_route,'[{"sku":"67/3/16","shelf_qty":3}]');
+  raise exception 'LEGACY_MONTHLY_SAVE_ALLOWED';
  exception when raise_exception then if sqlerrm<>'SHELF_MONTH_DONE' then raise; end if;
  end;
  perform public.crm_task_profile_v5(f.task_id,'{"role_type":"C","assortment":"Климатическое оборудование","sku_count":100,"sku_our":1}');
