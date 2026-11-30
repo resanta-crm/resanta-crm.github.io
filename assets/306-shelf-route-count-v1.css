@@ -1,5 +1,6 @@
 .crm-shelf-count > summary { cursor: pointer; padding: 4px 0; }
 .crm-shelf-count [data-shelf-badge] { color: #226532; font-size: 13px; }
+.crm-shelf-count [data-shelf-due] { color: #8c4a06; font-weight: 650; }
 .crm-shelf-count [data-shelf-body],
 .crm-shelf-count [data-shelf-rows] { display: grid; gap: 10px; min-width: 0; }
 .crm-shelf-count .shelf-field { display: grid; gap: 4px; margin: 8px 0; }

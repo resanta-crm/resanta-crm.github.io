@@ -45,7 +45,7 @@
   return ({
    SHELF_SCOPE:'Откройте своего клиента из утверждённого маршрута.',
    SHELF_EXCLUDED:'Клиент исключён из пересчёта полки.',
-   SHELF_MONTH_DONE:'Сверка этой точки за месяц уже сохранена. Обновите карточку.',
+   SHELF_MONTH_DONE:'Срок следующего пересчёта ещё не наступил. Обновите карточку.',
    SHELF_INVALID:'Проверьте список артикулов, количества и длину заметки.',
    SHELF_UNKNOWN_SKU:'Один из артикулов отсутствует в прайсе и истории клиента.',
    SHELF_QUANTITY:'Проверьте фактическое количество по отмеченным товарам.',
@@ -121,7 +121,10 @@
    sessions.set(key,state);
   }
   const mounted=hostElements.get(host);
-  if (mounted?.key===key && mounted.revision===state.revision) return;
+  if (mounted?.key===key && mounted.revision===state.revision) {
+   if(context.inVisit)void mounted.load();
+   return;
+  }
   const args = {p_client:client.id,p_route:route.id};
   const panel = document.createElement('details');
   panel.className='visit-sku-panel crm-shelf-count';
@@ -153,13 +156,13 @@
    '<button type="button" class="btn-secondary" data-shelf-action="empty">Наших товаров на полке нет</button></div></div>';
   host.replaceChildren(panel);
   host.hidden=false;
-  hostElements.set(host,{key,revision:state.revision});
+  hostElements.set(host,{key,revision:state.revision,load});
   const get = attr => panel.querySelector('[data-shelf-'+attr+']');
   const button = action => panel.querySelector('[data-shelf-action="'+action+'"]');
   const current = () => profile()?.id===actor.id && hostElements.get(host)?.key===key;
   const search = get('search'), category = get('category'), subgroup = get('subgroup'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
   const pageSize=context.inVisit?6:12;
-  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[];
+  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[], statusKnown=false, loading=false;
   text.value=state.draft.transcript;
   get('note').value=state.draft.note;
 
@@ -259,7 +262,8 @@
    if (state.context?.eligible===false) {host.hidden=true;return;}
    host.hidden=false;
    const data=state.context;
-   const completed=data?.month_due===false;
+   const due=data?.shelf_due??data?.month_due;
+   const completed=due===false;
    get('body').hidden=completed;
    get('month').hidden=!completed;
    const rotation=Array.isArray(data?.rotation)?data.rotation:[];
@@ -268,20 +272,24 @@
     (item.rotation_reason==='marked_slow'?'Отмечен «Неликвид»':'Одинаковый остаток на сверках с интервалом от 60 дней')+
     '. Проверьте движение и обсудите замену с клиентом.</p>').join('');
    const monthlyItems=data?.monthly_items||data?.saved?.items||[];
+   const lastScan=data?.last_scan_at||data?.monthly_at||data?.saved?.at;
    get('month').innerHTML=completed
-    ?'<p>Сверка этой торговой точки за месяц сохранена '+esc(labelDate(data.monthly_at||data.saved?.at))+'.</p>'+
+    ?(lastScan?'<p>Последний пересчёт · '+esc(labelDate(lastScan))+'</p>':'')+
+      (data.next_due_on?'<p>Следующий пересчёт · '+esc(labelDate(data.next_due_on))+'</p>':'')+
       (monthlyItems.length?'<details><summary>Результат сверки · '+monthlyItems.length+' SKU</summary>'+
        monthlyItems.map(item=>'<p>'+esc(item.sku)+' · '+esc(item.product||'')+' · '+esc(statusLabel(item))+
         (item.shelf_qty==null?'':' · '+esc(item.shelf_qty)+' шт.')+'</p>').join('')+'</details>':'')
     :'';
-   if(completed)get('badge').textContent=' · Выполнено за месяц';
-   else if(data?.month_due===true)get('badge').textContent=' · Нужна сверка за месяц';
+   const badge=get('badge');
+   const showReminder=statusKnown&&due===true;
+   badge.textContent=showReminder?' · Пора пересчитать':'';
+   badge.toggleAttribute('data-shelf-due',showReminder);
+   badge.title=showReminder&&data.next_due_on?'Срок с '+labelDate(data.next_due_on):'';
    if(get('excel-box'))get('excel-box').hidden=!(data?.excel_enabled??(Number(client.sku_count)>=100));
    get('source').textContent=data?.legal_history
     ?'Отгрузки 1С по юрлицу. Отметки сохраняются для этой торговой точки.'
     :'История отгрузок из 1С. Отметки сохраняются для этой торговой точки.';
    get('address').textContent=data?.address||route.address||client.address||'';
-   if (data?.saved?.at) get('badge').textContent=' · Сохранена ' + labelDate(data.saved.at);
    get('previous').hidden=!data?.previous?.items?.length;
    if (data?.previous?.items?.length) {
     get('history').innerHTML='<p>'+esc(labelDate(data.previous.at))+'</p>'+data.previous.items.map(item=>
@@ -291,13 +299,19 @@
    showRows();
   }
   async function load() {
+   if(loading)return;
+   loading=true;
    get('load').textContent='Загружаю артикулы из истории 1С…';
    if (state.context) showContext();
    try {
     const data=await rpc('crm_shelf_visit_context_v6',args);
     if (!current()) return;
     const saved=state.context?.saved;
-    state.context=saved?.at && data.eligible && (!data.saved?.at || data.saved.at<saved.at) ? {...data,saved}:data;
+    const latest=data.last_scan_at||data.monthly_at||data.saved?.at;
+    state.context=saved?.at&&data.eligible&&(!latest||Date.parse(latest)<Date.parse(saved.at))
+     ?{...data,saved,shelf_due:false,month_due:false,last_scan_at:saved.at,monthly_items:saved.items,next_due_on:saved.next_due_on}
+     :data;
+    statusKnown=true;
     get('load').textContent='';
     showContext();
     persist(state);
@@ -305,7 +319,7 @@
     if (!current()) return;
     get('load').innerHTML=esc(state.context?'Показана сохранённая история.':reviewMessage(error))+
      ' <button type="button" class="btn-secondary" data-shelf-action="retry">Повторить загрузку</button>';
-   }
+   } finally {loading=false;}
   }
   function setRow(element) {
    const row=element.closest('[data-sku]');
@@ -485,7 +499,8 @@
     const saved=await rpc('crm_shelf_visit_save_v6',{...args,p_request:state.draft.request,p_items:items,
      p_transcript:empty?emptyTranscript:text.value.trim(),p_note:state.draft.note,p_photos:state.draft.photos});
     if (!current()) return;
-    state.context={...(state.context||{eligible:true,items:[]}),saved,month_due:false,monthly_at:saved.at,monthly_items:saved.items};
+    state.context={...(state.context||{eligible:true,items:[]}),saved,shelf_due:false,month_due:false,last_scan_at:saved.at,monthly_items:saved.items,next_due_on:saved.next_due_on};
+    statusKnown=true;
     hostElements.get(host).revision=++state.revision;
     state.draft={items:{},note:'',transcript:'',photos:[]};
     text.value=''; get('note').value=''; get('photos').value='';
@@ -565,7 +580,7 @@
   const matching=routes.filter(item=>eligible(client,item)&&(item.approved||item.review_status==='approved')&&
    item.manager_name===actor.name&&[item.client_id,...(item.linked_client_ids||[])].includes(clientId)&&
    (explicitRouteId?item.id===explicitRouteId:item.visit_date===visitDate));
-  const route=matching.length===1?matching[0]:null;
+  const route=matching.length&&matching.every(item=>item.id===matching[0].id)?matching[0]:null;
   let host=document.getElementById('qv-shelf-count');
   if (!host) {host=document.createElement('div');host.id='qv-shelf-count';anchor.before(host);}
   if (activeRecording?.panel?.parentElement===host) stopRecording();
