@@ -20,10 +20,6 @@ function calendarBreakdown(e){
   const now=(typeof TODAY==='string'?TODAY:new Date().toISOString()).slice(0,7);
   return (Array.isArray(e?.calendar_month_breakdown)?e.calendar_month_breakdown:[]).filter(month=>safe(month.month).slice(0,7)<=now);
 }
-function calendarBreakdownHtml(e){
-  const a=calendarBreakdown(e);if(!a.length)return'';
-  return a.map(x=>'<b>'+esc(monthTitle(x.month))+'</b>: '+esc(money(x.sales))+' / '+esc(num(x.qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт.'+(x.boundary_partial?' <span style="color:var(--am)">(граница акции '+esc(shortDate(x.period_from))+'–'+esc(shortDate(x.period_to))+')</span>':'')).join(' · ');
-}
 function calendarBoundaryNote(e){
   const a=calendarBreakdown(e),partial=a.filter(x=>x?.boundary_partial);
   if(!partial.length)return'';
@@ -185,8 +181,10 @@ function detailHtml(p,e){
   const early=live?.early_shipments;
   const content=ui.effectiveness({...p,...live,confirmed_1c:fact.sales!=null&&!fact.source,verified_sales:fact.sales,
     completion_sales:fact.sales,completion_source:live?.completion_source??fact.source,early_shipments:early});
-  const calendar=calendarBreakdownHtml(e);
-  const note=calendar?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary><div>'+calendar+'</div></details>':'';
+  const months=live?.months??calendarBreakdown(e);
+  const verification=live?.verification??(e.client_match_mode==='no_history'||e.client_match_mode==='name_ambiguous'?'client_id_check':undefined);
+  const note=months.length?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary>'+
+    ui.formatMonths({months,verification})+'</details>':'';
   return '<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132">'+content+note+'</div>';
 }
 async function loadEarly(p){
