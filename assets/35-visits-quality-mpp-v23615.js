@@ -8,7 +8,7 @@
 'use strict';
 if(window.RESANTA_VISITS_QUALITY_MPP_V23615)return;
 
-const VERSION='v23.6.112';
+const VERSION='v23.6.112-visits-single-refresh';
 const REVIEW_TTL_MS=30000;
 const LEGACY_FILTER_STORAGE_KEY='resanta_visits_mpp_filter_v23615';
 let reviewRowsByVisit=new Map();
@@ -59,7 +59,9 @@ async function syncQualityReviews(force=false){
       .order('reviewed_at',{ascending:false})
       .limit(2000);
     if(error)throw error;
-    return installReviewRows(data||[]);
+    const changed=installReviewRows(data||[]);
+    if(changed&&visitsActive())safeRenderVisits();
+    return changed;
   })().catch(e=>{
     console.warn('Visits '+VERSION+' quality review sync:',e?.message||e);
     return false;
@@ -67,13 +69,17 @@ async function syncQualityReviews(force=false){
   return reviewFlight;
 }
 function safeRenderVisits(){
-  try{if(visitsActive()&&typeof renderVisits==='function')renderVisits();}
-  catch(e){console.warn('Visits '+VERSION+' rerender:',e);}
+  if(!visitsActive())return;
+  try{
+    if(typeof window.crmSingleRenderRequestV227327==='function'){
+      window.crmSingleRenderMarkPageV227327?.('visits');
+      window.crmSingleRenderRequestV227327('visits',{reason:'visit-quality-loaded'});
+    }else if(typeof renderVisits==='function')renderVisits();
+  }catch(e){console.warn('Visits '+VERSION+' rerender:',e);}
 }
 async function syncAndRefresh(force=false){
   const changed=await syncQualityReviews(force);
   cleanupLegacyMppFilter();
-  if(changed&&visitsActive())safeRenderVisits();
   return changed;
 }
 
@@ -99,8 +105,7 @@ function installQualityActions(){
   if(typeof closeBase==='function'&&!closeBase.__visitsQualityV236112){
     const wrappedClose=async function(){
       const out=await closeBase.apply(this,arguments);
-      await syncQualityReviews(true);
-      if(visitsActive())safeRenderVisits();
+      await syncAndRefresh(true);
       return out;
     };
     wrappedClose.__visitsQualityV236112=true;
@@ -114,8 +119,7 @@ function installQualityActions(){
       const key=String(visitId||'');
       if(key)reviewRowsByVisit.delete(key);
       const out=await reopenBase.apply(this,arguments);
-      await syncQualityReviews(true);
-      if(visitsActive())safeRenderVisits();
+      await syncAndRefresh(true);
       return out;
     };
     wrappedReopen.__visitsQualityV236112=true;
@@ -138,7 +142,7 @@ function installRenderWrapper(){
     cleanupLegacyMppFilter();
     const out=base.apply(this,arguments);
     cleanupLegacyMppFilter();
-    if(isBoss())syncAndRefresh(false);
+    if(visitsActive()&&isBoss())syncAndRefresh(false);
     return out;
   };
   wrapped.__visitsQualityOnlyV236112=true;
@@ -152,15 +156,10 @@ function install(){
   installQualityLookup();
   installQualityActions();
   installRenderWrapper();
-  if(visitsActive()&&isBoss()){
-    syncAndRefresh(true);
-    try{safeRenderVisits();}catch(_){}
-  }
+  if(visitsActive()&&isBoss())syncAndRefresh(false);
 }
 
-setTimeout(install,250);
-setTimeout(install,1200);
-setTimeout(()=>{cleanupLegacyMppFilter();if(visitsActive()&&isBoss())syncAndRefresh(true);},2200);
+install();
 
 // Compatibility no-op: old callers cannot re-enable the removed filter.
 window.crmSetVisitsMppFilterV23615=function(){cleanupLegacyMppFilter();};

@@ -1,0 +1,22 @@
+name: Workday and Visits performance
+on:
+  pull_request:
+    paths:
+      - 'assets/01-crm-core.js'
+      - 'assets/04-business-analytics.js'
+      - 'assets/35-visits-quality-mpp-v23615.js'
+      - 'tests/workday-visits-performance.test.mjs'
+      - '.github/workflows/workday-visits-performance.yml'
+permissions:
+  contents: read
+jobs:
+  visit-rendering:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix "$RUNNER_TEMP/visits-dom" --ignore-scripts --no-audit --no-fund linkedom@0.18.12
+      - run: CRM_DOM_MODULE="$RUNNER_TEMP/visits-dom/node_modules/linkedom/esm/index.js" node --test tests/workday-visits-performance.test.mjs
