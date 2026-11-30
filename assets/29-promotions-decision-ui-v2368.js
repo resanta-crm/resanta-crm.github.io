@@ -43,20 +43,9 @@ function chainHtml(p){
   }).join('')+'</div>';
 }
 function salesDecisionHtml(p){
-  const m=metric(p),state=periodState(p),plan=num(p.sales_plan);
-  let title='Итог акции',note='',delta='';
-  if(state==='future'){
-    title='Акция ещё не началась';
-    note='Историческая база: '+money(m.base)+'. Факт начнёт считаться после старта акции.';
-  }else if(state==='running'){
-    title='Промежуточный факт 1С: '+money(m.sales);
-    note='Период акции ещё не завершён. Историческая база всей акции: '+money(m.base)+'. Итоговую эффективность сейчас не считаем.';
-  }else{
-    title='Факт продаж: '+money(m.sales);
-    const d=num(m.sales)-num(m.base);delta='<div class="'+(d>=0?'promo-v2368-good':'promo-v2368-bad')+'">Изменение к базе: '+(d>=0?'+':'')+money(d)+'</div>';
-    note='Историческая база: '+money(m.base)+'.';
-  }
-  return '<div class="promo-v2368-box"><div class="promo-v2368-kicker">ПРОДАЖИ</div><div class="promo-v2368-main">'+esc(title)+'</div>'+delta+'<div class="promo-v2368-note">'+esc(note)+'</div><div class="promo-v2368-plan">'+(plan>0?'План: <b>'+money(plan)+'</b> · выполнение '+Math.round(num(m.completion))+'%':'<b>План продаж не задан</b>')+'</div></div>';
+  const plan=num(p.sales_plan);
+  return '<div class="promo-v2368-box"><div class="promo-v2368-kicker">ПЛАН ПРОДАЖ</div><div class="promo-v2368-main">'+
+    (plan>0?money(plan):'План не задан')+'</div></div>';
 }
 function budgetDecisionHtml(p){
   const requested=num(p.requested_budget),b=budgetRow(p);
@@ -65,9 +54,7 @@ function budgetDecisionHtml(p){
   if(!s)return '';
   const before=num(s.free),after=before-requested;
   return '<div class="promo-v2368-box"><div class="promo-v2368-kicker">ЧТО СТАНЕТ С БЮДЖЕТОМ</div><div class="promo-v2368-budget-grid">'
-    +'<div><span>Всего</span><b>'+money(s.total)+'</b></div>'
-    +'<div><span>Потрачено</span><b>'+money(s.spent)+'</b></div>'
-    +'<div><span>Уже резерв</span><b>'+money(s.reserved)+'</b></div>'
+    +'<div><span>Свободно</span><b>'+money(before)+'</b></div>'
     +'<div class="request"><span>Эта заявка</span><b>− '+money(requested)+'</b></div>'
     +'<div class="after"><span>Останется</span><b>'+money(after)+'</b></div>'
     +'</div>'+(after<0?'<div class="promo-v2368-bad">⚠ Заявка превышает свободный бюджет на '+money(Math.abs(after))+'</div>':'')+'</div>';
@@ -80,7 +67,8 @@ function approvalDecisionHtml(p){
   return '<div class="promo-v2368-decision">'
     +'<div class="promo-v2368-title">'+(a?'Сейчас нужно решение: '+esc(a.stage):'Маршрут согласования')+'</div>'
     +chainHtml(p)
-    +'<div class="promo-v2368-what"><div><span>Клиент</span><b>'+esc(p.client_name||'—')+'</b></div><div><span>Менеджер</span><b>'+esc(p.manager_name||'—')+'</b></div><div><span>Период</span><b>'+esc(p.start_date||'—')+' → '+esc(p.end_date||'—')+'</b></div><div><span>Запрашиваемый бюджет</span><b>'+money(p.requested_budget)+'</b></div></div>'
+    +'<div class="promo-v2368-what"><div><span>Клиент</span><b>'+esc(p.client_name||'—')+'</b></div><div><span>Менеджер</span><b>'+esc(p.manager_name||'—')+'</b></div><div><span>Период</span><b>'+esc(p.start_date||'—')+' → '+esc(p.end_date||'—')+'</b></div></div>'
+    +(p.goal?'<div class="promo-v2368-line"><b>Цель:</b> '+esc(p.goal)+'</div>':'')
     +(p.mechanics?'<div class="promo-v2368-line"><b>Механика:</b> '+esc(p.mechanics)+'</div>':'')
     +(scopeText(p)?'<div class="promo-v2368-line"><b>Товары:</b> '+esc(scopeText(p))+'</div>':'')
     +'<div class="promo-v2368-two">'+salesDecisionHtml(p)+budgetDecisionHtml(p)+'</div>'
@@ -90,9 +78,11 @@ function approvalDecisionHtml(p){
     +'</div>';
 }
 function hideApprovalNoise(body,p){
-  const st=actualStatus(p);if(!['draft_manager','pending_df','pending_dfs','approved','waiting_manager'].includes(st))return;
+  const reviewing=['draft_manager','pending_df','pending_dfs','approved','waiting_manager'].includes(actualStatus(p));
+  body.classList.toggle('promo-reviewing',reviewing);
+  if(!reviewing)return;
   body.querySelectorAll('.promo-grid').forEach((x,i)=>{if(i===0)x.style.display='none';});
-  body.querySelectorAll('.card').forEach(c=>{const t=String(c.textContent||'').trim();if(/^Оценка:/i.test(t)||/Фотографии/i.test(t)||/^Итоговый отчёт/i.test(t))c.style.display='none';});
+  body.querySelectorAll('.card').forEach(c=>{const t=String(c.textContent||'').trim();if(/^(Оценка:|Маршрут согласования|Цель:|Итоговый отчёт)/i.test(t)||/Фотографии/i.test(t))c.style.display='none';});
   body.querySelectorAll('button').forEach(btn=>{const t=String(btn.textContent||'').trim();if(/Добавить расход|Итоговый отчёт|Финально согласовать|Согласовать ДФ|Взять в работу|Отклонить/i.test(t)){const wrap=btn.parentElement;if(wrap&&wrap.querySelectorAll('button').length>=2)wrap.style.display='none';}});
 }
 function decorateDetail(id){

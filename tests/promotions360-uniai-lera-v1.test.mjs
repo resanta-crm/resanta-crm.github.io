@@ -43,7 +43,7 @@ test('overview is sourced from a single scoped server RPC not client 1C history'
  assert.match(sql,/financial_roi_available',false/);
  assert.match(sql,/p\.manager_name=actor\.name/);
  assert.match(ui,/План \/ факт по менеджерам/);
- assert.match(ui,/План акции/);
+ assert.match(ui,/План и факт по акции/);
  assert.match(ui,/Поручения Леры/);
 });
 test('feature flag and legacy approvals remain available',()=>{
@@ -94,13 +94,13 @@ test('the overview has readable numbers without the briefing and redundant label
   assert.ok(!ui.includes(text),text);
  }
  assert.match(ui,/<th scope="col">Факт 1С<\/th>/);
- assert.match(ui,/Сверено '\+x.confirmed/);
+ assert.match(ui,/x.confirmed\+' из '\+x.total/);
 });
 
 test('Sales charts show verified plan/fact, numeric BYN labels and separate monthly context',()=>{
  assert.match(ui,/function salesPlanChart\(p\)/);
- assert.match(ui,/Нужна сверка 1С/);
- assert.match(ui,/Сумма показанных месяцев/);
+ assert.match(ui,/missing_start_snapshot:'Нет среза перед началом акции'/);
+ assert.match(ui,/Календарный оборот 1С/);
  assert.match(ui,/Точный факт рассчитывается за даты акции/);
  assert.match(ui,/months\.length===1/);
  assert.match(ui,/salesPlanChart\(p\)\+'/);
@@ -115,4 +115,10 @@ test('sales explanations and Lera actions start collapsed, with no standalone re
  assert.match(ui,/pointerenter/);
  assert.match(ui,/taskRows.length\?'<details/);
  assert.match(ui,/data-p360-action/);
+});
+
+test('the current promotion fact discloses its date and monthly turnover is collapsed',()=>{
+ assert.match(ui,/<h2>Акции<\/h2>/);
+ assert.match(ui,/p\.sales_through\?'1С по '/);
+ assert.match(ui,/<details><summary>Календарный оборот 1С<\/summary>/);
 });
