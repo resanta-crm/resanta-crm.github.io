@@ -6,7 +6,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_PAYMENT_REGISTRY_V23623)return;
-const V='v23.6.377-history360';
+const V='v23.6.377-executor-queue';
 const $=id=>document.getElementById(id);
 const safe=v=>String(v??'');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -17,7 +17,35 @@ function localRole(){try{return String(currentProfile?.role||window.currentProfi
 function localEmail(){try{return String(currentProfile?.email||window.currentProfile?.email||'').toLowerCase()}catch(_){return''}}
 function localMaybeAllowed(){const r=localRole(),e=localEmail();return r==='boss'||r==='office_manager'||r==='payment_executor'||e==='payushin_ar@resanta.ru'||e==='sidarovich_kn@resanta.ru'||e==='nesterov_py@resanta.ru'}
 async function rpc(name,args={}){const d=dbx();if(!d)throw new Error('Соединение с базой ещё не готово');const {data,error}=await d.rpc(name,args);if(error)throw error;return data}
-let ctx=null,dash=null,month=new Date().toISOString().slice(0,7)+'-01',status='',search='',expenseType='',showArticleSummary=false,flight=null,installed=false,executorDefaultApplied=false,registryExpanded=null,escapeWired=false,historyRequest=0;
+async function boundedRpc(name,args={},retryAuth=false){
+ const d=dbx();if(!d)throw new Error('Соединение с базой ещё не готово');
+ const controller=new AbortController();
+ const factory=()=>{const query=d.rpc(name,args);return query?.abortSignal?query.abortSignal(controller.signal):query};
+ let timer;
+ const deadline=new Promise((_,reject)=>{
+  timer=setTimeout(()=>{reject(new Error('Сервер не ответил вовремя.'));controller.abort()},12000);
+ });
+ try{
+  const request=retryAuth&&typeof window.crmAuthRetryV236166==='function'?window.crmAuthRetryV236166(factory):factory();
+  const {data,error}=await Promise.race([request,deadline]);if(error)throw error;return data;
+ }finally{clearTimeout(timer)}
+}
+const readRpc=(name,args)=>boundedRpc(name,args,true);
+const currentMonth=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit'}).format(new Date())+'-01';
+function actorKey(){try{return String(currentProfile?.id||localEmail())}catch(_){return localEmail()}}
+let actor='',ctx=null,dash=null,month=currentMonth(),status='',search='',expenseType='',showArticleSummary=false;
+let flight=null,contextFlight=null,registryExpanded=null,escapeWired=false,historyRequest=0;
+let dashRequest=0,rowsRequest=0,lastRefresh=0,paymentNotice='',pendingPayment=null,monthChosen=false;
+
+function syncActor(){
+ const id=actorKey();
+ if(id===actor)return id;
+ actor=id;ctx=null;dash=null;month=currentMonth();status='';search='';expenseType='';
+ showArticleSummary=false;flight=null;contextFlight=null;registryExpanded=null;
+ dashRequest++;rowsRequest++;historyRequest++;lastRefresh=0;paymentNotice='';pendingPayment=null;monthChosen=false;
+ $('payreg-v23623')?.replaceChildren();
+ return id;
+}
 function dateRu(v){if(!v)return'—';try{return new Date(String(v)+'T00:00:00').toLocaleDateString('ru-RU')}catch(_){return String(v)}}
 function monthLabel(v){try{return new Date(String(v)+'T00:00:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}catch(_){return String(v)}}
 const EXPENSE_TYPES=[
@@ -93,19 +121,25 @@ function ensureDom(){
  if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-payment-registry';nav.style.display='none';nav.innerHTML='<span class="icon">💳</span> Безналичные оплаты';nav.onclick=()=>{try{goPage('payment-registry','Безналичные оплаты')}catch(_){}setTimeout(()=>open(true),0)};const anchor=$('nav-budgets')||$('nav-payments')||$('nav-debt')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
  let page=$('page-payment-registry');
  if(!page){page=document.createElement('div');page.className='page';page.id='page-payment-registry';page.innerHTML='<div id="payreg-v23623"><div class="page-title">💳 Безналичные оплаты</div><div class="card">Загрузка…</div></div>';($('main-content')||document.querySelector('.main'))?.appendChild(page)}
- installed=true;
 }
 function statusName(s){return ({draft:'Черновик',submitted:'Ждёт Паюшина',approved:'К оплате',paid:'Оплачено',rejected:'Отклонено',imported:'Перенесено из Excel'})[s]||s}
 function statusClass(s){return 'st-'+s}
 function kpi(label,val,sub='',cls=''){return `<div class="pr-kpi"><small>${esc(label)}</small><b class="${cls}">${val}</b>${sub?`<div class="sub">${sub}</div>`:''}</div>`}
 function paymentTabs(){return ctx?.can_pay?[['approved','К оплате'],['paid','Оплачено'],['','Все']]:[['','Все'],['submitted','Ждут Паюшина'],['approved','К оплате'],['paid','Оплачено'],['imported','Перенесено'],['rejected','Отклонено'],['draft','Черновики']]}
-async function getContext(){
- ctx=await rpc('payment_registry_context_v1',{});
- if(ctx?.can_pay&&!executorDefaultApplied){status='approved';executorDefaultApplied=true}
- return ctx
+function getContext(){
+ if(ctx)return Promise.resolve(ctx);
+ if(contextFlight)return contextFlight;
+ const id=actor;
+ const request=readRpc('payment_registry_context_v1').then(data=>{
+  if(actor!==id||actorKey()!==id)return null;
+  ctx=data;if(ctx?.can_pay)status='approved';
+  return ctx;
+ });
+ contextFlight=request;
+ return request.finally(()=>{if(contextFlight===request)contextFlight=null});
 }
-async function loadDash(){dash=await rpc('payment_registry_dashboard_v2',{p_month:month,p_expense_type:expenseType||null});return dash}
-async function loadRows(){return await rpc('payment_registry_list_v2',{p_month:month,p_status:status||null,p_search:search,p_expense_type:expenseType||null,p_limit:500,p_offset:0})}
+function loadDash(){return readRpc('payment_registry_dashboard_v2',{p_month:month,p_expense_type:expenseType||null});}
+function loadRows(){return readRpc('payment_registry_list_v2',{p_month:month,p_status:status||null,p_search:search,p_expense_type:expenseType||null,p_limit:500,p_offset:0});}
 function dateTimeRu(value){if(!value)return'—';const d=new Date(value);return isNaN(d.getTime())?'—':d.toLocaleString('ru-RU',{timeZone:'Europe/Minsk',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}
 function overview(d){
  const total=n(d.total_amount),approved=n(d.approved_amount),paid=n(d.paid_amount),submitted=n(d.submitted_amount);
@@ -159,8 +193,8 @@ async function openHistory(id){
  overlay.querySelector('[data-history-close]').onclick=closeHistory;
  overlay.onclick=e=>{if(e.target===overlay)closeHistory()};
  try{
-  const data=await rpc('payment_registry_history_v1',{p_id:id});
-  if(overlay.hidden||request!==historyRequest)return;
+  const data=await readRpc('payment_registry_history_v1',{p_id:id});
+  if(overlay.hidden||request!==historyRequest||!overlay.isConnected||actorKey()!==actor)return;
   overlay.innerHTML='<div class="pr-history-sheet" role="dialog" aria-modal="true" aria-label="История платежа">'+historyView(data)+'</div>';
   overlay.querySelector('[data-history-close]').onclick=closeHistory;
   overlay.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));
@@ -174,10 +208,11 @@ function renderShell(){
  const d=dash||{};const root=$('payreg-v23623');
  root.innerHTML=`<div class="pr-head"><div><div class="page-title" style="margin-bottom:4px">💳 Реестр безналичных оплат</div><div class="pr-muted">Цепочка: ОМ загружает счёт → Паюшин согласовывает/отклоняет → Нестеров оплачивает → факт оплаты виден в реестре. Сидарович видит весь реестр и аналитику по статьям.</div></div><div class="pr-month"><div><label style="font-size:10px;color:var(--sub);font-weight:700">МЕСЯЦ</label><input id="pr-month" type="month" value="${esc(String(month).slice(0,7))}"></div><div><label style="font-size:10px;color:var(--sub);font-weight:700">СТАТЬЯ РАСХОДОВ</label><select id="pr-expense-filter">${expenseOptions(expenseType,true)}</select></div><button class="pr-btn" id="pr-refresh">↻ Обновить</button></div></div>
  <div class="pr-kpis">${kpi(expenseType?'Всего · '+(d.expense_label||expenseLabel(expenseType)):'Всего в реестре',money(d.total_amount),`${d.total_count||0} платежей`)}${kpi('Ждёт решения Паюшина',money(d.submitted_amount),`${d.submitted_count||0} платежей`,'pr-warn')}${kpi('К оплате Нестерову',money(d.approved_amount),`${d.approved_count||0} платежей${n(d.carryover_approved_count)?' · перенос: '+d.carryover_approved_count:''}`,'pr-blue')}${kpi('Оплачено',money(d.paid_amount),`${d.paid_count||0} платежей`,'pr-good')}</div>
+ <div id="pr-feedback" role="status">${esc(paymentNotice)}</div>
  ${overview(d)}${articleSummaryHtml(d)}${recipientsHtml(d)}
  ${ctx?.can_create?createForm():''}<details id="pr-rows-toggle" class="pr-section" ${registryExpanded===null?(ctx?.can_create||ctx?.can_pay||n(d.submitted_count)>0?'open':''):registryExpanded?'open':''}><summary>Платежи и история · ${n(d.total_count)} записей</summary><div class="pr-section-content"><div class="pr-tools"><div class="pr-tabs">${paymentTabs().map(([v,t])=>`<button class="pr-tab ${status===v?'active':''}" data-status="${v}">${t}</button>`).join('')}</div><input id="pr-search" placeholder="Поиск по назначению / поставщику / статье / участнику" value="${esc(search)}"><button class="pr-btn" id="pr-find">Найти</button></div><div id="pr-body"><div class="card">Загрузка списка…</div></div></div></details><div id="pr-history-overlay" class="pr-history-overlay" hidden></div>`;
- $('pr-rows-toggle').ontoggle=()=>{registryExpanded=$('pr-rows-toggle').open};
- $('pr-month').onchange=()=>{month=$('pr-month').value+'-01';open(true)};$('pr-expense-filter').onchange=()=>setExpenseType($('pr-expense-filter').value);$('pr-refresh').onclick=()=>open(true);if($('pr-summary-toggle'))$('pr-summary-toggle').onclick=()=>{showArticleSummary=!showArticleSummary;renderShell()};root.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));$('pr-find').onclick=()=>{search=$('pr-search').value.trim();renderRows()};$('pr-search').onkeydown=e=>{if(e.key==='Enter')$('pr-find').click()};root.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>{status=b.dataset.status;root.querySelectorAll('[data-status]').forEach(x=>x.classList.toggle('active',x.dataset.status===status));renderRows()});
+ $('pr-rows-toggle').ontoggle=e=>{if(e.currentTarget.isConnected)registryExpanded=e.currentTarget.open};
+ $('pr-month').onchange=()=>{monthChosen=!!$('pr-month').value;month=monthChosen?$('pr-month').value+'-01':currentMonth();open(true)};$('pr-expense-filter').onchange=()=>setExpenseType($('pr-expense-filter').value);$('pr-refresh').onclick=()=>open(true);if($('pr-summary-toggle'))$('pr-summary-toggle').onclick=()=>{showArticleSummary=!showArticleSummary;renderShell()};root.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));$('pr-find').onclick=()=>{search=$('pr-search').value.trim();renderRows()};$('pr-search').onkeydown=e=>{if(e.key==='Enter')$('pr-find').click()};root.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>{status=b.dataset.status;root.querySelectorAll('[data-status]').forEach(x=>x.classList.toggle('active',x.dataset.status===status));renderRows()});
  if(ctx?.can_create){$('pr-create-submit').onclick=createAndSubmit;$('pr-create-draft').onclick=()=>createPayment(false)}
  renderRows();
 }
@@ -189,18 +224,95 @@ function createAndSubmit(){return createPayment(true)}
 async function openFile(path){try{const d=dbx();const {data,error}=await d.storage.from('payment-invoices').createSignedUrl(path,300);if(error)throw error;window.open(data.signedUrl,'_blank','noopener')}catch(e){alert('Не удалось открыть документ: '+(e?.message||e))}}
 async function decide(id,approve){let comment='';if(!approve){comment=prompt('Причина отклонения:')||'';if(!comment.trim())return}else comment=prompt('Комментарий к согласованию (необязательно):')||'';try{await rpc('payment_registry_decide_v1',{p_id:id,p_approve:approve,p_comment:comment||null});await open(true)}catch(e){alert('Не удалось обработать заявку: '+(e?.message||e))}}
 async function submitDraft(id){try{await rpc('payment_registry_submit_v1',{p_id:id});await open(true)}catch(e){alert('Не удалось отправить заявку: '+(e?.message||e))}}
-async function markPaid(id){
- if(!confirm('Подтвердить, что этот счёт реально оплачен?'))return;
- const comment=prompt('Комментарий / номер платёжного поручения (необязательно):')||'';
- try{
-  await rpc('payment_registry_mark_paid_v1',{p_id:id,p_comment:comment.trim()||null});
+function markPaid(id){
+ if(!ctx?.can_pay||!id||pendingPayment)return;
+ const overlay=$('pr-history-overlay');if(!overlay)return;
+ const scope=actor;
+ historyRequest++;overlay.hidden=false;
+ overlay.innerHTML='<div class="pr-history-sheet" role="dialog" aria-modal="true" aria-label="Подтверждение оплаты">'+
+  '<div class="pr-history-head"><h2>Подтвердить оплату</h2><button type="button" class="pr-btn" data-history-close>✕ Закрыть</button></div>'+
+  '<p>Подтвердите только уже оплаченный счёт.</p><label for="pr-paid-comment">Комментарий или номер платёжного поручения</label>'+
+  '<input id="pr-paid-comment" maxlength="500" style="display:block;width:100%;padding:8px;margin:6px 0 12px">'+
+  '<button class="pr-btn good" type="button" id="pr-confirm-paid">Подтвердить оплату</button></div>';
+ overlay.querySelector('[data-history-close]').onclick=closeHistory;
+ overlay.onclick=e=>{if(e.target===overlay)closeHistory()};
+ const button=$('pr-confirm-paid');
+ button.onclick=async()=>{
+  if(pendingPayment||actorKey()!==scope)return;
+  const comment=$('pr-paid-comment').value.trim();
+  pendingPayment={id,scope};button.disabled=true;
+  try{
+   const result=await boundedRpc('payment_registry_mark_paid_v1',{p_id:id,p_comment:comment||null});
+   if(!result?.ok||result.status!=='paid')throw new Error('Сервер не подтвердил отметку');
+   if(actorKey()!==scope)return;
+   paymentNotice='Оплата отмечена. Счёт перемещён во вкладку «Оплачено».';
+   document.querySelector('#pr-body [data-paid="'+CSS.escape(id)+'"]')?.closest('tr')?.remove();
+  }catch(e){
+   if(actorKey()!==scope)return;
+   paymentNotice='Не удалось подтвердить отметку оплаты. Проверяем статус в очереди.';
+  }finally{
+   if(pendingPayment?.scope===scope)pendingPayment=null;
+  }
+  if(actorKey()!==scope)return;
+  closeHistory();
+  const feedback=$('pr-feedback');if(feedback)feedback.textContent=paymentNotice;
   await open(true);
- }catch(e){alert('Не удалось отметить оплату: '+(e?.message||e))}
+ };
 }
-async function renderRows(){const body=$('pr-body');if(!body)return;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await loadRows(),rows=Array.isArray(data?.rows)?data.rows:[];if(!rows.length){body.innerHTML='<div class="pr-table-wrap"><div class="pr-empty">По выбранному фильтру платежей нет.</div></div>';return}body.innerHTML=`<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Статус / действие</th><th>Дата / срок</th><th>Получатель / статья</th><th>Сумма</th><th>Срок оплаты</th><th>Документы</th><th>История</th><th>Действие</th></tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`;body.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));body.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));body.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>decide(b.dataset.approve,true));body.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.reject,false));body.querySelectorAll('[data-submit]').forEach(b=>b.onclick=()=>submitDraft(b.dataset.submit));body.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>markPaid(b.dataset.paid));body.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>openHistory(b.dataset.history))}catch(e){body.innerHTML='<div class="card" style="color:#991B1B">Не удалось загрузить реестр: '+esc(e?.message||e)+'</div>'}}
+async function renderRows(){const body=$('pr-body');if(!body)return;const request=++rowsRequest;const current=()=>request===rowsRequest&&body.isConnected&&actorKey()===actor;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await loadRows(),rows=Array.isArray(data?.rows)?data.rows:[];if(!current())return;if(!rows.length){body.innerHTML='<div class="pr-table-wrap"><div class="pr-empty">По выбранному фильтру платежей нет.</div></div>';return}body.innerHTML=`<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Статус / действие</th><th>Дата / срок</th><th>Получатель / статья</th><th>Сумма</th><th>Срок оплаты</th><th>Документы</th><th>История</th><th>Действие</th></tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`;body.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));body.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));body.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>decide(b.dataset.approve,true));body.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.reject,false));body.querySelectorAll('[data-submit]').forEach(b=>b.onclick=()=>submitDraft(b.dataset.submit));body.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>markPaid(b.dataset.paid));body.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>openHistory(b.dataset.history))}catch(e){if(!current())return;body.innerHTML='<div class="card" role="status">Не удалось загрузить платежи. '+esc(e?.message||e)+' <button type="button" class="pr-btn" id="pr-retry-list">Повторить</button></div>';$('pr-retry-list').onclick=renderRows}}
 function rowHtml(r){const cat=r.category==='drivers'?'🚚 Водитель / перевозчик':'🧾 Прочий платёж';const carry=r.is_carryover?`<div class="pr-carry">↪ не оплачен · перенос с ${esc(monthLabel(r.month))}</div>`:'';const files=Array.isArray(r.files)?r.files:[];const fileHtml=files.length?`<div class="pr-files">${files.map(f=>`<button class="pr-file" data-file="${esc(f.storage_path)}">📎 ${esc(f.original_name)}</button>`).join('')}</div>`:'<span class="pr-muted">нет документов</span>';let action='—';if(ctx?.can_approve&&r.status==='submitted')action=`<button class="pr-btn good" data-approve="${r.id}">✓ Согласовать</button> <button class="pr-btn bad" data-reject="${r.id}">✕ Отклонить</button>`;else if(ctx?.can_pay&&r.status==='approved')action=`<button class="pr-btn good" data-paid="${r.id}">✓ Оплачено</button>`;else if(ctx?.can_create&&r.status==='draft')action=`<button class="pr-btn primary" data-submit="${r.id}">Отправить Паюшину</button>`;let history=`<button type="button" class="pr-history-btn" data-history="${esc(r.id)}">🕘 История</button><div class="pr-muted" style="margin-top:5px">${esc(statusName(r.status))}</div>`;const label=r.expense_label||expenseLabel(r.expense_type);const comment=safe(r.creator_comment).trim();const duplicate=comment.toLowerCase()===safe(label).toLowerCase();return `<tr><td><span class="pr-status ${statusClass(r.status)}">${esc(statusName(r.status))}</span>${carry}${action&&action!=='—'?`<div class="pr-inline-action">${action}</div>`:''}</td><td>${dateRu(r.document_date)}<div class="pr-muted">${cat}</div><div class="pr-muted" style="margin-top:4px">Срок: ${dateRu(r.due_date)}</div></td><td><b>${esc(r.description)}</b><div style="margin-top:3px"><button class="pr-article-link" data-expense="${esc(r.expense_type||'other')}">${esc(label)}</button></div>${comment&&!duplicate?`<div class="pr-muted" style="margin-top:3px">${esc(comment)}</div>`:''}</td><td><b>${money(r.amount,r.currency)}</b></td><td>${dateRu(r.due_date)}</td><td>${fileHtml}</td><td>${history}</td><td>${action}</td></tr>`}
-async function open(force=false){ensureDom();if(!localMaybeAllowed())return;const nav=$('nav-payment-registry');if(flight&&!force)return flight;flight=(async()=>{try{if(!ctx)await getContext();if(nav)nav.style.display=ctx?.can_view?'flex':'none';if(!ctx?.can_view)return;dash=await loadDash();renderShell()}catch(e){if(nav)nav.style.display='none';const root=$('payreg-v23623');if(root)root.innerHTML='<div class="page-title">💳 Безналичные оплаты</div><div class="card" style="color:#991B1B">'+esc(e?.message||e)+'</div>'}finally{flight=null}})();return flight}
-function install(){ensureDom();if(!localMaybeAllowed())return;getContext().then(c=>{ctx=c;const nav=$('nav-payment-registry');if(nav)nav.style.display=c?.can_view?'flex':'none';if($('page-payment-registry')?.classList.contains('active')&&c?.can_view)open(true)}).catch(()=>{})}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();[500,1200,2500].forEach(ms=>setTimeout(install,ms));
-window.RESANTA_PAYMENT_REGISTRY_V23623=Object.freeze({version:V,historyRPC:'payment_registry_history_v1',unifiedDashboard:true,lazy:true,noPolling:true,noMutationObserver:true,workflow:'OM->Payushin approval->Nesterov payment',payushinOnlyApproval:true,nesterovOnlyPayment:true,sidorovichView:true,expenseAnalytics:true,expenseFilter:true,recipientBreakdown:true,serverAggregates:true,compactNoHorizontalScroll:true,nesterovDefaultQueue:'approved',openApprovedCarryover:true,mobileCards:true});
+function showLoadingError(message){
+ const root=$('payreg-v23623');if(!root)return;
+ const retry=' <button type="button" class="pr-btn" id="pr-retry">Повторить</button>';
+ const feedback=$('pr-feedback');
+ if(feedback)feedback.innerHTML=esc(message)+retry;
+ else root.innerHTML='<div class="page-title">💳 Безналичные оплаты</div><div class="card" role="status">'+esc(message)+retry+'</div>';
+ $('pr-retry').onclick=()=>open(true);
+}
+function open(force=false){
+ ensureDom();
+ const scope=syncActor();
+ if(!scope||!localMaybeAllowed()){
+  const nav=$('nav-payment-registry');if(nav)nav.style.display='none';
+  return Promise.resolve(false);
+ }
+ if(flight&&!force)return flight;
+ if(pendingPayment)return Promise.resolve(false);
+ const nav=$('nav-payment-registry');
+ if(nav)nav.style.display='flex';
+ const request=++dashRequest;
+ const current=()=>request===dashRequest&&actorKey()===scope;
+ const root=$('payreg-v23623');
+ if(root&&!root.firstElementChild)root.innerHTML='<div class="page-title">💳 Безналичные оплаты</div><div class="card" role="status">Загружаю реестр…</div>';
+ const started=(async()=>{
+  try{
+   const access=await getContext();if(!current())return false;
+   if(!access?.can_view){showLoadingError('Нет доступа к реестру оплат.');return false}
+   const data=await loadDash();if(!current())return false;
+   dash=data;lastRefresh=Date.now();renderShell();return true;
+  }catch(e){
+   if(current())showLoadingError('Не удалось обновить реестр. '+(e?.message||e));
+   return false;
+  }
+ })();
+ flight=started;
+ return started.finally(()=>{if(flight===started)flight=null});
+}
+function install(){
+ ensureDom();if(!syncActor()||!localMaybeAllowed())return;
+ if($('page-payment-registry')?.classList.contains('active')){if(!dash)open();return}
+ getContext().then(access=>{if(access&&$('nav-payment-registry'))$('nav-payment-registry').style.display=access.can_view?'flex':'none'}).catch(()=>{});
+}
+function refreshOnReturn(){
+ if(localRole()!=='payment_executor'||!$('page-payment-registry')?.classList.contains('active')||
+    $('pr-history-overlay')?.hidden===false||Date.now()-lastRefresh<15000)return;
+ if(!monthChosen)month=currentMonth();
+ open();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+[500,1200,2500].forEach(ms=>setTimeout(install,ms));
+window.addEventListener('pageshow',refreshOnReturn);
+window.addEventListener('focus',refreshOnReturn);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshOnReturn()});
+window.RESANTA_PAYMENT_REGISTRY_V23623=Object.freeze({version:V,prepare:ensureDom,open,historyRPC:'payment_registry_history_v1',unifiedDashboard:true,lazy:true,noPolling:true,noMutationObserver:true,workflow:'OM->Payushin approval->Nesterov payment',payushinOnlyApproval:true,nesterovOnlyPayment:true,sidorovichView:true,expenseAnalytics:true,expenseFilter:true,recipientBreakdown:true,serverAggregates:true,compactNoHorizontalScroll:true,nesterovDefaultQueue:'approved',openApprovedCarryover:true,mobileCards:true});
 })();

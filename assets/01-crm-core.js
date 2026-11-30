@@ -2392,6 +2392,15 @@ async function startApp() {
   document.getElementById('app').style.display='flex';
   document.getElementById('user-name').textContent = currentProfile?.name||currentUser?.email||'...';
   document.getElementById('topbar-title').textContent = 'CRM · '+(currentProfile?.region||'');
+  if(String(currentProfile?.role||'').toLowerCase()==='payment_executor'){
+    document.getElementById('loading-overlay').style.display='none';
+    if(!window.RESANTA_PAYMENT_REGISTRY_V23623?.open||!window.RESANTA_PAYMENT_EXECUTOR_ONLY_V23692?.start){
+      await window.crmPerformanceLoadPageV23657?.('payment-registry');
+    }
+    await window.RESANTA_PAYMENT_EXECUTOR_ONLY_V23692?.start?.();
+    return;
+  }
+
   // Calendar v2: all active CRM accounts except explicitly excluded Nesterov.
   const calendarPilotNav=document.getElementById('nav-meeting-planner');
   if(calendarPilotNav)calendarPilotNav.style.display=(currentUser?.id && currentUser.id!=='bcc330b8-9100-4c60-b87f-22a36988fc97' &&

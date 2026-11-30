@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'assets/38-payment-registry-v23623.js'
+      - 'assets/76-payment-executor-only-v23692.js'
       - 'index.html'
       - 'supabase/migrations/*payment_registry_history*'
       - 'tests/payment-registry-360-history.test.mjs'
@@ -10,6 +11,7 @@ on:
   push:
     paths:
       - 'assets/38-payment-registry-v23623.js'
+      - 'assets/76-payment-executor-only-v23692.js'
       - 'index.html'
       - 'supabase/migrations/*payment_registry_history*'
       - 'tests/payment-registry-360-history.test.mjs'
@@ -27,4 +29,5 @@ jobs:
           node-version: '22'
       - run: |
           node --check assets/38-payment-registry-v23623.js
-          node --test tests/payment-registry-360-history.test.mjs
+          npm install --prefix "$RUNNER_TEMP/payment-registry-dom" --ignore-scripts --no-audit --no-fund linkedom@0.18.12
+          CRM_DOM_MODULE="$RUNNER_TEMP/payment-registry-dom/node_modules/linkedom/esm/index.js" node --test tests/payment-registry-360-history.test.mjs
