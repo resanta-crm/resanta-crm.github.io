@@ -108,3 +108,65 @@ test('confirmed director outcome is used in both direction and exact SKU proposa
  }
  assert.deepEqual(h.calls,[]);
 });
+
+test('an approved route is a complete request, and empty saved plans can be repaired without a paid replay',async()=>{
+ const sku='75/6/1',fullReturn='75/6/2',onShelf='75/6/3';
+ const h=setup('Рабочий',{
+  purchase_history:[{sku,month:'2026-10-01',qty:17,revenue:1200}],
+  price_list:[sku,fullReturn,onShelf].map(sku=>({sku,product:'Шлифмашина '+sku,subgroup:'Инструмент'})),
+  stock_balances:[sku,fullReturn,onShelf].map(sku=>({sku,qty_avail:5,report_date:new Date().toISOString().slice(0,10)})),
+  outletRules:{on_shelf:[onShelf],history:[
+   {sku,shipped:20,returned:3,kept_pct:85,eligible:true},
+   {sku:fullReturn,shipped:20,returned:20,kept_pct:0,eligible:false},
+   {sku:onShelf,shipped:20,returned:0,kept_pct:100,eligible:true}
+  ]}
+ });
+ const prepare={...input,transcript:''};
+ let calls=0;
+ h.model=async(_,facts)=>{
+  assert.match(facts.request,/утверждённому визиту/);
+  if(++calls===1)return {subgroups:['Инструмент']};
+  return {title:'No route task specified',basis:'Insufficient information was provided to identify a valid routing plan',items:[],question:null};
+ };
+ const first=await workspaceAction({...h,input:prepare});
+ assert.equal(first.mode,'prepared');
+ assert.deepEqual(first.draft.items.map(item=>item.sku),[sku]);
+ assert.match(first.draft.items[0].reason,/отгружено 20 шт., возврат — 3 шт./);
+ const stored=h.svc.rows.get('r|c');
+ stored.proposal={...stored.proposal,title:'No route task specified',basis:'Insufficient information was provided to identify a valid routing plan',items:[],_eligible_skus:[sku,fullReturn,onShelf]};
+ const restored=await workspaceAction({...h,input:prepare});
+ assert.equal(restored.mode,'prepared');
+ assert.equal(restored.persistence.revision,first.persistence.revision);
+ assert.deepEqual(restored.draft.items,first.draft.items);
+ assert.match(restored.draft.basis,/Маст-лист · 1 кв\..*4 кв\./);
+ assert.equal(calls,2);
+ assert.deepEqual(h.calls,[]);
+ const checked=await workspaceAction({...h,input:{...prepare,action:'validate_plan_v5',plan:restored.draft,expected_draft_revision:restored.persistence.revision}});
+ assert.equal(checked.mode,'prepared');
+ await workspaceAction({...h,input:{...prepare,action:'commit_workspace_v5',draft:checked.draft,approval_token:checked.approval_token,confirmation:'подтверждаю'}});
+ assert.equal(h.calls[0].args.p_items[0].sku,sku);
+ assert.equal(calls,2);
+});
+
+test('saved SKU rationale is readable and preserves actual quantities and ratios',()=>{
+ const r=validatePlan({...plan,basis:'Маст-лист: Q4-2026',items:[{sku:'75/6/1',qty:2,reason:'История с kept_pct_6m 85%'}]},
+  {client_status:'Рабочий'},[{sku:'75/6/1',product:'Товар'}],[{sku:'75/6/1',qty_avail:5}]);
+ assert.equal(r.basis,'Маст-лист: 4 кв. 2026');
+ assert.equal(r.items[0].reason,'История с долей после вычета возвратов 85%');
+ assert.equal(r.items[0].qty,2);
+});
+
+test('potential route still has a complete visit task when its single model request is unavailable',async()=>{
+ const h=setup('Потенциальный');
+ let calls=0;
+ h.model=async()=>{calls++;throw Error('budget_unavailable');};
+ const r=await workspaceAction({...h,input:{...input,transcript:''}});
+ assert.equal(r.mode,'prepared');
+ assert.equal(r.draft.stage,'profile');
+ assert.deepEqual(r.draft.items,[]);
+ for(const word of ['Презентовать компанию','новинках','акциях','уценки','договора'])assert(r.draft.expected_result.includes(word));
+ const reopened=await workspaceAction({...h,input:{...input,transcript:''}});
+ assert.equal(reopened.mode,'prepared');
+ assert.equal(calls,1);
+ assert.deepEqual(h.calls,[]);
+});
