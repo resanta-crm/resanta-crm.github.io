@@ -1,6 +1,6 @@
 'use strict';
 
-const cacheName = 'resanta-crm-scoped-offline-v3';
+const cacheName = 'resanta-crm-scoped-offline-v4';
 const scope = new URL(self.registration.scope);
 const shell = [
   'index.html','crm-offline-store-v1.js','crm-offline-screen-v1.js','crm-offline-v1.css',

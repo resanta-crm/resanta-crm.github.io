@@ -74,11 +74,12 @@
   }
   const client = id => data.clients.find(row => row.id === id);
   const activeTasks = id => data.tasks.filter(task => task.clientId === id && task.active && !task.managedKind);
-  function visitSkuForms(id, date) {
+  function visitSkuForms(id, date, routeId) {
     const week = new Date(date + 'T12:00:00Z');
     week.setUTCDate(week.getUTCDate() - (week.getUTCDay() + 6) % 7);
     return data.tasks.filter(task => task.clientId === id && task.skuPlan?.week === week.toISOString().slice(0,10)).map(task => {
-      const form = window.crmVisitSkuFields.create(task.skuPlan.items, date);
+      const fields=window.crmVisitSkuFields;
+      const form = fields.create(task.skuPlan.items,date,{draftKey:fields.draftKey?.(owner,id,date,routeId,task.id)});
       form.updateFacts(task.skuPlan.progress);
       return {task, form};
     });
@@ -127,7 +128,7 @@
     const send = node('button','Сохранить на телефоне');
     send.type = 'submit';
     const tasks = activeTasks(point.id).map(taskFields);
-    const skuForms = visitSkuForms(point.id, route.date);
+    const skuForms = visitSkuForms(point.id, route.date, route.id);
     note.required = !skuForms.length;
     let gps;
     const geo = button('Сохранить координаты',() => {
@@ -166,6 +167,7 @@
       send.disabled = true;
       try {
         await store.enqueue(owner,{client_id:point.id,route_plan_id:route.id,date:route.date,result:result.value,text:visitNote||result.value,...gps},decisions,route.demo);
+        for (const {form} of skuForms) form.clearDraft?.();
         await open('queue');
         status.textContent = route.demo ? 'Пробный визит сохранён на телефоне.' : 'Визит сохранён на телефоне и ожидает отправки.';
         reconnect();

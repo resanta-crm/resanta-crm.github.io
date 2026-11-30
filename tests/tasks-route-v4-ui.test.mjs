@@ -408,3 +408,42 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  assert.equal(visit.querySelector('.crm-shelf-count').open,false);
  assert.match(visit.querySelector('[data-shelf-badge]').textContent,/Сохранена/);
 });
+
+test('shelf Excel accepts variable headers and multi-sheet files without guessing conflicting counts',()=>{
+ const window={};
+ vm.runInNewContext(fs.readFileSync(new URL('../assets/307-shelf-excel-v1.js',import.meta.url),'utf8'),{window,document:{}});
+ const rows=window.crmShelfExcel.inspectSheets([
+  [['Отчёт на сегодня'],['Товар','Артикул поставщика','Цена','Остаток','Запас'],
+   ['Стабилизатор','63 / 6 / 1','39,50','1 234','2'],['Нет остатков','63/6/63',50,0,'']],
+  [['SKU','Остаток Витебск','Остаток Гомель'],['72/14/40',3,6]],
+  [['67/1/55','Тепловая пушка',7]]
+ ]);
+ assert.deepEqual(JSON.parse(JSON.stringify(rows)),[
+  {sku:'63/6/1',qty:1234,reserve:2},{sku:'63/6/63',qty:0,reserve:null},
+  {sku:'72/14/40',qty:null,reserve:null},{sku:'67/1/55',qty:7,reserve:null}
+ ]);
+});
+
+test('visit SKU draft restores only for the same account, date and route and clears after save',()=>{
+ const {window:domWindow,document}=parseHTML('<html></html>');
+ const window={},storage=new Map();
+ vm.runInNewContext(skuFieldsSource,{window,document,Event:domWindow.Event,
+  localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});
+ const fields=window.crmVisitSkuFields;
+ const date='2026-11-30',items=[{sku:'75/3/2',product:'Перфоратор',qty:2}];
+ const draftKey=fields.draftKey('manager',cid,date,rid,tid);
+ const first=fields.create(items,date,{draftKey});
+ const firstSelect=first.element.querySelector('select');
+ firstSelect.querySelector('[value="refused"]').selected=true;
+ firstSelect.dispatchEvent(new domWindow.Event('change',{bubbles:true}));
+ first.element.querySelector('input').value='Есть запас';
+ first.element.querySelector('input').dispatchEvent(new domWindow.Event('input',{bubbles:true}));
+ const restored=fields.create(items,date,{draftKey});
+ assert.equal(restored.values()[0].reason,'Есть запас');
+ const other=fields.create(items,date,{draftKey:fields.draftKey('manager',cid,date,'other',tid)});
+ other.showHistory([{visit_date:'2026-11-28',same_visit:false,items:[{sku:'75/3/2',result:'sent_to_1c'}]}]);
+ assert.equal(other.values().length,0);
+ assert.match(other.element.textContent,/Сохранённые итоги по артикулам/);
+ restored.clearDraft();
+ assert.equal(fields.create(items,date,{draftKey}).values().length,0);
+});
