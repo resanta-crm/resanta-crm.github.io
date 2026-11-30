@@ -89,9 +89,9 @@ function executorFixture(){
  });
  window.crmFastBootstrapV22733=()=>{throw new Error('Общая загрузка не нужна для исполнителя')};
  vm.runInContext(source,ctx);
- vm.runInContext(executorSource,ctx);
  const startApp=core.slice(core.indexOf('async function startApp()'),core.indexOf('// Кнопка "Повторить загрузку"'));
  vm.runInContext(startApp,ctx);
+ vm.runInContext(executorSource,ctx);
  const start=async()=>{await ctx.startApp();await settle()};
  return {window,document,calls,start,breakNextDashboard:()=>{failDashboard=true}};
 }

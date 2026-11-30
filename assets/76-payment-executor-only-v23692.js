@@ -25,6 +25,13 @@ async function start(){
   if(!isPaymentExecutor())return false;
   const registry=window.RESANTA_PAYMENT_REGISTRY_V23623;
   if(!registry?.prepare||!registry?.open)return false;
+  const login=document.getElementById('login-wrap'),app=document.getElementById('app');
+  if(login)login.style.display='none';
+  if(app)app.style.display='flex';
+  const name=document.getElementById('user-name');
+  if(name)name.textContent=currentProfile.name||currentProfile.email||'';
+  const overlay=document.getElementById('loading-overlay');
+  if(overlay)overlay.style.display='none';
   registry.prepare();
   if(!navWrapped&&typeof goPage==='function'){
     const navigate=goPage;
@@ -45,6 +52,16 @@ async function start(){
   return registry.open();
 }
 
+const baseStart=typeof startApp==='function'?startApp:window.startApp;
+if(typeof baseStart==='function'){
+  const startForRole=function(){
+    if(isPaymentExecutor())return start();
+    return baseStart.apply(this,arguments);
+  };
+  window.startApp=startForRole;
+  if(typeof startApp==='function')startApp=startForRole;
+}
+if(isPaymentExecutor())start();
 window.addEventListener('focus',lockMenus);
 window.RESANTA_PAYMENT_EXECUTOR_ONLY_V23692=Object.freeze({
   version:'v23.6.92-executor-start',role:'payment_executor',paymentRegistryOnly:true,start
