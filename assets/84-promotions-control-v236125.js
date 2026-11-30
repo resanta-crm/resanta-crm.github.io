@@ -50,7 +50,13 @@ function missingExpected(p,st,elapsed){
   return null;
 }
 function control(p){
-  const st=status(p),m=metric(p),pr=progress(p),completion=num(m.completion),pace=m.plan>0?completion-pr.elapsed:null;
+  const st=status(p),m=metric(p),pr=progress(p);
+  const ui=window.RESANTA_PROMOTIONS360_V1,eff=window.RESANTA_PROMOTIONS_EFFECTIVENESS_V236132;
+  const live=ui?.getPromotion(p.id)??eff?.getMonitoring(p.id);
+  const truth=window.RESANTA_PROMOTIONS_EFFECTIVENESS_V236132?.getRow(p.id);
+  const exact=live?live.confirmed_1c===true:truth?.sales_exact===true&&truth.client_match_mode==='client_id'&&!truth.manual_conflict&&truth.data_quality!=='future';
+  const completion=exact&&m.plan>0?(live?num(live.verified_sales)/m.plan*100:num(m.completion)):null;
+  const pace=completion==null?null:completion-pr.elapsed;
   const manager=safe(p?.manager_name||'Менеджер'),missing=missingExpected(p,st,pr.elapsed),report=safe(p?.manager_report).trim();
   let tone='ok',action='Контроль: отклонений нет';
   if(st==='draft_manager'){tone='warn';action=manager+': отправить акцию на согласование';}
@@ -63,7 +69,7 @@ function control(p){
   }
   else if(st==='active'){
     if(missing){tone='bad';action=manager+': загрузить обязательное фото «'+STAGE_LABEL[missing]+'»';}
-    else if(pace!=null&&pace<=-15){tone='warn';action=manager+': продажи отстают от темпа на '+Math.abs(Math.round(pace))+' п.п. — требуется отработка';}
+    else if(!exact){tone='warn';action='Руководитель: сверить отгрузки за даты акции в 1С';}
     else if(pr.left!=null&&pr.left<=3){tone='warn';action='До окончания '+pr.left+' дн. — проверить выполнение и подготовить закрытие';}
   }
   else if(st==='awaiting'){
@@ -73,7 +79,11 @@ function control(p){
   }
   else if(st==='completed'){action='Акция закрыта';}
   else if(st==='rejected'){tone='neutral';action='Акция отклонена';}
-  const planPct=m.plan>0?completion:null;
+  if(live){
+    const next=ui.nextAction(live);
+    tone=next?'warn':'ok';action=next?next.join(' · '):'';
+  }
+  const planPct=completion;
   return{st,m,elapsed:pr.elapsed,left:pr.left,pace,planPct,tone,action,photos:photoProgress(p)};
 }
 function style(){
@@ -97,7 +107,7 @@ function style(){
 }
 function signed(v){const x=Math.round(num(v));return(x>0?'+':'')+x+' п.п.'}
 function html(p){
-  const c=control(p),plan=c.planPct==null?'Без плана':pct(c.planPct)+'%',pace=c.pace==null?'—':signed(c.pace),left=c.left==null?'—':(c.st==='awaiting'||c.st==='completed'?'0 дн.':c.left+' дн.');
+  const c=control(p),plan=c.planPct==null?'—':pct(c.planPct)+'%',pace=c.pace==null?'—':signed(c.pace),left=c.left==null?'—':(c.st==='awaiting'||c.st==='completed'?'0 дн.':c.left+' дн.');
   return '<div class="promo-control-v236125" data-promo-control="'+esc(p.id)+'">'
     +'<div class="promo-control-head-v236125"><span>🎯 Контроль акции</span><span style="color:var(--sub);font-weight:500">Фото '+c.photos.have+'/'+c.photos.total+'</span></div>'
     +'<div class="promo-control-grid-v236125">'
@@ -105,7 +115,7 @@ function html(p){
     +'<div class="promo-control-stat-v236125"><div class="promo-control-label-v236125">План выполнен</div><div class="promo-control-value-v236125">'+plan+'</div></div>'
     +'<div class="promo-control-stat-v236125"><div class="promo-control-label-v236125">Темп</div><div class="promo-control-value-v236125" style="color:'+(c.pace!=null&&c.pace<0?'var(--r)':'var(--g)')+'">'+pace+'</div></div>'
     +'<div class="promo-control-stat-v236125"><div class="promo-control-label-v236125">До окончания</div><div class="promo-control-value-v236125">'+left+'</div></div>'
-    +'</div><div class="promo-control-action-v236125 '+c.tone+'">'+esc(c.action)+'</div></div>';
+    +'</div>'+(c.action?'<div class="promo-control-action-v236125 '+c.tone+'">'+esc(c.action)+'</div>':'')+'</div>';
 }
 function promoIdFromCard(card){
   const b=[...(card?.querySelectorAll?.('button')||[])].find(x=>/Открыть/i.test(safe(x.textContent)));

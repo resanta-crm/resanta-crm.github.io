@@ -14,7 +14,7 @@ const str=x=>String(x??'');
 const num=x=>Number.isFinite(Number(x))?Number(x):0;
 const money=x=>num(x).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN';
 const fmtDate=x=>x?new Date(x+'T12:00:00').toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}):'—';
-const stageLabel={before:'До начала',start:'Запуск',during:'В процессе',after:'После завершения'};
+const stageLabel={before:'До начала',start:'Старт',during:'В процессе',after:'После завершения'};
 const stageOrder={before:0,start:1,during:2,after:3};
 const actionStatus={open:'Открыто',working:'В работе',review:'На проверке',closed:'Завершено',escalated:'Просрочено'};
 const fmtDateTime=x=>x?new Date(x).toLocaleString('ru-RU',{timeZone:'Europe/Minsk',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
@@ -22,6 +22,7 @@ const isActive=()=>document.getElementById('page-promotions')?.classList.contain
 const client=()=>typeof db!=='undefined'?db:window.db;
 const rpc=async (fn,args={})=>{const {data,error}=await client().rpc(fn,args);if(error)throw error;return data};
 const rows=x=>Array.isArray(x)?x:[];
+const hasEarlyAmount=fact=>fact?.sales!=null&&(fact.complete||num(fact.sales)!==0||num(fact.qty)!==0);
 const el=id=>document.getElementById(id);
 const view=()=>document.getElementById('page-promotions');
 function prepare(){
@@ -30,7 +31,7 @@ function prepare(){
  if(!root){root=document.createElement('div');root.id=rootId;page.prepend(root)}
  if(!el('promo360-css')){
   const l=document.createElement('link');l.id='promo360-css';l.rel='stylesheet';
-  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-sales-chart3&layout=20261130&help=20261130&liveFact=20261130';document.head.appendChild(l)
+  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-sales-chart3&layout=20261130&help=20261130&earlyShipments=20261130';document.head.appendChild(l)
  }
  return root;
 }
@@ -65,9 +66,12 @@ function filteredManagers(){return [...new Set(rows(state.data?.rows).map(x=>x.m
 function graph(){
  const groups=new Map();
  for(const r of rows(state.data?.rows)){
-  const k=r.manager_name||'—',v=groups.get(k)||{name:k,plan:0,fact:0,confirmed:0,total:0,dates:new Set()};
+  const k=r.manager_name||'—',v=groups.get(k)||{name:k,plan:0,fact:0,confirmed:0,total:0,dates:new Set(),early:0,earlyCount:0,earlyPending:0};
   v.plan+=num(r.sales_plan);v.total++;
   if(r.confirmed_1c){v.fact+=num(r.verified_sales);v.confirmed++;if(r.sales_through)v.dates.add(r.sales_through);}
+  const early=r.early_shipments;
+  if(hasEarlyAmount(early)){v.early+=num(early.sales);v.earlyCount++;}
+  if(early&&!early.complete)v.earlyPending++;
   groups.set(k,v);
  }
  const v=[...groups.values()].sort((a,b)=>b.plan-a.plan),max=Math.max(1,...v.map(x=>Math.max(x.plan,x.fact)));
@@ -78,10 +82,12 @@ function graph(){
  const amount=(value,kind)=>'<strong>'+esc(money(value))+'</strong><div class="p360-track" aria-hidden="true">'+
   '<i class="'+kind+'" style="width:'+Math.max(0,Math.min(100,value/max*100))+'%"></i></div>';
  return '<section class="p360-panel"><h3>План / факт по менеджерам</h3>'+
-  (v.length?'<table class="p360-plan-table"><thead><tr><th scope="col">Менеджер</th><th scope="col">План</th><th scope="col">Факт 1С</th></tr></thead><tbody>'+
+  (v.length?'<table class="p360-plan-table"><thead><tr><th scope="col">Менеджер</th><th scope="col">План</th><th scope="col">В даты акции</th><th scope="col">За 14 дней до старта</th></tr></thead><tbody>'+
    v.map(x=>'<tr><th scope="row">'+esc(x.name)+'</th><td>'+amount(x.plan,'p360-plan-fill')+'</td>'+
     '<td>'+(x.confirmed?amount(x.fact,'p360-fact-fill'):'<span>Ожидается факт</span>')+
-    '<small class="p360-muted">'+esc(coverage(x))+'</small></td></tr>').join('')+
+    '<small class="p360-muted">'+esc(coverage(x))+'</small></td>'+
+    '<td><strong>'+(x.earlyCount?money(x.early):'—')+'</strong>'+
+    (x.earlyPending?'<small class="p360-muted">Неполные данные по '+x.earlyPending+' из '+x.total+'</small>':'')+'</td></tr>').join('')+
    '</tbody></table>':'<p class="p360-muted">По выбранному статусу акций нет.</p>')+'</section>';
 }
 function cards(data=currentRows()){
@@ -96,25 +102,80 @@ function cards(data=currentRows()){
   '<div class="p360-card-sub">'+esc(p.title)+'</div><div class="p360-muted">'+esc(p.manager_name||'—')+' · '+fmtDate(p.start_date)+' — '+fmtDate(p.end_date)+'</div>'+
   '<div class="p360-card-stat"><span>План <b>'+money(p.sales_plan)+'</b></span>'+
   '<span>'+(p.confirmed_1c?'Факт <b>'+money(p.verified_sales)+'</b>':'Факт <b>—</b>')+'</span></div>'+
+  (hasEarlyAmount(p.early_shipments)?'<div class="p360-muted">До старта · '+money(p.early_shipments.sales)+(p.early_shipments.complete?'':' · часть периода')+'</div>':'')+
   '<div class="p360-actions" style="justify-content:space-between"><span class="p360-chip '+q.cls+'">'+esc(q.text)+'</span>'+
   '<span class="p360-muted">'+esc(p.photo_count)+' фото · открыть →</span></div></button>';
  }).join(''):'<div class="p360-panel p360-muted">По выбранным фильтрам акций нет.</div>')+'</div>';
 }
 
-function salesPlanChart(p){
- const plan=Math.max(0,num(p.sales_plan)),verified=p.confirmed_1c===true;
- const fact=verified?num(p.verified_sales):null;
- const scale=Math.max(1,plan,fact||0),pct=verified&&plan>0?Math.round(fact/plan*1000)/10:null;
- const q=stateText(p);
- const bar=(amount,kind)=>'<div class="p360-sales-track" aria-hidden="true"><div class="p360-sales-fill '+kind+'" style="width:'+
- Math.min(100,Math.max(0,amount)/scale*100)+'%"></div></div>';
- return '<section class="p360-panel p360-sales-panel"><div class="p360-sales-title"><h3>План и факт по акции</h3>'+
- '<span class="p360-chip '+q.cls+'">'+esc(q.text)+'</span></div>'+
- '<div class="p360-sales-comparison">'+
- '<div class="p360-sales-line"><span>План</span>'+bar(plan,'plan')+'<strong>'+money(plan)+'</strong></div>'+
- '<div class="p360-sales-line"><span>Факт 1С</span>'+(verified?bar(fact,'fact'):'<span></span>')+
- '<strong>'+(verified?money(fact):'—')+'</strong></div></div>'+
- (pct==null?'':'<p class="p360-sales-footer">Выполнение <b>'+esc(pct)+'%</b></p>')+'</section>';
+function earlyShipments(fact){
+ if(!fact)return '';
+ const days=rows(fact.missing_days);
+ const issue={client_not_linked:'Проверить привязку клиента в 1С',sku_missing:'Уточнить артикулы акции'};
+ const amount=!hasEarlyAmount(fact)?'—':money(fact.sales)+' · '+num(fact.qty).toLocaleString('ru-RU')+' шт.';
+ const gap=days.length?(fact.sales==null?'Нет дневных отчётов 1С':'Данных 1С нет за '+days.length+' из '+(days.length+num(fact.covered_days))+' дн.'):'';
+ return '<div class="p360-early"><div><b>Отгружено до старта</b><small>'+fmtDate(fact.from)+'–'+fmtDate(fact.to)+'</small></div>'+
+ '<div><strong>'+amount+'</strong>'+((issue[fact.issue]||gap)?'<small>'+esc(issue[fact.issue]||gap)+'</small>':'')+'</div></div>';
+}
+function effectiveness(p){
+ const plan=num(p.sales_plan),fact=p.confirmed_1c===true?num(p.verified_sales):null;
+ const early=p.early_shipments,knownEarly=hasEarlyAmount(early);
+ const total=fact!=null&&knownEarly?fact+num(early.sales):null;
+ const pct=fact!=null&&plan>0?(fact/plan*100).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'—';
+ const amount=value=>value==null?'—':money(value);
+ const tiles=[
+  ['План',plan>0?money(plan):'—'],
+  ['Факт за даты акции',amount(fact)],
+  ['Выполнение плана',pct],
+  ['Факт затрат',amount(p.actual_spend)]
+ ];
+ return '<section class="p360-panel p360-efficiency"><h3>Эффективность акции</h3>'+
+ '<div class="p360-detail-kpis">'+tiles.map(([k,v])=>'<div class="p360-mini"><span>'+k+'</span><b>'+esc(v)+'</b></div>').join('')+'</div>'+
+ (p.budget_reserved!=null?'<div class="p360-muted">Резерв бюджета · '+money(p.budget_reserved)+'</div>':'')+
+ earlyShipments(early)+
+ (total!=null?'<div class="p360-early"><b>С учётом отгрузок до старта</b><div><strong>'+money(total)+'</strong>'+
+ (early.complete?'':'<small>Сумма по доступным отчётам</small>')+'</div></div>':'')+
+ (fact!=null&&p.sales_through?'<p class="p360-muted">Факт в даты акции по '+fmtDate(p.sales_through)+'</p>':'')+'</section>';
+}
+function nextAction(p){
+ const manager=p.manager_name||'Менеджер';
+ const approval={
+  draft_manager:[manager,'Отправить акцию на согласование'],
+  pending_df:['Сидорович','Согласовать акцию или вернуть на доработку'],
+  pending_dfs:['Паюшин','Выполнить финальное согласование'],
+  waiting_manager:[manager,'Взять согласованную акцию в работу']
+ };
+ if(approval[p.status])return approval[p.status];
+ if(['completed','rejected'].includes(p.status))return null;
+ if(p.status==='approved'&&p.time_status==='administrative')return [manager,'Взять согласованную акцию в работу'];
+ const required=rows(p.required_photo_stages);
+ const missing=stage=>required.includes(stage)&&!rows(p.photo_stages).includes(stage);
+ const expected={planned:['before'],active:['before','start'],expired:['before','start','during','after']}[p.time_status]||[];
+ const span=Math.max(1,p.elapsed_days+p.remaining_days+1);
+ const elapsed=(num(p.elapsed_days)+1)/span*100;
+ if(p.time_status==='active'&&elapsed>=35)expected.push('during');
+ const photo=expected.find(missing);
+ if(photo)return [manager,'Загрузить обязательное фото «'+stageLabel[photo]+'»'];
+ if(p.time_status==='expired')return p.manager_report_ready
+  ?['Паюшин','Проверить итоговый отчёт и закрыть акцию']
+  :[manager,'Заполнить итоговый отчёт по акции'];
+ if(p.time_status!=='active')return null;
+ if(!p.confirmed_1c){
+  if(p.verification==='sku_missing')return [manager,'Уточнить артикулы акции'];
+  if(p.verification==='client_id_check')return ['Руководитель','Проверить привязку клиента в 1С'];
+  return ['Руководитель',p.verification==='import_stale'?'Проверить загрузку свежего отчёта 1С':'Сверить отгрузки за даты акции в 1С'];
+ }
+ const early=p.early_shipments;
+ const paceFact=num(p.verified_sales)+num(early?.sales);
+ const measured=p.sales_through?Math.min(elapsed,(Math.round((Date.parse(p.sales_through)-Date.parse(p.start_date))/86400000)+1)/span*100):elapsed;
+ if(p.elapsed_days>=7&&early?.complete&&p.sales_plan>0&&paceFact/p.sales_plan*100<=measured-15)
+  return [manager,'Уточнить у клиента причину отставания и согласовать следующую отгрузку'];
+ if(p.remaining_days<=3)return [manager,'Подготовить итоговый отчёт к завершению акции'];
+ return null;
+}
+function actionCard(p){
+ const action=nextAction(p);
+ return action?'<section class="p360-panel p360-next-action"><h3>'+esc(action[1])+'</h3><span class="p360-muted">Ответственный · '+esc(action[0])+'</span></section>':'';
 }
 function formatMonths(p){
  const through=str(state.data?.as_of).slice(0,7);
@@ -132,20 +193,14 @@ function formatMonths(p){
  '<strong>'+money(x.sales)+'</strong></div>').join('')+'</div>'+
  (months.length===1?'<p class="p360-muted">Есть только один месяц.</p>':'');
 }
-function forecast(p){
- const duration=Math.max(1,Math.round((Date.parse(p.end_date+'T12:00:00Z')-Date.parse(p.start_date+'T12:00:00Z'))/86400000)+1);
- const elapsed=p.sales_through?(Date.parse(p.sales_through+'T12:00:00Z')-Date.parse(p.start_date+'T12:00:00Z'))/86400000:Number(p.elapsed_days);
- if(!p.confirmed_1c||!Number.isFinite(elapsed)||elapsed<3)return null;
- return Math.max(0,Math.round(num(p.verified_sales)*duration/elapsed));
-}
 function salesHelp(p,fallback){
  const source=p.sales_label||fallback;
  return '<div class="p360-help" data-p360-help>'+
- '<button type="button" class="p360-btn p360-help-button" aria-label="Пояснения к продажам и прогнозу" aria-expanded="false" aria-controls="p360-sales-help">✦</button>'+
- '<div class="p360-help-text" id="p360-sales-help" hidden><strong>Продажи и прогноз</strong>'+
+ '<button type="button" class="p360-btn p360-help-button" aria-label="Пояснения к отгрузкам" aria-expanded="false" aria-controls="p360-sales-help">✦</button>'+
+ '<div class="p360-help-text" id="p360-sales-help" hidden><strong>Отгрузки 1С</strong>'+
  '<p>'+esc(source)+'</p>'+
  '<p>Факт 1С показывает отгрузки клиенту. Для оценки розничных продаж нужны данные магазина. Месячный оборот может включать отгрузки до начала и после окончания акции. Точный факт рассчитывается за даты акции.</p>'+
- '<p>Прогноз показывает возможный результат при текущем темпе. Для прогноза нужен подтверждённый факт.</p></div></div>';
+ '<p>Ранние отгрузки считаются по дневным отчётам только по клиенту и выбранным SKU. При пересечении акций по одному SKU учитывается действующая акция или ближайший старт. В выполнении плана учитываются даты согласованной акции. За неполный месяц при отсутствии точных данных руководитель подтверждает сумму при закрытии.</p></div></div>';
 }
 function bindSalesHelp(help){
  if(!help||help.dataset.bound)return;
@@ -165,10 +220,7 @@ function bindSalesHelp(help){
 function detail(leraOpen){
  const p=rows(state.data?.rows).find(x=>x.id===state.selected);if(!p)return '';
  const q=stateText(p),taskRows=rows(state.tasks);
- const actions=taskRows.length?'<details class="p360-panel p360-lera" data-p360-lera="'+esc(p.id)+'"'+(leraOpen?' open':'')+'><summary>Поручения Леры · '+taskRows.length+'</summary><div class="p360-info">'+
- esc(p.confirmed_1c&&num(p.verified_sales)===0&&p.elapsed_days>=7?'По подтверждённым данным 1С отгрузок нет. Менеджер должен выяснить причину, предпринять действие и зафиксировать результат.':p.lera_action||'Проверить данные и назначить следующее действие.')+'</div>'+
- (p.confirmed_1c&&num(p.verified_sales)===0&&p.elapsed_days>=7?'<p class="p360-muted">Отгрузки по точным SKU и клиенту подтверждены, но нулевые. Лера запросит причину и конкретное действие.</p>':
- '<p class="p360-muted">До оценки нулевых продаж нужно подтвердить правильность загрузки 1С, ID клиента и период акции.</p>')+
+ const actions=taskRows.length?'<details class="p360-panel p360-lera" data-p360-lera="'+esc(p.id)+'"'+(leraOpen?' open':'')+'><summary>Поручения Леры · '+taskRows.length+'</summary>'+
  taskRows.map(t=>'<div class="p360-task"><b>Проверка после '+t.milestone+' дней</b> · '+esc(actionStatus[t.status]||t.status)+
  '<div class="p360-muted">Ответственный: '+esc(p.manager_name||'—')+' · ответ до '+esc(fmtDateTime(t.due_at))+'</div>'+
  (t.reason?'<div>Причина: '+esc(t.reason)+'</div>':'')+
@@ -179,11 +231,7 @@ function detail(leraOpen){
  '<div class="p360-detail-heading"><h3>'+esc(p.title)+'</h3>'+salesHelp(p,q.text)+'</div><div class="p360-muted">'+esc(p.client_name)+' · '+esc(p.manager_name)+
  ' · '+fmtDate(p.start_date)+'–'+fmtDate(p.end_date)+'</div></div>'+
  '<button class="p360-btn" data-p360-close>← К списку акций</button></div>'+
- '<div class="p360-detail-kpis">'+[
- ['Запрошен бюджет',money(p.requested_budget)],
- ['Прогноз по текущему темпу',forecast(p)==null?'Не рассчитан':money(forecast(p))]
- ].map(([k,v])=>'<div class="p360-mini"><span>'+k+'</span><b>'+esc(v)+'</b></div>').join('')+'</div>'+
- salesPlanChart(p)+'<div class="p360-panel p360-history"><details><summary>Календарный оборот 1С</summary>'+formatMonths(p)+'</details>'+
+ actionCard(p)+effectiveness(p)+'<div class="p360-panel p360-history"><details><summary>Календарный оборот 1С</summary>'+formatMonths(p)+'</details>'+
  '<h4>Артикулы в акции · '+num(p.sku_count)+'</h4>'+
  (rows(p.items).length?rows(p.items).map(x=>'<div class="p360-brief-item"><b>'+esc(x.sku||'—')+'</b> · '+esc(x.product_name||'')+'</div>').join(''):'<div class="p360-muted">Точный каталог SKU нужно подтвердить.</div>')+
  '<h4>Фотоотчёт по этапам</h4><div id="p360-photoarea"><span class="p360-muted">'+
@@ -351,5 +399,5 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();el('p360-lightbox')?.remove();}});
 window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,bindSalesHelp,
- getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
+ earlyShipments,effectiveness,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
 })();

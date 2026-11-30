@@ -7,14 +7,10 @@
 (function(){
 'use strict';
 if(window.RESANTA_PROMOTIONS_EFFECTIVENESS_V236132)return;
-const V='v23.6.368',TTL=60000,S={rows:new Map(),loaded:false,flight:null,at:0};
+const V='v23.6.368',TTL=60000,S={rows:new Map(),early:new Map(),earlyFlights:new Map(),loaded:false,flight:null,at:0};
 const safe=v=>String(v??'');
 const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
 const money=v=>num(v).toLocaleString('ru-RU',{minimumFractionDigits:0,maximumFractionDigits:2})+' BYN';
-function monthRu(v){
-  const m=safe(v).slice(5,7),n={'01':'январе','02':'феврале','03':'марте','04':'апреле','05':'мае','06':'июне','07':'июле','08':'августе','09':'сентябре','10':'октябре','11':'ноябре','12':'декабре'};
-  return n[m]||'предыдущем месяце';
-}
 function monthTitle(v){
   const m=safe(v).slice(5,7),n={'01':'Январь','02':'Февраль','03':'Март','04':'Апрель','05':'Май','06':'Июнь','07':'Июль','08':'Август','09':'Сентябрь','10':'Октябрь','11':'Ноябрь','12':'Декабрь'};
   return n[m]||safe(v);
@@ -74,8 +70,6 @@ function style(){if(document.getElementById('promo-eff-style-v236132'))return;co
 .promo-eff-v236132{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:10px;color:var(--sub)}
 .promo-eff-chip-v236132{border:1px solid var(--border);background:#fff;border-radius:999px;padding:4px 7px;white-space:nowrap}
 .promo-eff-chip-v236132.good{color:var(--g);border-color:#bbf7d0;background:#f0fdf4}.promo-eff-chip-v236132.bad{color:var(--r);border-color:#fecaca;background:#fef2f2}.promo-eff-chip-v236132.warn{color:var(--am);border-color:#fde68a;background:#fffbeb}.promo-eff-chip-v236132.muted{color:var(--sub);background:#f8fafc}
-.promo-eff-detail-v236132{margin-top:12px;border:1px solid #dbe7f3;background:#fbfdff;border-radius:11px;padding:11px}.promo-eff-detail-grid-v236132{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}.promo-eff-detail-cell-v236132{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px}.promo-eff-detail-cell-v236132 small{display:block;color:var(--sub);font-size:9px;text-transform:uppercase}.promo-eff-detail-cell-v236132 b{display:block;margin-top:3px;font-size:13px}.promo-eff-table-v236132{width:100%;border-collapse:collapse;margin-top:9px;font-size:10px}.promo-eff-table-v236132 th,.promo-eff-table-v236132 td{padding:6px;border-top:1px solid var(--border);text-align:left;vertical-align:top}.promo-eff-note-v236132{font-size:10px;color:var(--sub);line-height:1.4;margin-top:7px}
-@media(max-width:700px){.promo-eff-detail-grid-v236132{grid-template-columns:1fr}.promo-eff-table-v236132{font-size:9px}}
 `;document.head.appendChild(s)}
 function patchBridges(){
   try{
@@ -102,12 +96,7 @@ function patchCard(card,p,e){
     const val=stats[0].querySelector('.promo-stat-value');if(val)val.textContent=money(actualSales(p,e));
     let sub=stats[0].querySelector('.promo54-truth');if(!sub){sub=document.createElement('div');sub.className='promo54-truth';stats[0].appendChild(sub)}
     const q=qualityInfo(e);sub.className='promo54-truth '+((q.tone==='good')?'promo54-exact':'promo54-prelim');sub.textContent=safe(e.sales_label)||q.html;
-    let pre=stats[0].querySelector('.promo54-prelaunch-v236362');
-    if(num(e.prelaunch_sales)>0||num(e.prelaunch_qty)>0){
-      if(!pre){pre=document.createElement('div');pre.className='promo54-prelaunch-v236362';stats[0].appendChild(pre)}
-      pre.style.cssText='font-size:10px;color:var(--g);font-weight:700;line-height:1.35;margin-top:4px';
-      pre.textContent='📦 Заранее в '+monthRu(e.prelaunch_month)+': '+money(e.prelaunch_sales)+' / '+num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2})+' шт. · в план не входит';
-    }else if(pre)pre.remove();
+    stats[0].querySelector('.promo54-prelaunch-v236362')?.remove();
     let cal=stats[0].querySelector('.promo54-calendar-v236363');
     const calText=calendarBoundaryNote(e);
     if(calText){
@@ -132,11 +121,7 @@ function patchCard(card,p,e){
   }
   card.querySelector('.promo-eff-v236132')?.remove();
   const d=deltaInfo(e,p),q=qualityInfo(e),fin=financeInfo(e),box=document.createElement('div');box.className='promo-eff-v236132';
-  const preChip=(num(e.prelaunch_sales)>0||num(e.prelaunch_qty)>0)
-    ?'<span class="promo-eff-chip-v236132 good">📦 Заранее: '+esc(money(e.prelaunch_sales))+' / '+esc(num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт.</span>'
-    :'';
   box.innerHTML='<span class="promo-eff-chip-v236132">'+(e.scope_mode==='exact_sku'?'Точные SKU · '+num(e.item_count):'Исторический охват')+'</span>'
-    +preChip
     +'<span class="promo-eff-chip-v236132 '+esc(q.tone)+'">'+esc(q.html)+'</span>'
     +'<span class="promo-eff-chip-v236132 '+esc(d.tone)+'">'+esc(d.html)+'</span>'
     +'<span class="promo-eff-chip-v236132 '+esc(fin.tone)+'">'+esc(fin.html)+'</span>';
@@ -150,7 +135,7 @@ function patchCards(){
   list.querySelectorAll('.promo-card').forEach(card=>{const p=promotion(cardId(card)),e=row(p);if(p&&e)patchCard(card,p,e)});
 }
 function detailFact(p,e){
-  const live=window.RESANTA_PROMOTIONS360_V1?.getPromotion(p.id);
+  const live=window.RESANTA_PROMOTIONS360_V1?.getPromotion(p.id)??S.early.get(p.id);
   if(live?.confirmed_1c===true)return {sales:num(live.verified_sales),label:live.sales_through?'1С по '+shortDate(live.sales_through):'1С подтверждено',quality:'good'};
   if(live?.time_status==='active'&&e?.sales_source!=='confirmed_manual')return {sales:null,label:'Нужна сверка за даты акции',quality:'warn'};
   if(e?.sales_exact===true&&e.client_match_mode==='client_id'&&!e.manual_conflict&&e.data_quality!=='future')return {sales:num(e.current_sales_1c),label:'1С подтверждено',quality:'good'};
@@ -185,46 +170,37 @@ function reconcileDetail(root,p,e){
     paceValue.style.color=pace==null?'var(--sub)':pace<0?'var(--r)':'var(--g)';
   }
   if(baseline&&(f.sales==null||!e.baseline_comparable))baseline.hidden=true;
-  const assessment=[...root.querySelectorAll('.card')].find(card=>card.textContent.trim().startsWith('Оценка:'));
-  const description=assessment?.children[1];
-  if(description&&(f.sales==null||!e.baseline_comparable))description.textContent=f.sales==null?f.label:'Для сравнения нужна сопоставимая база прошлого года.';
 }
 function detailHtml(p,e){
-  const f=detailFact(p,e),plan=num(p.sales_plan);
-  const completion=plan>0&&f.sales!=null?f.sales/plan*100:null;
-  const d=f.sales!=null?deltaInfo(e,p):{value:null,html:''};
-  const q={html:f.label,tone:f.quality},fin=financeInfo(e),exact=e.scope_mode==='exact_sku';
-  const recon=e.manual_conflict
-    ?'<div class="promo-eff-note-v236132" style="color:var(--r);font-weight:700">Сверка: руководителем подтверждено '+money(e.confirmed_sales)+'; минимум, который точно подтверждён 1С внутри акции, '+money(e.covered_full_month_sales)+'. Продажи по всем затронутым календарным месяцам: '+money(e.current_sales_calendar_month)+'.</div>'
-    :(safe(e.sales_source)==='confirmed_manual'?'<div class="promo-eff-note-v236132">Подтверждено руководителем: <b>'+money(e.confirmed_sales)+'</b>. 1С по затронутым календарным месяцам: <b>'+money(e.current_sales_calendar_month)+'</b> — справочно, пока границы неполного периода не восстановлены точными снимками.</div>':'');
-  const preNote=(num(e.prelaunch_sales)>0||num(e.prelaunch_qty)>0)
-    ?'<div class="promo-eff-note-v236132" style="color:var(--g);font-weight:700">📦 До старта акции, в '+esc(monthRu(e.prelaunch_month))+', клиенту уже было отгружено по тем же SKU: '+esc(money(e.prelaunch_sales))+' / '+esc(num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт. Это подготовка менеджера и в процент выполнения плана акции не входит.</div>'
-    :'';
+  const ui=window.RESANTA_PROMOTIONS360_V1,live=ui?.getPromotion(p.id)??S.early.get(p.id);
+  if(!ui?.effectiveness)return '';
+  const fact=detailFact(p,e);
+  const early=live?.early_shipments;
+  const content=ui.effectiveness({...p,...live,confirmed_1c:fact.sales!=null,verified_sales:fact.sales,early_shipments:early});
   const calendar=calendarBreakdownHtml(e);
-  const calendarNote=calendar?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary><div>'+calendar+'</div></details>':'';
-  let h='<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132"><b>📈 Эффективность акции</b><div class="promo-eff-detail-grid-v236132">'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Факт за даты акции</small><b>'+(f.sales==null?'—':money(f.sales))+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Отгружено заранее</small><b>'+money(e.prelaunch_sales)+' / '+num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2})+' шт.</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Всего с отгрузкой до старта</small><b>'+(f.sales==null?'—':money(f.sales+num(e.prelaunch_sales)))+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>База</small><b>'+money(e.baseline_sales)+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Доп. оборот</small><b>'+(d.value==null?'Не считается':((d.value>=0?'+':'')+money(d.value)))+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Расход / резерв</small><b>'+money(e.actual_spend)+' / '+money(e.reserved_budget)+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Выполнение плана</small><b>'+(completion==null?'—':completion.toFixed(1)+'%')+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Охват</small><b>'+(exact?num(e.item_count)+' точных SKU':'Исторический')+'</b></div></div>'
-   +'<div class="promo-eff-note-v236132"><b>'+esc(q.html)+'</b></div>'
-   +preNote
-   +calendarNote
-   +recon
-   +'<div class="promo-eff-note-v236132"><b>'+esc(d.html)+'</b></div>'
-   +'<div class="promo-eff-note-v236132"><b>'+esc(fin.html)+'</b></div>'
-   +'<div class="promo-eff-note-v236132">'+esc(e.financial_note||'Для точного ROI нужна себестоимость или валовая прибыль.')+'</div>';
-  const items=Array.isArray(e.items)?e.items:[];
-  if(exact&&items.length){
-    h+='<details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">SKU акции · '+items.length+'</summary><div style="overflow:auto"><table class="promo-eff-table-v236132"><thead><tr><th>SKU</th><th>Товар</th><th>Цена до</th><th>Скидка</th><th>Цена акции</th><th>Продажи по затронутым месяцам 1С</th></tr></thead><tbody>'
-      +items.map(x=>{const hasPrice=x.base_price_vat!==null&&x.base_price_vat!==undefined&&Number(x.base_price_vat)>0;return '<tr><td><b>'+esc(x.sku)+'</b></td><td>'+esc(x.product_name||'—')+'</td><td>'+(hasPrice?money(x.base_price_vat):'<span style="color:var(--am);font-weight:700">Нет цены в текущем МО2</span>')+'</td><td>'+(hasPrice&&x.discount_pct!==null&&x.discount_pct!==undefined?num(x.discount_pct).toLocaleString('ru-RU',{maximumFractionDigits:2})+'%':'—')+'</td><td>'+(hasPrice&&x.promo_price_vat!==null&&x.promo_price_vat!==undefined?money(x.promo_price_vat):'—')+'</td><td><b>'+money(x.current_sales_calendar_month)+'</b></td></tr>'}).join('')
-      +'</tbody></table></div></details>';
-  }else if(!exact){h+='<div class="promo-eff-note-v236132">Старая акция: товарный охват сохранён по историческим фильтрам. Новые акции считаются строго по выбранным SKU.</div>'}
-  return h+'</div>';
+  const note=calendar?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary><div>'+calendar+'</div></details>':'';
+  return '<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132">'+content+note+'</div>';
+}
+async function loadEarly(p){
+  if(!['waiting_manager','approved','in_work','completed'].includes(p.status))return;
+  if(window.RESANTA_PROMOTIONS360_V1?.getPromotion(p.id)||S.early.has(p.id))return;
+  const now=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Minsk'});
+  const mode=p.status==='completed'||p.end_date<now?'completed':
+    p.start_date>now?'planned':p.status==='waiting_manager'?'pending':'active';
+  if(S.earlyFlights.has(mode))return S.earlyFlights.get(mode);
+  const d=typeof db!=='undefined'?db:window.db;
+  if(!d)return;
+  const work=(async()=>{
+    const {data,error}=await d.rpc('crm_promotions360_overview_v1',{p_mode:mode});
+    if(error)throw error;
+    for(const row of (Array.isArray(data?.rows)?data.rows:[]))S.early.set(row.id,row);
+    if(!S.early.has(p.id))S.early.set(p.id,null);
+    if(typeof promotionDetailId!=='undefined'&&S.early.has(promotionDetailId)){
+      window.RESANTA_PROMOTIONS_CONTROL_V236125?.repaint();patchDetail(promotionDetailId);
+    }
+  })().catch(e=>console.warn(V+' early shipments RPC',e)).finally(()=>S.earlyFlights.delete(mode));
+  S.earlyFlights.set(mode,work);
+  return work;
 }
 function patchDetail(id){
   const p=promotion(id),e=row(p),root=document.getElementById('promotion-detail-body');if(!p||!root)return;
@@ -232,12 +208,14 @@ function patchDetail(id){
   if(!e)return;
   reconcileDetail(root,p,e);
   root.querySelector('#promo-eff-detail-v236132')?.remove();
-  const tmp=document.createElement('div');tmp.innerHTML=detailHtml(p,e);const node=tmp.firstElementChild;
+  const tmp=document.createElement('div');tmp.innerHTML=detailHtml(p,e);const node=tmp.firstElementChild;if(!node)return;
   const ctrl=root.querySelector('.promo-control-v236125');if(ctrl)ctrl.insertAdjacentElement('afterend',node);else root.prepend(node);
+  loadEarly(p);
 }
 function patchAll(){if(!active())return;style();patchBridges();patchCards();try{if(typeof promotionDetailId!=='undefined'&&promotionDetailId)patchDetail(promotionDetailId)}catch(_){}}
 async function load(force=false){
   if(!active())return null;
+  if(force)S.early.clear();
   if(!force&&S.loaded&&Date.now()-S.at<TTL){patchAll();return S.rows}
   if(S.flight)return S.flight;
   S.flight=(async()=>{const d=typeof db!=='undefined'?db:window.db;if(!d)return null;const {data,error}=await d.rpc('crm_promotions_effectiveness_v236203');if(error)throw error;S.rows.clear();(Array.isArray(data)?data:[]).forEach(x=>S.rows.set(safe(x.promotion_id),x));S.loaded=true;S.at=Date.now();patchAll();try{window.dispatchEvent(new CustomEvent('resanta:promotions-effectiveness',{detail:{version:V}}))}catch(_){}return S.rows})().catch(e=>console.warn(V+' effectiveness RPC',e)).finally(()=>{S.flight=null});
@@ -251,5 +229,5 @@ function installHooks(){
   if(typeof od==='function'&&!od.__promoEffectivenessV236132){const base=od,fn=function(id){const out=base.apply(this,arguments);setTimeout(()=>{patchDetail(id);load(false)},0);return out};fn.__promoEffectivenessV236132=true;fn.__base=base;window.openPromotionDetail=fn;try{openPromotionDetail=fn}catch(_){}}
 }
 installHooks();[100,400,1000,2500].forEach(ms=>setTimeout(()=>{installHooks();if(active())load(false)},ms));
-window.RESANTA_PROMOTIONS_EFFECTIVENESS_V236132=Object.freeze({version:V,server:true,exactNewSku:true,legacySafe:true,noPolling:true,ensure:()=>load(false),getRows:()=>S.rows,getRow:id=>S.rows.get(safe(id))||null,refresh:()=>load(true),repaint:patchAll});
+window.RESANTA_PROMOTIONS_EFFECTIVENESS_V236132=Object.freeze({version:V,server:true,exactNewSku:true,legacySafe:true,noPolling:true,ensure:()=>load(false),getRows:()=>S.rows,getRow:id=>S.rows.get(safe(id))||null,getMonitoring:id=>S.early.get(id),refresh:()=>load(true),repaint:patchAll});
 })();

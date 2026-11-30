@@ -43,7 +43,7 @@ test('overview is sourced from a single scoped server RPC not client 1C history'
  assert.match(sql,/financial_roi_available',false/);
  assert.match(sql,/p\.manager_name=actor\.name/);
  assert.match(ui,/План \/ факт по менеджерам/);
- assert.match(ui,/План и факт по акции/);
+ assert.match(ui,/Эффективность акции/);
  assert.match(ui,/Поручения Леры/);
 });
 test('feature flag and legacy approvals remain available',()=>{
@@ -93,17 +93,21 @@ test('the overview has readable numbers without the briefing and redundant label
   'Открытые действия','Лера · Утренний брифинг','Рекомендации по данным CRM','Планы из CRM','Подтверждённый факт (частичный охват)']){
   assert.ok(!ui.includes(text),text);
  }
- assert.match(ui,/<th scope="col">Факт 1С<\/th>/);
+ assert.match(ui,/<th scope="col">В даты акции<\/th><th scope="col">За 14 дней до старта<\/th>/);
  assert.match(ui,/x.confirmed\+' из '\+x.total/);
 });
 
-test('Sales charts show verified plan/fact, numeric BYN labels and separate monthly context',()=>{
- assert.match(ui,/function salesPlanChart\(p\)/);
+test('The compact effectiveness card uses verified plan/fact and keeps monthly context separate',()=>{
+ assert.match(ui,/function effectiveness\(p\)/);
+ assert.match(ui,/Факт затрат/);
+ assert.match(ui,/Резерв бюджета/);
+ assert.match(ui,/Отгружено до старта/);
+ assert.match(ui,/Ответственный · /);
  assert.match(ui,/missing_start_snapshot:'Нет среза перед началом акции'/);
  assert.match(ui,/Календарный оборот 1С/);
  assert.match(ui,/Точный факт рассчитывается за даты акции/);
  assert.match(ui,/months\.length===1/);
- assert.match(ui,/salesPlanChart\(p\)\+'/);
+ assert.match(ui,/actionCard\(p\)\+effectiveness\(p\)/);
  assert.match(ui,/Math\.max\(x\.plan,x\.fact\)/);
  assert.match(html,/20261112-sales-chart3/);
 });
