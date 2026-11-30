@@ -31,7 +31,7 @@ test('history is fetched on user click only, with server-side authorization',()=
  const b=source.indexOf("function renderShell()",a);
  const fn=source.slice(a,b);
  assert.match(fn,/if\(!ctx\?\.can_view\|\|!id\)return/);
- assert.match(fn,/rpc\('payment_registry_history_v1',\{p_id:id\}\)/);
+ assert.match(fn,/readRpc\('payment_registry_history_v1',\{p_id:id\}\)/);
  assert.match(source,/querySelectorAll\('\[data-history\]'\)/);
  assert.match(source,/const esc=v=>/);
  assert.match(sql,/if auth\.uid\(\) is null or not public\.payment_registry_can_view\(\)/);
@@ -51,4 +51,79 @@ test('current approval, payment and document rights stay in original server RPCs
  assert.match(source,/function openFile\(path\)/);
  assert.match(source,/createSignedUrl\(path,300\)/);
  assert.doesNotMatch(sql,/create\s+policy|grant\s+select\s+on/i);
+});
+
+const executorSource=readFileSync(new URL('../assets/76-payment-executor-only-v23692.js',import.meta.url),'utf8');
+const core=readFileSync(new URL('../assets/01-crm-core.js',import.meta.url),'utf8');
+const {parseHTML}=await import(process.env.CRM_DOM_MODULE||'linkedom');
+const settle=async()=>{for(let i=0;i<35;i++)await Promise.resolve()};
+
+function executorFixture(){
+ const {window:dom,document}=parseHTML('<html><head></head><body><div id="login-wrap"></div><div id="app">'+
+  '<span id="user-name"></span><span id="topbar-title"></span><button id="nav-budgets" class="nav-item"></button>'+
+  '<div id="loading-overlay"></div><div id="main-content"></div></div></body></html>');
+ const window={addEventListener:dom.addEventListener.bind(dom)};
+ const calls=[];
+ let paid=false,failDashboard=false;
+ const base={id:'test-payment',description:'Проверочный счёт',amount:100,currency:'BYN',expense_type:'office'};
+ const ctx=vm.createContext({
+  window,document,Date,Intl,AbortController,CSS:{escape:id=>id},console,
+  setTimeout:()=>1,clearTimeout(){},
+  currentProfile:{id:'executor',name:'Исполнитель',role:'payment_executor',region:'Витебск'},
+  currentUser:{id:'executor'},clearRestoredMainSearches(){},
+  goPage(name){for(const page of document.querySelectorAll('.page'))page.classList.toggle('active',page.id==='page-'+name)},
+  db:{async rpc(name,args){
+   calls.push([name,args]);
+   if(name==='payment_registry_context_v1')return {data:{can_view:true,can_pay:true}};
+   if(name==='payment_registry_dashboard_v2'){
+    if(failDashboard){failDashboard=false;return {error:{message:'Временный обрыв'}}}
+    return {data:{total_count:1,approved_count:Number(!paid),paid_count:Number(paid)}};
+   }
+   if(name==='payment_registry_list_v2'){
+    const status=paid?'paid':'approved';
+    return {data:{rows:args.p_status===status?[{...base,status}]:[]}};
+   }
+   if(name==='payment_registry_mark_paid_v1'){paid=true;return {data:{ok:true,status:'paid'}}}
+   throw new Error(name);
+  }}
+ });
+ window.crmFastBootstrapV22733=()=>{throw new Error('Общая загрузка не нужна для исполнителя')};
+ vm.runInContext(source,ctx);
+ const startApp=core.slice(core.indexOf('async function startApp()'),core.indexOf('// Кнопка "Повторить загрузку"'));
+ vm.runInContext(startApp,ctx);
+ vm.runInContext(executorSource,ctx);
+ const start=async()=>{await ctx.startApp();await settle()};
+ return {window,document,calls,start,breakNextDashboard:()=>{failDashboard=true}};
+}
+
+test('executor initial login opens the approved queue and survives a failed refresh',async()=>{
+ const f=executorFixture();await f.start();
+ assert.equal(f.document.getElementById('loading-overlay').style.display,'none');
+ assert(f.document.getElementById('page-payment-registry').classList.contains('active'));
+ assert.equal(f.document.getElementById('nav-budgets').style.display,'none');
+ assert(f.document.querySelector('#pr-body [data-paid]'));
+ assert.equal(f.document.querySelector('[data-approve],#pr-create-submit'),null);
+ f.breakNextDashboard();
+ await f.window.RESANTA_PAYMENT_REGISTRY_V23623.open(true);
+ assert.match(f.document.getElementById('pr-feedback').textContent,/Временный обрыв/);
+ assert(f.document.querySelector('#pr-body [data-paid]'));
+ assert.equal(f.document.getElementById('nav-payment-registry').style.display,'flex');
+ await f.document.getElementById('pr-retry').onclick();
+ await settle();
+ assert.equal(f.document.getElementById('pr-retry'),null);
+});
+
+test('payment follows in-page confirmation once and then appears on the paid tab',async()=>{
+ const f=executorFixture();await f.start();
+ f.document.querySelector('#pr-body [data-paid]').onclick();
+ assert.equal(f.calls.filter(([name])=>name==='payment_registry_mark_paid_v1').length,0);
+ f.document.getElementById('pr-paid-comment').value='Поручение №1';
+ const confirm=f.document.getElementById('pr-confirm-paid').onclick;
+ await Promise.all([confirm(),confirm()]);
+ await settle();
+ assert.equal(f.calls.filter(([name])=>name==='payment_registry_mark_paid_v1').length,1);
+ assert.equal(f.document.querySelector('#pr-body [data-paid]'),null);
+ f.document.querySelector('[data-status="paid"]').onclick();
+ await settle();
+ assert.match(f.document.getElementById('pr-body').textContent,/Проверочный счёт/);
 });
