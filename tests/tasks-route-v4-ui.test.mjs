@@ -355,7 +355,7 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  await click('[data-tr="view"][data-value="shelf"]');
  assert.match(document.querySelector('#tasks-route-v4').textContent,/Пионерская, 35/);
  assert.match(document.querySelector('#tasks-route-v4').textContent,/Отгрузки 1С по юрлицу/);
- assert.doesNotMatch(document.querySelector('[data-tr-shelf-route]').textContent,/Руд Буд/);
+ assert.match(document.querySelector('[data-tr-shelf-route]').textContent,/Руд Буд/);
  await click('#tasks-route-v4 [data-shelf-action="record"]');
  now=1200;
  await click('#tasks-route-v4 [data-shelf-action="record"]');

@@ -89,3 +89,7 @@
 #tasks-route-v4 .tr-full-text p{white-space:pre-wrap}
 @media(max-width:850px){#tasks-route-v4 .tr-client-panel{position:static}#tasks-route-v4 .tr-list{max-height:65dvh}#tasks-route-v4 .tr-task-nav{gap:5px}#tasks-route-v4 .tr-task-nav button{padding:8px}}
 #tasks-route-v4 .tr-list{grid-auto-rows:max-content;align-content:start}
+
+.tr-client-efficiency{position:relative;margin-inline-start:auto;color:var(--a,#16619c)}
+.tr-client-efficiency summary{cursor:pointer;font-weight:700;white-space:nowrap}
+.tr-client-efficiency small{position:absolute;z-index:2;right:0;min-width:10rem;padding:.5rem;background:var(--card,#fff);border:1px solid var(--border,#dce6ef);border-radius:.5rem;color:var(--text,#152238)}

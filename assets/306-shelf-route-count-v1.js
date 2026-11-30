@@ -25,7 +25,7 @@
  }
  function eligible(client, route) {
   if (!client?.id || !route?.id || route.is_network_point || route.network_point_id || route.removed || route.is_office_day) return false;
-  return norm(client.role_type).replaceAll('а','a') !== 'aaa' && !/руд[\s-]*буд|бахус/u.test(norm(client.name));
+  return true;
  }
  function read(key) {
   try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
@@ -45,6 +45,7 @@
   return ({
    SHELF_SCOPE:'Откройте своего клиента из утверждённого маршрута.',
    SHELF_EXCLUDED:'Клиент исключён из пересчёта полки.',
+   SHELF_MONTH_DONE:'Сверка этой точки за месяц уже сохранена. Обновите карточку.',
    SHELF_INVALID:'Проверьте список артикулов, количества и длину заметки.',
    SHELF_UNKNOWN_SKU:'Один из артикулов отсутствует в прайсе и истории клиента.',
    SHELF_QUANTITY:'Проверьте фактическое количество по отмеченным товарам.',
@@ -125,11 +126,11 @@
   const panel = document.createElement('details');
   panel.className='visit-sku-panel crm-shelf-count';
   panel.open=!state.context?.saved?.at || Object.keys(state.draft.items).length>0;
-  panel.innerHTML='<summary><strong>Сверка полки · SKU</strong><span data-shelf-badge></span></summary>'+
+  panel.innerHTML='<summary><strong>Сверка полки · SKU</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
    '<p data-shelf-address></p><p data-shelf-load role="status"></p>'+
    '<label class="shelf-field">Найти артикул или товар<input type="search" data-shelf-search autocomplete="off"></label>'+
-   (w.crmShelfExcel?'<details><summary>Загрузить остатки из Excel</summary>'+
+   (w.crmShelfExcel?'<details data-shelf-excel-box hidden><summary>Загрузить остатки из Excel</summary>'+
    '<label class="shelf-field">Файл Excel<input type="file" data-shelf-excel accept=".xlsx,.xls,.xlsm,.xlsb"></label>'+
    '<p data-shelf-excel-info role="status"></p><div data-shelf-excel-preview></div>'+
    '<button type="button" class="btn-secondary" data-shelf-action="apply-excel" hidden>Внести распознанные остатки в сверку</button></details>':'')+
@@ -238,6 +239,18 @@
    if (state.context?.eligible===false) {host.hidden=true;return;}
    host.hidden=false;
    const data=state.context;
+   const completed=data?.month_due===false;
+   get('body').hidden=completed;
+   get('month').hidden=!completed;
+   const monthlyItems=data?.monthly_items||data?.saved?.items||[];
+   get('month').innerHTML=completed
+    ?'<p>Сверка этой торговой точки за месяц сохранена '+esc(labelDate(data.monthly_at||data.saved?.at))+'.</p>'+
+      (monthlyItems.length?'<details><summary>Результат сверки · '+monthlyItems.length+' SKU</summary>'+
+       monthlyItems.map(item=>'<p>'+esc(item.sku)+' · '+esc(item.product||'')+' · '+esc(statusLabel(item))+
+        (item.shelf_qty==null?'':' · '+esc(item.shelf_qty)+' шт.')+'</p>').join('')+'</details>':'')
+    :'';
+   if(completed)get('badge').textContent=' · Выполнено за месяц';
+   if(get('excel-box'))get('excel-box').hidden=!(data?.excel_enabled??(Number(client.sku_count)>=100));
    get('source').textContent=data?.legal_history
     ?'Отгрузки 1С по юрлицу. Отметки сохраняются для этой торговой точки.'
     :'История отгрузок из 1С. Отметки сохраняются для этой торговой точки.';
@@ -452,7 +465,7 @@
     const saved=await rpc('crm_shelf_visit_save_v6',{...args,p_request:state.draft.request,p_items:items,
      p_transcript:empty?emptyTranscript:text.value.trim(),p_note:state.draft.note,p_photos:state.draft.photos});
     if (!current()) return;
-    state.context={...(state.context||{eligible:true,items:[]}),saved};
+    state.context={...(state.context||{eligible:true,items:[]}),saved,month_due:false,monthly_at:saved.at,monthly_items:saved.items};
     hostElements.get(host).revision=++state.revision;
     state.draft={items:{},note:'',transcript:'',photos:[]};
     text.value=''; get('note').value=''; get('photos').value='';
@@ -463,7 +476,7 @@
     panel.open=false;
     panel.querySelector('summary').focus?.();
     onSaved?.(saved);
-   } catch(error) { message.textContent=reviewMessage(error); }
+   } catch(error) { message.textContent=reviewMessage(error); if(error?.message==='SHELF_MONTH_DONE')void load(); }
    finally {busy=false; controls.forEach(el=>{el.disabled=false;});}
   }
 
