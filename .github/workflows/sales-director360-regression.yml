@@ -4,6 +4,8 @@ on:
     paths:
       - 'index.html'
       - 'assets/190-sales-director360-v1.js'
+      - 'assets/305-branch-sales-periods-v1.js'
+      - 'assets/314-sales-nomenclature-v1.*'
       - 'assets/191-sales360-recovery-lera-v1.js'
       - 'assets/134-resanta-voice-ai360-pilot-v1.js'
       - 'assets/137-resanta-ai360-lazy-launch-v1.js'
@@ -28,6 +30,8 @@ jobs:
       - name: Syntax
         run: |
           node --check assets/190-sales-director360-v1.js
+          node --check assets/305-branch-sales-periods-v1.js
+          node --check assets/314-sales-nomenclature-v1.js
           node --check assets/191-sales360-recovery-lera-v1.js
           node --check assets/134-resanta-voice-ai360-pilot-v1.js
           node --check assets/144-resanta-ai360-branch-voice-v1.js
