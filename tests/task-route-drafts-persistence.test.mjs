@@ -132,8 +132,10 @@ test('manual season exception survives refresh and can be explicitly cleared wit
 });
 
 test('potential mandatory result text is idempotent on free revalidation',()=>{
- const p={...plan,stage:'profile',items:[]},client={client_status:'Потенциальный'};
- const first=validatePlan(p,client,[],[]),second=validatePlan(first,client,[],[]);assert.equal(first.expected_result,second.expected_result);
+ const p={...plan,stage:'profile',items:[],expected_result:'Обсудить ассортимент. Если сверки за месяц ещё не было, сверить фактическую полку.'},client={client_status:'Потенциальный'};
+ const first=validatePlan(p,client,[],[]),second=validatePlan(first,client,[],[]);
+ assert.equal(first.expected_result,second.expected_result);
+ assert.doesNotMatch(first.expected_result,/сверки за месяц/);
 });
 
 test('failed same-request retry remains blocked after a paid attempt; distinct regenerated requests keep audit versions',async()=>{

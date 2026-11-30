@@ -4,7 +4,6 @@ do $$
 declare
  c uuid:=gen_random_uuid();
  old_route uuid:=gen_random_uuid();
- middle_route uuid:=gen_random_uuid();
  last_route uuid:=gen_random_uuid();
  current_route uuid:=gen_random_uuid();
  other_route uuid:=gen_random_uuid();
@@ -22,7 +21,6 @@ begin
  insert into public.route_plans(id,client_id,client_name,manager_name,visit_date,region,address,approved,review_status)
  values
   (old_route,c,'Сверка ротации','Руднев',stamp-75,'Витебск','Первая ТТ '||c,true,'approved'),
-  (middle_route,c,'Сверка ротации','Руднев',stamp-40,'Витебск','Первая ТТ '||c,true,'approved'),
   (last_route,c,'Сверка ротации','Руднев',stamp-5,'Витебск','Первая ТТ '||c,true,'approved'),
   (current_route,c,'Сверка ротации','Руднев',stamp,'Витебск','Первая ТТ '||c,true,'approved'),
   (other_route,c,'Сверка ротации','Руднев',stamp,'Витебск','Вторая ТТ '||c,true,'approved');
@@ -30,10 +28,8 @@ begin
  values
   (gen_random_uuid(),c,old_route,'Руднев',boss_id,'',
    '[{"sku":"67/3/16","status":"in_stock","shelf_qty":4}, {"sku":"67/3/22","status":"in_stock","shelf_qty":2},
-     {"sku":"67/3/23","status":"in_stock","shelf_qty":5}, {"sku":"67/3/25","status":"in_stock","shelf_qty":2}]',
+     {"sku":"67/3/23","status":"in_stock","shelf_qty":5}, {"sku":"67/3/25","status":"in_stock","shelf_qty":1}]',
    (stamp-75)::timestamp at time zone 'Europe/Minsk'),
-  (gen_random_uuid(),c,middle_route,'Руднев',boss_id,'',
-   '[{"sku":"67/3/25","status":"in_stock","shelf_qty":1}]',(stamp-40)::timestamp at time zone 'Europe/Minsk'),
   (latest_scan,c,last_route,'Руднев',boss_id,'',
    '[{"sku":"67/3/16","status":"in_stock","shelf_qty":4},{"sku":"67/3/23","status":"not_in_stock","shelf_qty":0},
      {"sku":"67/3/24","status":"slow_moving"},{"sku":"67/3/25","status":"in_stock","shelf_qty":2}]',
