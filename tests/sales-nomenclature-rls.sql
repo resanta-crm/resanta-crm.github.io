@@ -5,10 +5,10 @@ insert into sales_sku_fixture values(gen_random_uuid(),gen_random_uuid(),'fixtur
 insert into public.clients(id,name,region,manager_name)
 select own_client,'Тест прайса · свой клиент','Витебск','Руднев' from sales_sku_fixture
 union all select other_client,'Тест прайса · чужой клиент','Витебск','Ачинович' from sales_sku_fixture;
-insert into public.price_list(sku,product,category,subgroup)
-select sku,'Актуальное название из прайса','Тестовая группа','Тестовая подгруппа' from sales_sku_fixture
-union all select second_sku,'Вторая позиция','Тестовая группа','Другая подгруппа' from sales_sku_fixture
-union all select empty_sku,'Без продаж','Тестовая группа','Без отгрузок' from sales_sku_fixture;
+insert into crm_private.sales_price_workbook_v1(sku,product,group_code,category,subgroup_code,subgroup)
+select sku,'Актуальное название из прайса','TEST','Тестовая группа','TEST/1','Тестовая подгруппа' from sales_sku_fixture
+union all select second_sku,'Вторая позиция','TEST','Тестовая группа','TEST/2','Другая подгруппа' from sales_sku_fixture
+union all select empty_sku,'Без продаж','TEST','Тестовая группа','TEST/3','Без отгрузок' from sales_sku_fixture;
 insert into public.purchase_history(client_id,client_name,category,subgroup,product,month,qty,revenue,manager_name,sku)
 select c.id,c.name,'Устаревшая группа','Устаревшая подгруппа','Старое название из выгрузки',d.month,d.qty,d.revenue,null,f.sku
 from sales_sku_fixture f cross join lateral
