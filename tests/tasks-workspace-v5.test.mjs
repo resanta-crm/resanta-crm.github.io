@@ -170,3 +170,23 @@ test('potential route still has a complete visit task when its single model requ
  assert.equal(calls,1);
  assert.deepEqual(h.calls,[]);
 });
+
+test('rotation adds a recommendation without adding a shelf item to the shipment target',async()=>{
+ const slowSku='75/6/2';
+ const h=setup('Рабочий',{
+  price_list:[{sku:'75/6/1',product:'Шлифмашина'},{sku:slowSku,product:'Шлифмашина 2'}],
+  outletRules:{on_shelf:[slowSku],rotation:[{sku:slowSku,rotation_reason:'marked_slow'}]}
+ });
+ let r=await workspaceAction({...h,input:{...input,action:'validate_plan_v5',plan}});
+ for(let n=0;n<2;n++){
+  assert.equal(r.mode,'prepared');
+  assert.deepEqual(r.draft.items.map(x=>x.sku),['75/6/1']);
+  assert.match(r.draft.basis,/Ротация полки по этой ТТ.*75\/6\/2.*Неликвид/);
+  assert.equal(r.draft.basis.match(/Ротация полки/g).length,1);
+  const edited=n===0?{...r.draft,basis:r.draft.basis+'\nСверить ценники.'}:r.draft;
+  r=await workspaceAction({...h,input:{...input,action:'validate_plan_v5',expected_draft_revision:r.persistence.revision,plan:edited}});
+ }
+ assert.match(r.draft.basis,/Сверить ценники\./);
+ assert.doesNotMatch(r.draft.expected_result,/75\/6\/2/);
+ assert.deepEqual(h.modelCalls,[]);
+});
