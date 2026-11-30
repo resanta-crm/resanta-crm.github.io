@@ -17,20 +17,25 @@ function acknowledgePersonal(id){
 }
 async function personalDue(user){
  const now=new Date(),since=new Date(now.getTime()-86400000);
- const rows=await client().from('crm_ai360_reminders_v1').select('id,title,due_at')
+ const rows=await client().from('crm_ai360_reminders_v1').select('id,title,due_at,event_at')
   .eq('owner_id',user).neq('status','cancelled').gt('due_at',since.toISOString())
   .lte('due_at',now.toISOString()).order('due_at',{ascending:false}).limit(30);
  if(rows.error)throw rows.error;
  return (rows.data||[]).filter(n=>!readPersonal.has(n.id)).map(n=>({...n,kind:'personal',account_id:user}));
 }
+const minskDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'});
 function open(payload){if(payload.account_id&&payload.account_id!==uid())return;const id=payload.meeting_id,day=payload.calendar_day||payload.starts_at?.slice(0,10);if(!/^[0-9a-f-]{36}$/i.test(id||'')||!/^20\d\d-\d\d-\d\d$/.test(day||''))return;document.getElementById('nav-meeting-planner')?.click();window.crmMeetingPlannerPilotV1?.openInvitation?.(id,day);}
-function paint(){remove();if(!allowed()||!notices.length||notices[0].account_id!==uid()||document.hidden)return;const n=notices[0],box=document.createElement('aside');box.id='cmp-invitation-banner';box.className='cmp-invitation-banner';box.setAttribute('role','status');
- const title=document.createElement('strong');title.textContent=({invitation:'Новое приглашение',changed:'Встреча изменена',cancelled:'Встреча отменена',reminder:'Напоминание о встрече',personal:'Лера · напоминание'}[n.kind]||'Событие календаря')+': '+n.title;
- const info=document.createElement('span');info.textContent=(n.organizer?n.organizer+' · ':'')+new Date(n.due_at||n.starts_at).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'})+' · Минск';
- const see=document.createElement('button');see.type='button';see.textContent='Открыть календарь';see.onclick=()=>{open({...n,calendar_day:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(n.starts_at))});void ack(n.id)};
+function paint(){
+ if(!allowed()||!notices.length||notices[0].account_id!==uid()||document.hidden){remove();return;}
+ const n=notices[0],key=JSON.stringify([n.account_id,n.id,n.kind,n.title,n.organizer,n.event_at,n.due_at,n.starts_at]);
+ if(document.getElementById('cmp-invitation-banner')?.dataset.noticeKey===key)return;
+ remove();const box=document.createElement('aside');box.dataset.noticeKey=key;box.id='cmp-invitation-banner';box.className='cmp-invitation-banner';box.setAttribute('role','status');
+ const title=document.createElement('strong');title.textContent=({invitation:'Новое приглашение',changed:'Встреча изменена',cancelled:'Встреча отменена',reminder:'Напоминание о встрече',personal:n.event_at?'Напоминание':'Лера · напоминание'}[n.kind]||'Событие календаря')+': '+n.title;
+ const info=document.createElement('span');info.textContent=(n.organizer?n.organizer+' · ':'')+new Date(n.event_at||n.due_at||n.starts_at).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'})+' · Минск';
+ const see=document.createElement('button');see.type='button';see.textContent='Открыть календарь';see.onclick=()=>{open({...n,calendar_day:minskDay.format(new Date(n.starts_at))});void ack(n.id)};
  const close=document.createElement('button');close.type='button';close.textContent='Прочитано';
  if(n.kind==='personal'){
-  see.onclick=()=>{document.getElementById('nav-meeting-planner')?.click();acknowledgePersonal(n.id)};
+  see.onclick=()=>{document.getElementById('nav-meeting-planner')?.click();if(n.event_at)window.crmMeetingPlannerPilotV1?.openReminder?.(minskDay.format(new Date(n.event_at)));acknowledgePersonal(n.id)};
   close.onclick=()=>acknowledgePersonal(n.id);
  }else close.onclick=()=>void ack(n.id);
  box.append(title,info,see,close);document.body.append(box);
