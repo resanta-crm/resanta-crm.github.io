@@ -4,8 +4,10 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt
 const date=value=>value?String(value).slice(0,10).split('-').reverse().join('.'):'';
 const rootState=new WeakMap();
 const profile=()=>typeof currentProfile==='undefined'?w.currentProfile:currentProfile;
-async function rpc(name,args){
- const {data,error}=await db.rpc(name,args);
+async function rpc(name,args,timeout){
+ const request=db.rpc(name,args);
+ const bounded=timeout&&typeof request.abortSignal==='function'&&globalThis.AbortSignal?.timeout;
+ const {data,error}=await (bounded?request.abortSignal(AbortSignal.timeout(timeout)):request);
  if(error)throw error;
  return data;
 }
@@ -38,7 +40,7 @@ function mount(root,{taskId=null,visitId=null}={}){
  async function load(){
   busy('Загружаю итог разговора…');
   try{
-   state.data=await rpc('crm_visit_review_get_v2',args);
+   state.data=await rpc('crm_visit_review_get_v2',args,10000);
    if(active())paint();
   }catch(error){
    if(!active())return;

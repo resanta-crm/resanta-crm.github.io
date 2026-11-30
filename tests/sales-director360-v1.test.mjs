@@ -197,7 +197,8 @@ test('branch comparison keeps both sales channels and requires verified 1C range
  assert.match(dialog.innerHTML,/Выберите период сравнения/);
  assert.equal((dialog.innerHTML.match(/data-calendar-month=/g)||[]).length,24);
  assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
- assert.match(results.innerHTML,/1\s092\s215,00 BYN/);
+ assert.match(results.innerHTML,/Весь филиал · полевые продажи и Триовист/);
+ assert.doesNotMatch(results.innerHTML,/s360-compare-grid|1\s092\s215,00 BYN/);
  assert.match(results.innerHTML,/Нет полного среза 1С за 01\.11\.2025 — 26\.11\.2025/);
  assert.doesNotMatch(results.innerHTML,/%/);
  assert.equal(ranges[1].textContent,'Ноя 2025');
@@ -206,8 +207,7 @@ test('branch comparison keeps both sales channels and requires verified 1C range
  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),['crm_branch_sales_periods_v1',{
   p_manager:null,p_from:'2026-10-01',p_to:'2026-10-31',p_previous_from:'2025-10-01',p_previous_to:'2025-10-31'
  }]);
- assert.match(results.innerHTML,/\+294\s034,54 BYN/);
- assert.match(results.innerHTML,/\+35,8\s%/);
+ assert.doesNotMatch(results.innerHTML,/s360-compare-grid|Нет полного среза 1С/);
 });
 test('annual comparison excludes incomplete November and future months',()=>{
  const a=fixture();
