@@ -99,3 +99,38 @@ test('invited meeting is visible without edit, cancellation or private preparati
 test('created invitations are not mislabeled as unconfirmed invitations',async()=>{
  const h=harness();h.rows.push({id:'own',owner_id:OWNER,title:'Тест',starts_at:new Date().toISOString(),duration_minutes:30,status:'scheduled',participants:['Александр'],participant_ids:[OWNER]});await h.render();assert.match(h.root.innerHTML,/приглашения созданы/);assert.doesNotMatch(h.root.innerHTML,/приглашения не подтверждены/);
 });
+
+test('calendar saves a personal reminder with the selected date and lead, then lists it',async()=>{
+ const h=harness();
+ const reminderCode=fs.readFileSync('assets/308-calendar-personal-reminders-v1.js','utf8');
+ const slot={innerHTML:'',isConnected:true,closest:()=>null,querySelector:()=>null,contains:()=>false};
+ const calls=[],items=[];
+ const calendar=h.win.crmMeetingPlannerPilotV1;
+ const getElementById=h.doc.getElementById;
+ h.doc.getElementById=id=>id==='cmp-personal-reminders'?slot:getElementById(id);
+ class Clock extends Date{static now(){return Date.parse('2026-11-30T08:00:00Z');}}
+ h.client.rpc=async(name,args)=>{
+  calls.push({name,args});
+  if(name==='crm_calendar_personal_list_v1')return {data:{telegram_ready:true,items}};
+  const item={id:args.p_id,title:args.p_title,event_at:args.p_event_at,due_at:new Date(Date.parse(args.p_event_at)-args.p_lead*60000).toISOString(),telegram_ready:true};
+  items.push(item);
+  return {data:item};
+ };
+ Object.assign(h.win,{crypto:{randomUUID:()=> '54097700-7cb3-48a3-a3a2-6cb0ee9bfd1f'}});
+ vm.runInNewContext(reminderCode,{window:h.win,document:h.doc,Date:Clock,currentUser:{id:OWNER}});
+ await h.render();
+ calendar.openReminder('2026-12-01');
+ await tick();
+ assert.match(h.root.innerHTML,/\+ Напоминание/);
+ await h.click('cmp-direct-remind');
+ assert.match(slot.innerHTML,/name="date" type="date" required min="2026-11-30" value="2026-12-01"/);
+ for(const [name,value] of Object.entries({title:'Позвонить клиенту',time:'10:00',lead:'30'}))slot.oninput({target:{name,value}});
+ await slot.onsubmit({preventDefault(){}});
+ await tick();
+ const save=calls.find(call=>call.name==='crm_calendar_personal_save_v1');
+ assert.equal(save.args.p_title,'Позвонить клиенту');
+ assert.equal(save.args.p_event_at,'2026-12-01T07:00:00.000Z');
+ assert.equal(save.args.p_lead,30);
+ assert.match(slot.innerHTML,/Позвонить клиенту/);
+ assert.match(slot.innerHTML,/09:30 \(МСК\) в CRM и Telegram/);
+});
