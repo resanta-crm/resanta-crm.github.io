@@ -1,0 +1,22 @@
+name: Visits decision desk
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'assets/04-business-analytics.js'
+      - 'assets/312-visits-desk-v1.*'
+      - 'tests/visits-decision-desk.test.mjs'
+      - '.github/workflows/visits-decision-desk.yml'
+permissions:
+  contents: read
+jobs:
+  visits-workflow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix "$RUNNER_TEMP/visits-dom" --ignore-scripts --no-audit --no-fund linkedom@0.18.12
+      - run: CRM_DOM_MODULE="$RUNNER_TEMP/visits-dom/node_modules/linkedom/esm/index.js" node --test tests/visits-decision-desk.test.mjs
