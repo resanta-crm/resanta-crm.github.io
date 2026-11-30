@@ -8,6 +8,7 @@ const details=file('assets/127-gps-director-case-review-v236440.js');
 const brief=file('assets/124-gps-director-report-v236427.js');
 const order=file('assets/26-gps-visit-order-v2364.js');
 const viewer=file('assets/gps-viewer-v2360.html');
+const track=file('assets/316-gps-track-display-v1.js');
 const map=file('assets/197-gps-map-unified-v1.js');
 const migration=file('supabase/migrations/20261109_gps360_director_decisions_recheck_v1.sql');
 const index=file('index.html');
@@ -30,19 +31,32 @@ test('map focus never returns silently when unavailable, caller passes workday a
  assert.match(details,/crmGpsOpenFocusV20261109/);
 });
 test('a 100 km GPS jump or long gap cannot become a direct blue line',()=>{
- const code=viewer.slice(viewer.indexOf('function validCoord('),viewer.indexOf('function key(){'));
- assert.ok(code.startsWith('function validCoord('));
+ const window={};
+ vm.runInNewContext(track,{window});
  const points=[
- {lat:52,lng:30,t:'2026-11-04T10:00:00Z',accuracy:10,valid:true},
- {lat:52.0001,lng:30.0001,t:'2026-11-04T10:01:00Z',accuracy:10,valid:true},
- {lat:53,lng:31,t:'2026-11-04T10:02:00Z',accuracy:10,valid:true},
- {lat:53.0001,lng:31.0001,t:'2026-11-04T10:03:00Z',accuracy:10,valid:true}
+  {lat:52,lng:30,t:'2026-11-04T10:00:00Z',accuracy:10,valid:true},
+  {lat:52.0001,lng:30.0001,t:'2026-11-04T10:00:10Z',accuracy:10,valid:true},
+  {lat:53,lng:31,t:'2026-11-04T10:00:20Z',accuracy:10,valid:true},
+  {lat:53.0001,lng:31.0001,t:'2026-11-04T10:00:30Z',accuracy:10,valid:true},
+  {lat:53.0002,lng:31.0002,t:'2026-11-04T10:03:00Z',accuracy:10,valid:true},
+  {lat:53.0003,lng:31.0003,t:'2026-11-04T10:03:12Z',accuracy:10,is_mock:true},
  ];
- const coords=vm.runInNewContext(code+'safeTrackSegments('+JSON.stringify(points)+')',{});
- assert.ok(coords.breaks>=1);
+ const coords=window.crmGpsTrackDisplayV1.segments({route_points:[],display_route_points:points});
+ assert.equal(coords.breaks,2);
  assert.equal(coords.segments.length,2);
- assert.equal(coords.valid.length,4);
+ assert.equal(coords.valid.length,5);
+ assert.equal(coords.skipped,1);
  assert.match(viewer,/for\(const segment of clean\.segments\)/);
+ assert.match(file('assets/gps-viewer-osm-v23616.html'),/for\(const line of clean\.segments\)/);
+});
+test('an accepted GPS report is displayed explicitly without adding independently confirmed visits',()=>{
+ const window={};
+ vm.runInNewContext(track,{window});
+ const view=window.crmGpsTrackDisplayV1.reportNear({state:'report_nearby',report_distance_to_tt:491});
+ assert.match(view.note,/491 м/);
+ assert.doesNotMatch(view.title,/GPS подтверждён/);
+ assert.equal(window.crmGpsTrackDisplayV1.reportNear({state:'report_no_gps',report_distance_to_tt:501}),null);
+ assert.doesNotMatch(order,/const visited=.*report_nearby/);
 });
 test('original GPS, manager visit and director decision remain independent',()=>{
  assert.match(migration,/gps_director_case_recheck_v20261109/);

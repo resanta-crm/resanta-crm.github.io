@@ -93,6 +93,7 @@ if(!child){
 if(window.RESANTA_GPS_VISIT_ORDER_V2364_CHILD?.version===V)return;
 if(typeof render!=='function'||typeof drawMap!=='function'||typeof coord!=='function')return;
 patchRpc2365();
+const compact=document.body?.hasAttribute('data-gps-compact');
 
 let ev=[],marks=new Map(),pendingFocus=null;
 const key=(k,r)=>k==='p'?'p:'+(r.route_plan_id||r.client_id||r.client_name||''):k==='o'?'o:'+(r.visit_id||r.client_id||r.client_name||''):'g:'+(r.cluster_id||r.first_seq||r.start_at||'');
@@ -158,6 +159,9 @@ function renderGpsOnly(a){
   const rows=Array.isArray(a.offplan_gps_stops)?a.offplan_gps_stops:[];
   const card=document.getElementById('v2365gpscard'),list=document.getElementById('v2365gpslist');
   if(!card||!list)return;
+  const disclosure=document.getElementById('gps-stop-review');
+  disclosure?.classList.toggle('hide',!rows.length);
+  const total=document.getElementById('gps-stop-total');if(total)total.textContent=rows.length?'· '+rows.length:'';
   if(!rows.length){card.classList.add('hide');list.innerHTML='';return;}
   card.classList.remove('hide');
   list.innerHTML=rows.map(g=>{
@@ -196,7 +200,7 @@ function decorate(a){
   const ms=document.getElementById('mapStatus');
   if(ms){
     const gps=Number(a.offplan_gps_count)||0;
-    if(gps&&!String(ms.textContent||'').includes('GPS вне плана')){
+    if(!compact&&gps&&!String(ms.textContent||'').includes('GPS вне плана')){
       ms.textContent=(ms.textContent||'').replace(/\s*$/,'')+' · GPS вне плана без отчёта: '+gps+'.';
     }
   }
@@ -208,7 +212,7 @@ drawMap=async function(a){
   await baseDraw(a);marks=new Map();
   if(!map||!window.ymaps)return;
   for(const x of ev){
-    if(!x.c)continue;
+    if(!x.c||(compact&&x.kind!=='p'))continue;
     let preset='islands#greenCircleIcon',warn=false,balloonExtra='';
     if(x.kind==='o'){
       preset='islands#blueCircleIcon';
@@ -280,6 +284,6 @@ render=function(a){ev=build(a);const r=baseRender(a);decorate(a);return r;};
 window.RESANTA_GPS_VISIT_ORDER_V2364_CHILD={version:V,offplanGps:true};
 try{
   if(typeof aggregate!=='undefined'&&aggregate)render(aggregate);
-  if(typeof boot==='function')setTimeout(()=>boot(true,true),50);
+  if(!compact&&typeof boot==='function')setTimeout(()=>boot(true,true),50);
 }catch(e){console.warn('GPS visit order '+V,e)}
 })();
