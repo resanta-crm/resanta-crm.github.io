@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {evaluate,voiceBrief,greeting,personalFor,daysSince} from '../supabase/functions/crm-promotion360-lera-v1/logic.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const sql=read('supabase/migrations/20261112183000_promotions360_uniai_v1.sql');
@@ -132,4 +133,38 @@ test('the current promotion fact discloses its date and monthly turnover is coll
  assert.match(ui,/<h2>Акции<\/h2>/);
  assert.match(ui,/p\.sales_through\?'1С по '/);
  assert.match(ui,/<details><summary>Календарный оборот 1С<\/summary>/);
+});
+
+test('shipment totals display confirmed zero, partial coverage and documented closing results independently per card',()=>{
+ const window={};
+ runInNewContext(ui,{window,document:{addEventListener(){}}});
+ const render=window.RESANTA_PROMOTIONS360_V1.effectiveness;
+ const row=p=>render(p).match(/p360-shipment-progress">([\s\S]*?)<\/section>/)[1];
+ const completedEarly=sales=>({sales,qty:0,complete:true,covered_days:14,missing_days:[]});
+ const reference={sales_plan:3500,confirmed_1c:true,completion_sales:1037.04,early_shipments:completedEarly(2193.4)};
+ assert.match(row(reference),/Итого по отгрузкам.*2.193,40 BYN до старта \+ 1.037,04 BYN в даты акции.*3.230,44 BYN.*92,3% от плана/);
+
+ const zeroEarly={sales_plan:4000,confirmed_1c:true,completion_sales:4594.56,early_shipments:completedEarly(0)};
+ assert.match(row(zeroEarly),/Итого по отгрузкам.*0 BYN до старта \+ 4.594,56 BYN в даты акции.*4.594,56 BYN.*114,9% от плана/);
+ assert.doesNotMatch(row(zeroEarly),/3.230,44/);
+ assert.match(row({...zeroEarly,completion_sales:0}),/Итого по отгрузкам.*<strong>0 BYN<\/strong>.*0% от плана/);
+ assert.match(row({...zeroEarly,early_shipments:{sales:0,complete:false,covered_days:13,missing_days:['2026-11-02']}}),
+  /Подтверждённая часть отгрузок.*4.594,56 BYN.*114,9% от плана по доступным данным/);
+ assert.match(row({...zeroEarly,early_shipments:null}),/Подтверждённая часть отгрузок.*до старта нет подтверждённой суммы/);
+ assert.match(row({...reference,confirmed_1c:false,completion_sales:null}),/Подтверждённая часть отгрузок.*факт за даты акции ожидается.*2.193,40 BYN/);
+ assert.match(row({sales_plan:3000,verification:'client_id_check'}),/Итого по отгрузкам.*Нужна привязка точки к 1С.*<strong>—<\/strong>/);
+ assert.match(row({sales_plan:5000,completion_sales:760,completion_source:'closing_report',early_shipments:completedEarly(100)}),
+  /Итого по отгрузкам.*По итогу закрытия.*<strong>760 BYN<\/strong>.*15,2% от плана/);
+});
+
+test('calendar turnover uses calendar amounts, ignores future months and specifies its range',()=>{
+ const window={};
+ runInNewContext(ui,{window,document:{addEventListener(){}}});
+ const format=window.RESANTA_PROMOTIONS360_V1.formatMonths;
+ const months=[{month:'2026-10-01',sales:2193.4},{month:'2026-11-01',sales:1037.04},{month:'2026-12-01',sales:999}];
+ const result=format({months},'2026-11-30');
+ assert.match(result,/Справочный оборот за календарные месяцы.*3.230,44 BYN/);
+ assert.match(result,/за пределами дат акции и 14 дней до старта/);
+ assert.doesNotMatch(result,/999 BYN/);
+ assert.doesNotMatch(format({verification:'client_id_check',months:[{month:'2026-11-01',sales:0}]},'2026-11-30'),/0 BYN/);
 });

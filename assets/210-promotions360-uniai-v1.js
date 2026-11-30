@@ -12,7 +12,11 @@ let dismissHelp=()=>{};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const str=x=>String(x??'');
 const num=x=>Number.isFinite(Number(x))?Number(x):0;
-const money=x=>num(x).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN';
+const money=x=>{
+ const amount=num(x);
+ return amount.toLocaleString('ru-RU',{minimumFractionDigits:Number.isInteger(amount)?0:2,maximumFractionDigits:2})+' BYN';
+};
+const cents=x=>Math.round(num(x)*100);
 const fmtDate=x=>x?new Date(x+'T12:00:00').toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric'}):'—';
 const stageLabel={before:'До начала',start:'Старт',during:'В процессе',after:'После завершения'};
 const stageOrder={before:0,start:1,during:2,after:3};
@@ -22,7 +26,7 @@ const isActive=()=>document.getElementById('page-promotions')?.classList.contain
 const client=()=>typeof db!=='undefined'?db:window.db;
 const rpc=async (fn,args={})=>{const {data,error}=await client().rpc(fn,args);if(error)throw error;return data};
 const rows=x=>Array.isArray(x)?x:[];
-const hasEarlyAmount=fact=>fact?.sales!=null&&(fact.complete||num(fact.sales)!==0||num(fact.qty)!==0);
+const hasEarlyAmount=fact=>fact?.sales!=null&&fact.sales!==''&&Number.isFinite(Number(fact.sales));
 const percent=(fact,plan)=>{
  if(fact==null||num(plan)<=0)return '—';
  const ratio=num(fact)/num(plan)*100;
@@ -120,7 +124,7 @@ function cards(data=currentRows()){
   '<div class="p360-card-stat"><span>План <b>'+money(p.sales_plan)+'</b></span>'+
   '<span>'+(progress.sales!=null?'Факт <b>'+money(progress.sales)+'</b>':'Факт <b>—</b>')+'</span></div>'+
   (progress.sales!=null&&num(p.sales_plan)>0?'<div class="p360-muted">Выполнение в даты акции · <b>'+esc(progress.value)+'</b></div>':'')+
-  (hasEarlyAmount(p.early_shipments)?'<div class="p360-muted">До старта · '+money(p.early_shipments.sales)+(p.early_shipments.complete?'':' · часть периода')+'</div>':'')+
+  (hasEarlyAmount(p.early_shipments)&&num(p.early_shipments.sales)!==0?'<div class="p360-muted">До старта · '+money(p.early_shipments.sales)+(p.early_shipments.complete?'':' · часть периода')+'</div>':'')+
   '<div class="p360-actions" style="justify-content:space-between"><span class="p360-chip '+q.cls+'">'+esc(q.text)+'</span>'+
   '<span class="p360-muted">'+esc(p.photo_count)+' фото · открыть →</span></div></button>';
  }).join(''):'<div class="p360-panel p360-muted">По выбранным фильтрам акций нет.</div>')+'</div>';
@@ -131,15 +135,31 @@ function earlyShipments(fact){
  const days=rows(fact.missing_days);
  const issue={client_not_linked:'Нужна привязка точки к данным 1С',sku_missing:'Уточнить артикулы акции'};
  const amount=!hasEarlyAmount(fact)?'—':money(fact.sales)+' · '+num(fact.qty).toLocaleString('ru-RU')+' шт.';
- const gap=days.length?(fact.sales==null?'Нужен отчёт 1С за этот период':'Подтверждено по '+num(fact.covered_days)+' из '+(days.length+num(fact.covered_days))+' дн.'):'';
+ const gap=days.length?(!hasEarlyAmount(fact)?'Нужен отчёт 1С за этот период':'Подтверждено по '+num(fact.covered_days)+' из '+(days.length+num(fact.covered_days))+' дн.'):'';
  return '<div class="p360-early"><div><b>Отгружено до старта</b><small>'+fmtDate(fact.from)+'–'+fmtDate(fact.to)+'</small></div>'+
  '<div><strong>'+amount+'</strong>'+((issue[fact.issue]||gap)?'<small>'+esc(issue[fact.issue]||gap)+'</small>':'')+'</div></div>';
 }
+function shipmentTotal(p,progress){
+ const early=p.early_shipments,hasEarly=hasEarlyAmount(early);
+ const hasPeriod=p.confirmed_1c===true&&progress.sales!=null;
+ const closing=progress.source==='closing_report'&&progress.sales!=null;
+ const total=closing?progress.sales:hasEarly||hasPeriod
+  ?((hasEarly?cents(early.sales):0)+(hasPeriod?cents(progress.sales):0))/100:null;
+ const partial=!closing&&!(hasPeriod&&hasEarly&&early.complete);
+ let detail='';
+ if(closing)detail='По итогу закрытия';
+ else if(hasPeriod&&hasEarly){
+  detail=money(early.sales)+' до старта + '+money(progress.sales)+' в даты акции';
+  if(!early.complete)detail+=' · ранний период подтверждён частично';
+ }else if(hasPeriod)detail='Факт за даты акции · до старта нет подтверждённой суммы';
+ else if(hasEarly)detail='Подтверждено до старта · факт за даты акции ожидается';
+ else if(p.verification==='not_started'||p.verification==='rejected'||p.verification==='client_id_check'||p.verification==='closing_conflict')detail=progress.value;
+ else detail='Ожидаются подтверждённые отгрузки';
+ return {total,detail,partial};
+}
 function effectiveness(p){
  const plan=num(p.sales_plan),progress=completion(p),fact=progress.sales;
- const early=p.early_shipments,knownEarly=hasEarlyAmount(early);
- const total=p.confirmed_1c===true&&fact!=null&&knownEarly?num(fact)+num(early.sales):null;
-
+ const early=p.early_shipments,{total,detail,partial}=shipmentTotal(p,progress);
  const amount=value=>value==null?'—':money(value);
  const tiles=[
   ['План',plan>0?money(plan):'—'],
@@ -151,9 +171,10 @@ function effectiveness(p){
  '<div class="p360-detail-kpis">'+tiles.map(([k,v,note])=>'<div class="p360-mini"><span>'+k+'</span><b>'+esc(v)+'</b>'+(note?'<small class="p360-muted">'+esc(note)+'</small>':'')+'</div>').join('')+'</div>'+
  (p.budget_reserved!=null?'<div class="p360-muted">Резерв бюджета · '+money(p.budget_reserved)+'</div>':'')+
  earlyShipments(early)+
- (total!=null&&num(early.sales)!==0?'<div class="p360-early p360-shipment-progress"><div><b>С учётом отгрузок до старта</b><small>'+
- (early.complete?'Ранние отгрузки + факт в даты акции':'По подтверждённым отгрузкам')+
- '</small></div><div><strong>'+money(total)+'</strong>'+(plan>0?'<small>'+esc(percent(total,plan))+' от плана</small>':'')+'</div></div>':'')+
+ '<div class="p360-early p360-shipment-progress"><div><b>'+
+ (total!=null&&partial?'Подтверждённая часть отгрузок':'Итого по отгрузкам')+'</b><small>'+esc(detail)+'</small></div>'+
+ '<div><strong>'+amount(total)+'</strong>'+(total!=null&&plan>0?'<small>'+esc(percent(total,plan))+
+ (partial?' от плана по доступным данным':' от плана')+'</small>':'')+'</div></div>'+
  (fact!=null&&p.sales_through?'<p class="p360-muted">Факт в даты акции по '+fmtDate(p.sales_through)+'</p>':'')+'</section>';
 }
 function nextAction(p){
@@ -196,12 +217,13 @@ function actionCard(p){
  const action=nextAction(p);
  return action?'<section class="p360-panel p360-next-action"><h3>'+esc(action[1])+'</h3><span class="p360-muted">Ответственный · '+esc(action[0])+'</span></section>':'';
 }
-function formatMonths(p){
- const through=str(state.data?.as_of).slice(0,7);
+function formatMonths(p,asOf=state.data?.as_of){
+ if(p.verification==='client_id_check')return '<p class="p360-muted">Нужна привязка точки к данным 1С.</p>';
+ const through=str(asOf).slice(0,7);
  const months=rows(p.months).filter(x=>x&&(!through||str(x.month).slice(0,7)<=through)&&/^\d{4}-\d{2}/.test(str(x.month))&&x.sales!==null&&x.sales!==undefined&&x.sales!==''&&Number.isFinite(Number(x.sales)))
   .sort((a,b)=>str(a.month).localeCompare(str(b.month)));
  if(!months.length)return '<p class="p360-muted">Месячные суммы 1С пока не загружены.</p>';
- const total=months.reduce((sum,x)=>sum+num(x.sales),0),max=Math.max(1,...months.map(x=>Math.abs(num(x.sales))));
+ const total=months.reduce((sum,x)=>sum+cents(x.sales),0)/100,max=Math.max(1,...months.map(x=>Math.abs(num(x.sales))));
  const label=x=>new Date(str(x.month).slice(0,7)+'-15T12:00:00Z').toLocaleDateString('ru-RU',{month:'short',year:'numeric',timeZone:'UTC'});
  return '<div class="p360-month-total"><span>Справочный оборот за календарные месяцы</span><strong>'+money(total)+'</strong>'+
  '<small>'+months.length+' '+(months.length===1?'месяц':'мес.')+' в отчёте</small></div>'+
@@ -210,7 +232,7 @@ function formatMonths(p){
  '<div class="p360-monthlytrack"><i class="'+(num(x.sales)<0?'negative':'')+'" style="width:'+
  Math.min(100,Math.abs(num(x.sales))/max*100)+'%"></i></div>'+
  '<strong>'+money(x.sales)+'</strong></div>').join('')+'</div>'+
- '';
+ '<p class="p360-muted">Календарный оборот охватывает месяцы акции. В него могут входить отгрузки за пределами дат акции и 14 дней до старта. Ранние отгрузки из предыдущего месяца видны в итоге акции.</p>';
 }
 function salesHelp(p,fallback){
  const source=p.sales_label||fallback;
@@ -418,5 +440,5 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();el('p360-lightbox')?.remove();}});
 window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,bindSalesHelp,
- earlyShipments,effectiveness,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
+ earlyShipments,effectiveness,formatMonths,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
 })();
