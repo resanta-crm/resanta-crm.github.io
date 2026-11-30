@@ -35,6 +35,7 @@ export function directionFacts(facts,winterProducts=[],subgroups=[]){
   client:facts.client,season:facts.season,master_list_quarters:facts.master_list_quarters,purchase_restriction:facts.purchase_restriction,
   route:facts.route?{visit_date:facts.route.visit_date,address:facts.route.address}:undefined,
   visits:facts.visits,tasks:facts.tasks,shelf:facts.shelf,
+  ...(facts.director_reviews?.length?{director_reviews:facts.director_reviews}:{}),
   request:facts.request,
   purchase_analysis:analysis?{
    basis:analysis.basis,from:analysis.from,to:analysis.to,

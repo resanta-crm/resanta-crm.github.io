@@ -102,9 +102,22 @@ begin
  exception when raise_exception then if sqlerrm<>'SHELF_MONTH_DONE' then raise; end if;
  end;
  perform public.crm_task_profile_v5(f.task_id,'{"role_type":"C","assortment":"Климатическое оборудование","sku_count":100,"sku_our":1}');
- result:=public.crm_task_complete_potential_v5(f.task_id,'Подтверждён профиль и предложены новинки','Согласовать предложение',current_date+45,true);
- if not coalesce((result->>'closed')::boolean,false) then raise exception 'POTENTIAL_RPC_FAILED: %',result; end if;
+ begin
+  perform public.crm_task_complete_potential_v5(f.task_id,'Подтверждён профиль и предложены новинки','Согласовать предложение',current_date+45,true);
+  raise exception 'MANAGER_CLOSED_POTENTIAL';
+ exception when insufficient_privilege then null; end;
 end$$;
+reset role;
+select set_config('request.jwt.claims',(select json_build_object('sub',id,'role','authenticated')::text
+ from public.users where role='boss' and region in ('Витебск','Все филиалы') order by (region='Витебск') desc,id limit 1),true);
+set local role authenticated;
+do $$
+declare f outlet_fixture; result jsonb;
+begin
+ select * into f from outlet_fixture where kind='potential';
+ result:=public.crm_visit_review_save_v2(null,f.task_id,'Подтверждён профиль и предложены новинки','','Согласовали предложение',true,gen_random_uuid());
+ if not coalesce((result->>'potential_closed')::boolean,false) then raise exception 'POTENTIAL_RPC_FAILED'; end if;
+end $$;
 reset role;
 do $$begin
  if not exists(select 1 from public.tasks t join outlet_fixture f on t.id=f.task_id where f.kind='potential' and t.done) then
