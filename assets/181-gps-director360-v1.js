@@ -183,7 +183,7 @@ function stopDetails(payload){
  }).join(''):'<p class="g-muted">В выбранном статусе стоянок нет.</p>');
 }
 function render(){
- const el=mount();if(!el)return false;const f=filters,k=data?.kpi||{},p=n(k.planned),r=n(k.reports),g=n(k.gps_confirmed);
+ const el=mount();if(!el)return false;const dayReview=el.querySelector('[data-g360-day-review]');const f=filters,k=data?.kpi||{},p=n(k.planned),r=n(k.reports),g=n(k.gps_confirmed);
  const managers=data?.managers||[],stale=n(k.stale_days),u=data?.urgent;
  const options='<option value="all">Все менеджеры</option>'+MANAGERS.map(x=>
   '<option value="'+esc(x)+'" '+(f.manager===x?'selected':'')+'>'+esc(x)+'</option>').join('');
@@ -198,7 +198,8 @@ function render(){
  '<button type="button" data-g360-legacy="meeting">✦ ИИ-повестка</button>'+
  '<button type="button" data-g360-legacy="time">⏱ Время</button>'+
  '<button type="button" data-g360-details="visits">Спорные ТТ</button>'+
- '<button type="button" data-g360-details="stops">Стоянки и решения</button></div>';
+ '<button type="button" data-g360-details="stops">Стоянки и решения</button>'+
+ (data&&w.RESANTA_GPS_DAY_REVIEW_V1?'<button type="button" data-g360-show-days>Решение по дню</button>':'')+'</div>';
  if(notice)html+='<div class="'+(notice.startsWith('✓')?'g-brief':'g-warn')+'" role="status">'+esc(notice)+'</div>';
  if(!data){el.innerHTML=html+'<section class="g-box"><h3>Проверяю GPS-сводку…</h3><p class="g-muted">Данные берутся из сохранённых GPS-треков. Исходные данные не меняются.</p></section>';return true}
  html+='<div class="g-grid" id="g360-summary">'+
@@ -253,6 +254,7 @@ function render(){
  '<tr style="background:#edf4ff;font-weight:800"><td>ИТОГО</td><td>'+num(p)+' / '+num(r)+'</td>'+
  '<td>'+num(g)+'</td><td>'+num(openReview())+'</td><td>'+num(k.no_coordinates)+'</td>'+
  '<td>'+num(k.unidentified_stops)+'</td><td>'+num(k.verified_technical)+'</td><td>—</td></tr></tbody></table></div></section>';
+ if(w.RESANTA_GPS_DAY_REVIEW_V1)html+='<section class="g-box" data-g360-day-review></section>';
  html+='<section class="g-box"><div class="g-head"><h3>Торговые точки, стоянки и решения</h3>'+
  '<div class="g-tabs"><button type="button" data-g360-details="visits">Спорные ТТ</button>'+
  '<button type="button" data-g360-details="stops">Неопознанные стоянки</button>'+
@@ -264,7 +266,14 @@ function render(){
  (detailMode==='stops'?stopDetails(data):visitDetails(data))+'</div></section>'+
  '<div class="g-muted">Период '+day(data.period?.from)+' — '+day(data.period?.to)+
  ' · Источник — GPS-факты и директорский журнал решений · исходные треки и маршруты не изменяются.</div>';
- el.innerHTML=html;return true;
+ el.innerHTML=html;
+ const slot=el.querySelector('[data-g360-day-review]');
+ if(slot){
+  if(dayReview)slot.replaceWith(dayReview);
+  const [from,to,manager]=lastKey.split('|');
+  w.RESANTA_GPS_DAY_REVIEW_V1.mount(dayReview||slot,{db:dbx(),from,to,manager,actor:profile()?.id,reviewer:profile()?.name});
+ }
+ return true;
 }
 async function load(force=false){
  if(!allowed()||!mount()||!isActive())return false;
@@ -345,6 +354,11 @@ d.addEventListener('click',e=>{
  if(t.closest('[data-g360-export]')){sync();w.RESANTA_GPS_DIRECTOR_REPORT_V236427?.downloadExcel?.();return}
  const mt=t.closest('[data-g360-metric]');if(mt){metric=mt.dataset.g360Metric;render();return}
  const man=t.closest('[data-g360-manager]');if(man){showDetails('visits',man.dataset.g360Manager);return}
+ if(t.closest('[data-g360-show-days]')){
+  const reviews=root()?.querySelector('[data-g360-day-review] details');
+  if(reviews){reviews.open=true;reviews.scrollIntoView?.({behavior:'smooth',block:'start'});}
+  return;
+ }
  const dt=t.closest('[data-g360-details]');if(dt){showDetails(dt.dataset.g360Details,'all');return}
  if(t.closest('[data-g360-close]')){detailMode='closed';editingStop='';render();return}
  const stop=t.closest('[data-g360-stop]');if(stop){detailMode='stops';editingStop=editingStop===stop.dataset.g360Stop?'':stop.dataset.g360Stop;render();return}

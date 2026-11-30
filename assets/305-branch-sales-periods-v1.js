@@ -2,7 +2,6 @@
  'use strict';
  const sessions = new WeakMap();
  const money = new Intl.NumberFormat('ru-RU', {minimumFractionDigits:2, maximumFractionDigits:2});
- const integerDate = value => Date.parse(value + 'T00:00:00Z');
  const isoDate = value => new Date(value).toISOString().slice(0, 10);
  const dateLabel = value => value.split('-').reverse().join('.');
  const rangeLabel = (from, to) => dateLabel(from) + ' — ' + dateLabel(to);
@@ -10,48 +9,17 @@
  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 
- function comparePeriods(one, two) {
-  if (!one.complete || !two.complete) return null;
-  if (one.full_months && two.full_months && one.months === two.months) {
-   return one.total - two.total;
-  }
-  const oneDuration = integerDate(one.to_date) - integerDate(one.from_date);
-  const twoDuration = integerDate(two.to_date) - integerDate(two.from_date);
-  return oneDuration === twoDuration ? one.total - two.total : null;
- }
-
  function renderResult(data) {
-  const [one, two] = data.periods;
-  const delta = comparePeriods(one, two);
-  const signed = value => (value > 0 ? '+' : '') + amount(value);
-  const pct = delta !== null && two.total > 0
-   ? new Intl.NumberFormat('ru-RU', {style:'percent', maximumFractionDigits:1, signDisplay:'exceptZero'}).format(delta / two.total)
-   : '';
-  const cards = data.periods.map(period => {
-   const missing = period.missing || [];
-   const gaps = missing.slice(0, 3).map(slice => esc(rangeLabel(slice.from, slice.to))).join(', ');
-   const hint = period.complete ? '' : '<p class="s360-muted">Нет полного среза 1С' +
-    (gaps ? ' за ' + gaps : '') + (missing.length > 3 ? ' и ещё ' + (missing.length - 3) : '') + '.</p>';
-   return '<div class="s360-compare-card"><div>Период ' + esc(period.pos) + ' · ' +
-    esc(rangeLabel(period.from_date, period.to_date)) + '</div><strong>' +
-    esc(period.complete ? amount(period.total) : '—') + '</strong>' + hint +
-    (data.include_triovist ? '<p class="s360-muted">Полевые продажи · ' + esc(amount(period.field)) +
-     '<br>Триовист · ' + esc(amount(period.triovist)) + '</p>' : '') + '</div>';
-  });
-  const status = delta === null
-   ? (one.complete && two.complete ? 'Выберите периоды одинаковой длительности или одинаковое число полных месяцев.' :
-      'Для сравнения нужны данные 1С за оба периода.')
-   : 'Разница · период 1 к периоду 2';
+  const missing = data.periods.flatMap(period => period.missing || []);
+  const gaps = missing.slice(0, 3).map(slice => rangeLabel(slice.from, slice.to)).join(', ');
   const scope = data.include_triovist ? 'Весь филиал · полевые продажи и Триовист' :
    'Полевые продажи' + (data.manager ? ' · ' + data.manager : '');
   const timestamp = data.source_message_at ? new Intl.DateTimeFormat('ru-RU', {
    dateStyle:'short', timeStyle:'short', timeZone:'Europe/Minsk'
   }).format(new Date(data.source_message_at)) : '';
   return '<p class="s360-muted">' + esc(scope) + (timestamp ? ' · последний срез полевых продаж 1С · ' + esc(timestamp) : '') +
-   '</p><div class="s360-compare-grid">' + cards.join('') +
-   '<div class="s360-compare-card"><div>Сравнение продаж</div><strong>' +
-   esc(delta === null ? '—' : signed(delta)) + (pct ? ' · ' + esc(pct) : '') +
-   '</strong><p class="s360-muted">' + esc(status) + '</p></div></div>';
+   '</p>' + (missing.length ? '<p class="s360-muted">Нет полного среза 1С' +
+    (gaps ? ' за ' + esc(gaps) : '') + (missing.length > 3 ? ' и ещё ' + (missing.length - 3) : '') + '.</p>' : '');
  }
 
  const months = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
