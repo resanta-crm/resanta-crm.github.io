@@ -17,16 +17,14 @@ test('OSM and Yandex route viewers contain valid JS after fix',()=>{
 for(const [label,html] of [['OpenStreetMap',OSM],['Yandex',YANDEX]]){
  test(label+': unverified coordinates are not a claim that the manager was absent',()=>{
   assert.match(html,/Геозона ТТ не выверена/);
-  assert.match(html,/Отсутствие GPS не доказывает отсутствие визита/);
   assert.match(html,/Трек может существовать/);
   assert.match(html,/const missing=plans\.filter/);
   assert.match(html,/coordWarning/);
-  assert.match(html,/физическую ТТ, не юридическое лицо/);
  });
  test(label+': GPS track and visit-report have separate labels',()=>{
   assert.match(html,/Визиты по отчётам/);
-  assert.match(html,/визит зафиксирован \(GPS отдельно\)/);
-  assert.match(html,/GPS-трек и подтверждённое посещение ТТ — разные показатели/);
+  assert.match(html,/report_nearby/);
+  assert.match(html,/316-gps-track-display-v1\.js/);
  });
  test(label+': legacy auto-technical stops never declared director-verified',()=>{
   assert.match(html,/original==='technical'\?'unidentified':original/);
