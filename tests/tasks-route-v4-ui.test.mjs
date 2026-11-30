@@ -297,11 +297,13 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  const otherClient={id:'large',name:'Руд Буд ЧТУП',role_type:'AAA',client_status:'Рабочий',manager_name:'Руднев'};
  const smallRoute={id:rid,client_id:cid,manager_name:'Руднев',approved:true,address:'Два адреса',visit_date:'2026-11-26'};
  const largeRoute={...smallRoute,id:'large-route',client_id:otherClient.id};
+ const nextRoute={...smallRoute,id:'next-visit-route',visit_date:'2026-12-15'};
  const products=[{sku:'67/2/21',product:'Тепловентилятор',category:'Климатическое оборудование',subgroup:'Тепловентиляторы',last_month:'2026-11-01'},
   {sku:'75/6/1',product:'Шлифмашина',category:'Инструмент',subgroup:'Шлифмашины',last_month:'2026-10-01'},
   {sku:'63/6/1',product:'Стабилизатор',category:'Стабилизаторы, ЛАТРы',subgroup:'Стабилизаторы',last_month:'2026-11-01'},
   {sku:'63/6/63',product:'Стабилизатор',category:'Стабилизаторы, ЛАТРы',subgroup:'Стабилизаторы',last_month:'2026-11-01'}];
  let now=0,releaseCount=0, saveAttempts=0;
+ let savedShelf;
  class Recorder {
   static isTypeSupported(){return true;}
   constructor(){this.mimeType='audio/webm';}
@@ -317,7 +319,7 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
    document.getElementById('modal-quick-visit').classList.add('open');
   }
  };
- const listData={route_plans:[smallRoute,largeRoute],clients:[mockClient,otherClient],users:[{name:'Руднев'}]};
+ const listData={route_plans:[smallRoute,largeRoute,nextRoute],clients:[mockClient,otherClient],users:[{name:'Руднев'}]};
  const db={
   from(table){
    const query={};
@@ -327,9 +329,15 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
   },
   async rpc(name,args){
    calls.push({name,args});
-   if(name==='crm_shelf_visit_context_v6')return {data:{eligible:true,month_due:true,address:'Пионерская, 35',legal_history:true,items:products,rotation:[{sku:'75/6/1',product:'Шлифмашина',rotation_reason:'marked_slow'}]}};
+   if(name==='crm_shelf_visit_context_v6'){
+    const previous=args.p_client===cid?savedShelf:null;
+    return {data:{eligible:true,shelf_due:!previous,last_scan_at:previous?.at,next_due_on:previous?.next_due_on,monthly_items:previous?.items,address:'Пионерская, 35',legal_history:true,items:products,rotation:[{sku:'75/6/1',product:'Шлифмашина',rotation_reason:'marked_slow'}]}};
+   }
    if(name==='crm_shelf_visit_save_v6' && ++saveAttempts===1)return {error:{message:'timeout'}};
-   if(name==='crm_shelf_visit_save_v6')return {data:{saved:true,at:'2026-11-26T11:00:00Z',items:args.p_items}};
+   if(name==='crm_shelf_visit_save_v6'){
+    savedShelf={saved:true,at:'2026-11-26T11:00:00Z',next_due_on:'2027-01-26',items:args.p_items};
+    return {data:savedShelf};
+   }
    return {data:null};
   },
   functions:{async invoke(name){assert.equal(name,'crm-voice-transcribe-v1');return {data:{text:'67/2/21 — 2 штуки, запас 1'}};}}
@@ -337,7 +345,7 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-11-26T12:00:00Z']))}}
  const ctx=vm.createContext({window,document,Date:FixedDate,Intl,db,console,Blob,FormData,AbortController,performance:{now:()=>now},
   currentProfile:{id:'manager',role:'manager',region:'Витебск',name:'Руднев'},allTasks:[],allClients:[mockClient,otherClient],
-  allRoutePlans:[smallRoute,largeRoute],routeClients:[],
+  allRoutePlans:[smallRoute,largeRoute,nextRoute],routeClients:[],
   sessionStorage:{getItem:key=>cache.get(key),setItem:(key,value)=>cache.set(key,value)},
   setTimeout:()=>1,clearTimeout(){},setInterval(){}
  });
@@ -365,7 +373,7 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  await wait();
  const visit=document.getElementById('qv-shelf-count');
  assert.equal(visit.nextElementSibling.id,'qv-open-tasks');
- assert.match(visit.querySelector('summary').textContent,/Пересчёт полки.*Нужна сверка за месяц/);
+ assert.match(visit.querySelector('summary').textContent,/Пересчёт полки.*Пора пересчитать/);
  assert.match(visit.querySelector('[data-shelf-rotation]').textContent,/75\/6\/1.*Неликвид/);
  assert.equal(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="shelf_qty"]').value,'2');
  assert.deepEqual(Array.from(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="status"]').options,option=>option.textContent),
@@ -413,7 +421,13 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  assert.equal(saves[1].args.p_items[3].status,'not_in_stock');
  assert.equal(saves[1].args.p_items[3].shelf_qty,0);
  assert.equal(visit.querySelector('.crm-shelf-count').open,false);
- assert.match(visit.querySelector('[data-shelf-badge]').textContent,/Сохранена/);
+ assert.equal(visit.querySelector('[data-shelf-badge]').textContent,'');
+ assert.match(visit.querySelector('[data-shelf-month]').textContent,/Следующий пересчёт · 26\.01\.2027/);
+ window.openQuickVisit(cid,nextRoute.visit_date,nextRoute.id);
+ await wait();
+ assert.equal(visit.querySelector('[data-shelf-badge]').textContent,'');
+ assert.equal(visit.querySelector('[data-shelf-body]').hidden,true);
+ assert.match(visit.querySelector('[data-shelf-month]').textContent,/Следующий пересчёт · 26\.01\.2027/);
 });
 
 test('shelf Excel accepts variable headers and multi-sheet files without guessing conflicting counts',()=>{
