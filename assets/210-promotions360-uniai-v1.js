@@ -23,7 +23,22 @@ const client=()=>typeof db!=='undefined'?db:window.db;
 const rpc=async (fn,args={})=>{const {data,error}=await client().rpc(fn,args);if(error)throw error;return data};
 const rows=x=>Array.isArray(x)?x:[];
 const hasEarlyAmount=fact=>fact?.sales!=null&&(fact.complete||num(fact.sales)!==0||num(fact.qty)!==0);
-const percent=(fact,plan)=>fact!=null&&num(plan)>0?(num(fact)/num(plan)*100).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'—';
+const percent=(fact,plan)=>{
+ if(fact==null||num(plan)<=0)return '—';
+ const ratio=num(fact)/num(plan)*100;
+ if(ratio!==0&&Math.abs(ratio)<0.05)return ratio>0?'<0,1%':'>−0,1%';
+ return ratio.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
+};
+function completion(p){
+ const sales=p.completion_sales??(p.confirmed_1c===true?p.verified_sales:null);
+ if(p.verification==='rejected')return {sales:null,value:'Акция отклонена'};
+ if(p.verification==='not_started')return {sales:null,value:'После начала акции'};
+ if(num(p.sales_plan)<=0)return {sales,value:'План не задан'};
+ if(sales!=null)return {sales,value:percent(sales,p.sales_plan),source:p.completion_source};
+ if(p.verification==='client_id_check')return {sales:null,value:'Нужна привязка точки к 1С'};
+ if(p.verification==='closing_conflict')return {sales:null,value:'Сверить итог закрытия'};
+ return {sales:null,value:'Ожидается факт 1С'};
+}
 const managerRows=()=>rows(state.data?.rows).filter(p=>state.manager==='all'||p.manager_name===state.manager);
 const el=id=>document.getElementById(id);
 const view=()=>document.getElementById('page-promotions');
@@ -53,10 +68,11 @@ function restore(){
  const r=prepare();if(r)r.hidden=false;draw();
 }
 function stateText(p){
+ if(p.completion_source==='closing_report')return {text:'По итогу закрытия',cls:'good'};
  if(p.confirmed_1c)return {text:p.sales_through?'1С по '+fmtDate(p.sales_through):'1С подтверждено',cls:'good'};
  const details={missing_start_snapshot:'Нет среза перед началом акции',missing_recent_snapshot:'Ожидается свежий срез 1С',
   missing_period_snapshot:'Нет среза на границе периода'};
- const labels={sku_missing:'Уточнить SKU',client_id_check:'Уточнить привязку клиента в 1С',period_unverified:'Уточнить отгрузки за даты акции',import_stale:'Ожидается свежий срез 1С'};
+ const labels={closing_conflict:'Сверить итог закрытия',rejected:'Акция отклонена',not_started:'Акция не запущена',sku_missing:'Уточнить SKU',client_id_check:'Уточнить привязку клиента в 1С',period_unverified:'Уточнить отгрузки за даты акции',import_stale:'Ожидается свежий срез 1С'};
  return {text:details[p.verification_detail]||labels[p.verification]||'Ожидается факт 1С',cls:'warn'};
 }
 function currentRows(){
@@ -97,12 +113,13 @@ function cards(data=currentRows()){
  '<select id="p360-manager" aria-label="Менеджер"><option value="all">Все менеджеры</option>'+filteredManagers().map(x=>'<option value="'+esc(x)+'" '+(x===state.manager?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'+
  '<input id="p360-search" type="search" aria-label="Поиск по клиенту или названию" placeholder="Клиент, название…" value="'+esc(state.search)+'"></div></div>'+
  '<div class="p360-cards">'+(data.length?data.map(p=>{
-  const q=stateText(p),selected=state.selected===p.id;
+  const q=stateText(p),selected=state.selected===p.id,progress=completion(p);
   return '<button class="p360-card '+(selected?'selected':'')+'" data-p360-detail="'+esc(p.id)+'">'+
   '<div class="p360-card-title">'+esc(p.client_name)+'</div>'+
   '<div class="p360-card-sub">'+esc(p.title)+'</div><div class="p360-muted">'+esc(p.manager_name||'—')+' · '+fmtDate(p.start_date)+' — '+fmtDate(p.end_date)+'</div>'+
   '<div class="p360-card-stat"><span>План <b>'+money(p.sales_plan)+'</b></span>'+
-  '<span>'+(p.confirmed_1c?'Факт <b>'+money(p.verified_sales)+'</b>':'Факт <b>—</b>')+'</span></div>'+
+  '<span>'+(progress.sales!=null?'Факт <b>'+money(progress.sales)+'</b>':'Факт <b>—</b>')+'</span></div>'+
+  (progress.sales!=null&&num(p.sales_plan)>0?'<div class="p360-muted">Выполнение в даты акции · <b>'+esc(progress.value)+'</b></div>':'')+
   (hasEarlyAmount(p.early_shipments)?'<div class="p360-muted">До старта · '+money(p.early_shipments.sales)+(p.early_shipments.complete?'':' · часть периода')+'</div>':'')+
   '<div class="p360-actions" style="justify-content:space-between"><span class="p360-chip '+q.cls+'">'+esc(q.text)+'</span>'+
   '<span class="p360-muted">'+esc(p.photo_count)+' фото · открыть →</span></div></button>';
@@ -119,24 +136,24 @@ function earlyShipments(fact){
  '<div><strong>'+amount+'</strong>'+((issue[fact.issue]||gap)?'<small>'+esc(issue[fact.issue]||gap)+'</small>':'')+'</div></div>';
 }
 function effectiveness(p){
- const plan=num(p.sales_plan),fact=p.confirmed_1c===true?num(p.verified_sales):null;
+ const plan=num(p.sales_plan),progress=completion(p),fact=progress.sales;
  const early=p.early_shipments,knownEarly=hasEarlyAmount(early);
- const total=fact!=null&&knownEarly?fact+num(early.sales):null;
+ const total=p.confirmed_1c===true&&fact!=null&&knownEarly?num(fact)+num(early.sales):null;
 
  const amount=value=>value==null?'—':money(value);
  const tiles=[
   ['План',plan>0?money(plan):'—'],
-  ['Факт за даты акции',amount(fact)],
-  ['Выполнение в даты акции',percent(fact,plan)],
+  ['Факт за даты акции',amount(fact),progress.source==='closing_report'?'По итогу закрытия':''],
+  ['Выполнение в даты акции',progress.value],
   ['Факт затрат',amount(p.actual_spend)]
  ];
  return '<section class="p360-panel p360-efficiency"><h3>Эффективность акции</h3>'+
- '<div class="p360-detail-kpis">'+tiles.map(([k,v])=>'<div class="p360-mini"><span>'+k+'</span><b>'+esc(v)+'</b></div>').join('')+'</div>'+
+ '<div class="p360-detail-kpis">'+tiles.map(([k,v,note])=>'<div class="p360-mini"><span>'+k+'</span><b>'+esc(v)+'</b>'+(note?'<small class="p360-muted">'+esc(note)+'</small>':'')+'</div>').join('')+'</div>'+
  (p.budget_reserved!=null?'<div class="p360-muted">Резерв бюджета · '+money(p.budget_reserved)+'</div>':'')+
  earlyShipments(early)+
  (total!=null&&num(early.sales)!==0?'<div class="p360-early p360-shipment-progress"><div><b>С учётом отгрузок до старта</b><small>'+
  (early.complete?'Ранние отгрузки + факт в даты акции':'По подтверждённым отгрузкам')+
- '</small></div><div><strong>'+money(total)+'</strong>'+(plan>0?'<small>'+percent(total,plan)+' от плана</small>':'')+'</div></div>':'')+
+ '</small></div><div><strong>'+money(total)+'</strong>'+(plan>0?'<small>'+esc(percent(total,plan))+' от плана</small>':'')+'</div></div>':'')+
  (fact!=null&&p.sales_through?'<p class="p360-muted">Факт в даты акции по '+fmtDate(p.sales_through)+'</p>':'')+'</section>';
 }
 function nextAction(p){
