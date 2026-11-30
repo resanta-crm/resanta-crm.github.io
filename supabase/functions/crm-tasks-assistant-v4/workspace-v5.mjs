@@ -51,6 +51,17 @@ function masterBasis(master,basis){
  const quarters=master.periods.map(period=>period.quarter+' кв. '+period.year).join(', ');
  return 'Маст-лист · '+quarters+'. '+take(basis,1800);
 }
+
+const rotationHeading='\n\nРотация полки по этой ТТ. ';
+function shelfRotationBasis(basis,rotation,exception=''){
+ let original=basis.split(rotationHeading)[0];
+ const season=exception?'Основание сезонного исключения руководителя: '+exception:'';
+ if(season&&original.endsWith(season))original=original.slice(0,-season.length).trimEnd();
+ const rows=Array.isArray(rotation)?rotation.slice(0,3):[];
+ const products=rows.map(item=>item.sku+' ('+(item.rotation_reason==='marked_slow'?'отметка «Неликвид»':'одинаковый остаток на сверках с интервалом от 60 дней')+')').join(', ');
+ const note=(season?' '+season:'')+(products?rotationHeading+'Проверить движение и обсудить замену с клиентом: '+products+'.':'');
+ return take(original,2000-note.length)+note;
+}
 export function shortlistCandidates(items,analysis,directions,limit=100){
  const evidence=new Map(analysis.items.map(x=>[x.sku,x]));
  const wanted=new Set(directions?.skus||[]);
@@ -332,10 +343,12 @@ async function planAction({caller,svc,user,input,secret,model,client,route,histo
   const validationError=working&&error.message==='TASK_SKU_TARGETS_REQUIRED'&&!items.length
    ?'Подходящие товары по истории, полке и актуальному складу не подобраны. Выберите позиции из прайса и проверьте черновик.'
    :error.message;
-  return editableResult(client,route,{...proposed,items},validationError);
+  const basis=working?shelfRotationBasis(take(proposed?.basis,2000),rules?.rotation):proposed?.basis;
+  return editableResult(client,route,{...proposed,items,basis},validationError);
  }
 
- if(exception){plan.season_exception=exception;const reason='Основание сезонного исключения руководителя: '+exception;if(!plan.basis.includes(reason))plan.basis=take(plan.basis+' '+reason,2000);}
+ if(exception)plan.season_exception=exception;
+ if(working)plan.basis=shelfRotationBasis(plan.basis,rules?.rotation,exception);
  const draft={...plan,version:5,operation:'create',action:'route_task_v4',client_id:client.id,route_id:route.id,manager_name:route.manager_name,route_day:route.visit_date};
  return {mode:'prepared',draft,...await signRoute(secret,user.id,draft),requires_confirmation:true,writes:false,summary:`${client.name} · ${route.manager_name} · ${route.visit_date}. ${plan.title}. ${plan.items.map(x=>`${x.sku} — ${x.qty} шт.`).join('; ')} ${plan.expected_result}`};
 }
