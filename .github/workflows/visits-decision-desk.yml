@@ -5,6 +5,7 @@ on:
       - 'index.html'
       - 'assets/04-business-analytics.js'
       - 'assets/312-visits-desk-v1.*'
+      - 'assets/313-visit-review-v2.*'
       - 'tests/visits-decision-desk.test.mjs'
       - '.github/workflows/visits-decision-desk.yml'
 permissions:
