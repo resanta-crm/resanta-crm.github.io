@@ -291,7 +291,7 @@ test('saved report review expires when control passes or the business day change
 
 test('manager reuses shelf count from Tasks and route Visit, parses voice and saves once',async()=>{
  const {window:domWindow,document}=parseHTML('<html><body><div id="page-tasks" class="active"></div>'+
-  '<div id="modal-quick-visit"><input id="qv-client-id"><div id="qv-sku-block"></div></div></body></html>');
+  '<div id="modal-quick-visit"><input id="qv-client-id"><div id="qv-open-tasks"></div><div id="qv-sku-block"></div></div></body></html>');
  const calls=[], cache=new Map(), listeners=new Map();
  const mockClient={id:cid,name:'Рабочий клиент',role_type:'А',client_status:'Рабочий',manager_name:'Руднев'};
  const otherClient={id:'large',name:'Руд Буд ЧТУП',role_type:'AAA',client_status:'Рабочий',manager_name:'Руднев'};
@@ -327,7 +327,7 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
   },
   async rpc(name,args){
    calls.push({name,args});
-   if(name==='crm_shelf_visit_context_v6')return {data:{eligible:true,address:'Пионерская, 35',legal_history:true,items:products}};
+   if(name==='crm_shelf_visit_context_v6')return {data:{eligible:true,month_due:true,address:'Пионерская, 35',legal_history:true,items:products,rotation:[{sku:'75/6/1',product:'Шлифмашина',rotation_reason:'marked_slow'}]}};
    if(name==='crm_shelf_visit_save_v6' && ++saveAttempts===1)return {error:{message:'timeout'}};
    if(name==='crm_shelf_visit_save_v6')return {data:{saved:true,at:'2026-11-26T11:00:00Z',items:args.p_items}};
    return {data:null};
@@ -361,9 +361,12 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  const row=document.querySelector('#tasks-route-v4 [data-sku="67/2/21"]');
  assert.equal(row.querySelector('select').value,'in_stock');
  assert.equal(row.querySelector('[data-shelf-line="reserve_qty"]').value,'1');
- window.openQuickVisit(cid,smallRoute.visit_date,rid);
+ window.openQuickVisit(cid,smallRoute.visit_date);
  await wait();
  const visit=document.getElementById('qv-shelf-count');
+ assert.equal(visit.nextElementSibling.id,'qv-open-tasks');
+ assert.match(visit.querySelector('summary').textContent,/Пересчёт полки.*Нужна сверка за месяц/);
+ assert.match(visit.querySelector('[data-shelf-rotation]').textContent,/75\/6\/1.*Неликвид/);
  assert.equal(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="shelf_qty"]').value,'2');
  assert.deepEqual(Array.from(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="status"]').options,option=>option.textContent),
   ['Выберите итог','Есть на ТТ','Брали под заказ','Неликвид','Отгрузили','Нет на складе','Нет в ТТ']);
