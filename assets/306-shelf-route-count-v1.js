@@ -129,6 +129,10 @@
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
    '<p data-shelf-address></p><p data-shelf-load role="status"></p>'+
    '<label class="shelf-field">Найти артикул или товар<input type="search" data-shelf-search autocomplete="off"></label>'+
+   (w.crmShelfExcel?'<details><summary>Загрузить остатки из Excel</summary>'+
+   '<label class="shelf-field">Файл Excel<input type="file" data-shelf-excel accept=".xlsx,.xls,.xlsm,.xlsb"></label>'+
+   '<p data-shelf-excel-info role="status"></p><div data-shelf-excel-preview></div>'+
+   '<button type="button" class="btn-secondary" data-shelf-action="apply-excel" hidden>Внести распознанные остатки в сверку</button></details>':'')+
    '<details class="shelf-dictation"><summary>Диктовка артикулов</summary><div class="shelf-buttons">'+
    '<button type="button" class="btn-secondary" data-shelf-action="record">Продиктовать полку</button></div>'+
    '<label class="shelf-field">Распознанный текст<textarea data-shelf-text rows="3" maxlength="10000" placeholder="Например, 67/2/21 — 2 штуки, запас 1"></textarea></label>'+
@@ -149,7 +153,7 @@
   const current = () => profile()?.id===actor.id && hostElements.get(host)?.key===key;
   const search = get('search'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
   const pageSize=context.inVisit?6:12;
-  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null;
+  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[];
   text.value=state.draft.transcript;
   get('note').value=state.draft.note;
 
@@ -164,7 +168,14 @@
    const query=norm(search.value);
    let source=candidates().filter(item=>!query||norm(item.sku+' '+item.product).includes(query));
    if (matches) source=source.filter(item=>matches.has(item.sku));
-   rows.innerHTML=source.slice(0,limit).map(item=>{
+   const opened=new Set([...rows.querySelectorAll('details[data-shelf-group][open]')].map(group=>group.dataset.shelfGroup));
+   const groups=new Map();
+   for(const item of source){
+    const group=item.subgroup||'Без подгруппы';
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push(item);
+   }
+   const card=item=>{
     const value=state.draft.items[item.sku];
     const previous=state.context?.previous?.items?.find(row=>row.sku===item.sku);
     const saved=state.context?.saved?.items?.find(row=>row.sku===item.sku);
@@ -176,10 +187,51 @@
      Object.entries(outcomes).map(([code,label])=>'<option value="'+code+'"'+(value?.status===code?' selected':'')+'>'+label+'</option>').join('')+
      '</select></label><div class="shelf-counts"'+(value?.status?'':' hidden')+'><label>На полке<input type="number" inputmode="numeric" min="0" max="100000" step="1" data-shelf-line="shelf_qty" value="'+esc(value?.shelf_qty)+'" placeholder="Шт., по желанию"'+(value?.status==='not_in_stock'?' disabled':'')+'></label>'+
      '<label>В запасе<input type="number" inputmode="numeric" min="0" max="100000" step="1" data-shelf-line="reserve_qty" value="'+esc(value?.reserve_qty)+'" placeholder="шт."></label></div></div>';
-   }).join('') || (state.context ? '<p>'+(query?'По запросу ничего не найдено.':'В истории отгрузок нет подходящих товаров.')+'</p>' : '');
+   };
+   rows.innerHTML=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b,'ru')).map(([group,items])=>
+    '<details data-shelf-group="'+esc(group)+'"'+(groups.size===1||query||matches||opened.has(group)?' open':'')+
+    '><summary>'+esc(group)+' · '+items.length+'</summary><div class="shelf-group-items">'+items.slice(0,limit).map(card).join('')+'</div></details>'
+   ).join('') || (state.context ? '<p>'+(query?'По запросу ничего не найдено.':'В истории отгрузок нет подходящих товаров.')+'</p>' : '');
    const more=button('more');
-   more.hidden=source.length<=limit;
-   more.textContent='Показать ещё · '+Math.max(0,source.length-limit);
+   const remaining=[...groups.values()].reduce((count,items)=>count+Math.max(0,items.length-limit),0);
+   more.hidden=!remaining;
+   more.textContent='Показать ещё · '+remaining;
+  }
+  async function catalogue(items) {
+   const codes=[...new Set(items.map(item=>item.sku))],result=[];
+   for(let i=0;i<codes.length;i+=200){
+    const page=await rpc('crm_shelf_catalog_v1',{...args,p_skus:codes.slice(i,i+200)});
+    if(!Array.isArray(page))return result;
+    result.push(...page);
+   }
+   return result;
+  }
+  async function readExcel(file) {
+   if(!file||busy)return;
+   const info=get('excel-info'),preview=get('excel-preview'),apply=button('apply-excel');
+   busy=true;excelItems=[];apply.hidden=true;preview.replaceChildren();
+   info.textContent='Распознаю артикулы и остатки…';
+   try {
+    const rows=await w.crmShelfExcel.read(file);
+    if(new Set(rows.map(row=>row.sku)).size>3000)throw Error('Разделите файл на части до 3000 артикулов.');
+    const matched=new Map((await catalogue(rows)).map(item=>[item.sku,item]));
+    if(!current())return;
+    const accepted=new Map(),invalid=new Set();
+    for(const row of rows){
+     if(!matched.has(row.sku))continue;
+     const prior=accepted.get(row.sku);
+     if(row.qty==null||prior&&(prior.qty!==row.qty||prior.reserve!==row.reserve)){invalid.add(row.sku);continue;}
+     accepted.set(row.sku,row);
+    }
+    excelItems=[...accepted.values()].filter(row=>!invalid.has(row.sku)).map(row=>({
+     ...matched.get(row.sku),status:row.qty>0?'in_stock':'not_in_stock',shelf_qty:row.qty,reserve_qty:row.reserve
+    }));
+    const unknown=new Set(rows.filter(row=>!matched.has(row.sku)).map(row=>row.sku)).size;
+    info.textContent='Готово к переносу: '+excelItems.length+' · вне нашего прайса: '+unknown+' · остаток требует уточнения: '+invalid.size+'.';
+    preview.innerHTML=excelItems.slice(0,12).map(row=>'<p>'+esc(row.sku)+' · '+esc(row.product)+' · '+row.shelf_qty+' шт.</p>').join('');
+    apply.hidden=!excelItems.length;
+   } catch(error) { if(current())info.textContent=error.message||reviewMessage(error); }
+   finally {busy=false;}
   }
   function showContext() {
    if (!current()) return;
@@ -210,6 +262,12 @@
     get('load').textContent='';
     showContext();
     persist(state);
+    if(data.eligible&&data.items?.length){
+     const groups=new Map((await catalogue(data.items)).map(item=>[item.sku,item.subgroup]));
+     if(!current())return;
+     data.items.forEach(item=>{item.subgroup=groups.get(item.sku)||item.subgroup;});
+     showContext();persist(state);
+    }
    } catch(error) {
     if (!current()) return;
     get('load').innerHTML=esc(state.context?'Показана сохранённая история.':reviewMessage(error))+
@@ -372,7 +430,7 @@
     selected.push({sku:item.sku,status:item.status,shelf_qty:qty,reserve_qty:number(item.reserve_qty)});
    }
    if (!selected.length) throw Error('Отметьте хотя бы один артикул.');
-   if (selected.length>100) throw Error('За одну сверку можно сохранить до 100 артикулов.');
+   if (selected.length>3000) throw Error('За одну сверку можно сохранить до 3000 артикулов.');
    return selected;
   }
   async function save(empty) {
@@ -419,6 +477,7 @@
   panel.addEventListener('change',async e=>{
    const el=e.target;
    if (el.matches('select[data-shelf-line]')) setRow(el);
+   if (el===get('excel')) {await readExcel(el.files?.[0]);el.value='';return;}
    if (el!==get('photos')) return;
    try {
     const files=[...(el.files||[])];
@@ -439,6 +498,12 @@
   panel.addEventListener('click',e=>{
    const action=e.target.closest('[data-shelf-action]')?.dataset.shelfAction;
    if (action==='more') {limit+=24;showRows();}
+   if (action==='apply-excel'&&!busy){
+    for(const item of excelItems)state.draft.items[item.sku]=item;
+    draftChanged(state);search.value='';matches=new Set(excelItems.map(item=>item.sku));showRows();
+    get('excel-info').textContent='Остатки в черновике. Проверьте список и подтвердите сверку.';
+    button('apply-excel').hidden=true;get('excel-preview').replaceChildren();excelItems=[];
+   }
    if (action==='retry') void load();
    if (action==='parse') void parse();
    if (action==='record') void record();

@@ -18,7 +18,7 @@
   };
   const requiresDecision = result => /(?:^|\s)(Заказ|Переговоры|Работа с ЛПР|Звонок)$/u.test(result || '');
 
-  function create(items, visitDate) {
+  function create(items, visitDate, {draftKey} = {}) {
     const element = node('section');
     element.className = 'visit-sku-panel';
     element.append(node('h4', 'Итог по артикулам'), node('p', 'Факт отгрузки обновляется из 1С.'));
@@ -80,9 +80,56 @@
         comment: comment.value.trim() || null,
       }));
     }
+    let changed = false;
+    const apply = entries => {
+      for (const row of rows) {
+        const saved = entries.find(entry => entry.sku === row.item.sku);
+        if (!saved) continue;
+        const option = [...row.result.options].find(option=>option.value===(results.has(saved.result)?saved.result:''));
+        if (option) option.selected=true;
+        row.reason.value = String(saved.reason || '').slice(0,500);
+        row.date.value = saved.next_date || '';
+        row.comment.value = String(saved.comment || '').slice(0,500);
+        row.result.dispatchEvent(new Event('change'));
+      }
+    };
+    if (draftKey) {
+      try {
+        const stored = JSON.parse(localStorage.getItem(draftKey));
+        if (Array.isArray(stored)) { apply(stored); changed=stored.length>0; }
+      } catch {}
+      const remember = () => {
+        changed=true;
+        try {
+          localStorage.setItem(draftKey, JSON.stringify(rows.map(({item,result,reason,date,comment}) => ({
+            sku:item.sku,result:result.value,reason:reason.value,next_date:date.value,comment:comment.value,
+          }))));
+        } catch {}
+      };
+      element.addEventListener('input',remember);
+      element.addEventListener('change',remember);
+    }
+    function showHistory(history) {
+      if (!history.length) return;
+      const details=node('details');
+      details.append(node('summary','Сохранённые итоги по артикулам'));
+      for (const visit of history) {
+        details.append(node('strong',visit.visit_date));
+        for (const item of visit.items || []) {
+          details.append(node('p',[item.sku,results.get(item.result),item.reason,item.next_date,item.comment].filter(Boolean).join(' · ')));
+        }
+      }
+      element.append(details);
+      const saved=history.find(visit=>visit.same_visit);
+      if (saved && !changed) apply(saved.items || []);
+    }
     updateFacts();
-    return {element, updateFacts, validate, values};
+    return {element, updateFacts, validate, values, showHistory, clearDraft() {
+      if (draftKey) { try { localStorage.removeItem(draftKey); } catch {} }
+    }};
   }
 
-  window.crmVisitSkuFields = Object.freeze({create, label: value => results.get(value) || ''});
+  const draftKey = (actor,client,date,route,task) => actor && client && date && task
+    ? ['crm-visit-sku-draft-v1',actor,client,date,route || 'without-route',task].join(':') : null;
+  window.crmVisitSkuFields = Object.freeze({create,draftKey,label: value => results.get(value) || ''});
 })();

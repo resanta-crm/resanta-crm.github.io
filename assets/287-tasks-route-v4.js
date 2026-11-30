@@ -327,6 +327,14 @@ if(typeof oldApprove==='function')w.approveAIWeekTask=async function(idx,mgr,dat
 // Preserve task history on load without changing shared core behavior for other audiences.
 for(const name of ['cleanupDuplicateOpenTasks','cleanupLegacyTaskBacklog','repairReportedTasks','cleanupPendingAutoTasks']){const prev=w[name];if(typeof prev==='function')w[name]=function(){return allowed()?Promise.resolve(0):prev.apply(this,arguments);};}
 const visitForms=new WeakMap();
+const activeSkuVisits=new Map();
+w.addEventListener('resanta-negotiation-visit-saved',({detail})=>{
+ const active=activeSkuVisits.get(detail?.form),visit=detail?.visit;
+ if(!active||active.actor!==currentProfile?.id||!visit||String(visit.client_id)!==active.clientId||String(visit.date)!==active.date||
+    (active.routeId&&String(visit.route_plan_id)!==active.routeId))return;
+ for(const {form} of active.controls)form.clearDraft?.();
+ activeSkuVisits.delete(detail.form);
+});
 const visitResult=id=>document.getElementById(id==='qv-open-tasks'?'qv-result-val':'v-result')?.value||'';
 const oldVisitRenderer=w.renderOpenTasksBlock;
 if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId,containerId,prefix,decisions){
@@ -336,6 +344,10 @@ if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId
  if(!container)return;
  const fields=w.crmVisitSkuFields;
  const date=prefix==='qv'&&typeof qvVisitDate!=='undefined'?qvVisitDate:(typeof TODAY!=='undefined'?TODAY:day());
+ const routeId=prefix==='qv'&&typeof qvRoutePlanId!=='undefined'?qvRoutePlanId:null;
+ const actor=currentProfile?.id;
+ const formType=prefix==='qv'?'quick':'visit';
+ activeSkuVisits.delete(formType);
  const tasks=values('tasks').filter(t=>String(t.client_id)===String(clientId));
  const plans=fields?tasks.map(t=>visitSkuPlan(t,date)).filter(Boolean):[];
  const plannedIds=new Set(plans.map(p=>p.taskId));
@@ -356,12 +368,13 @@ if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId
  if(managed&&container.firstElementChild)container.firstElementChild.textContent='Открытые задачи по клиенту';
  if(!plans.length)return;
  const controls=plans.map(plan=>{
-  const form=fields.create(plan.items,date);
+  const form=fields.create(plan.items,date,{draftKey:fields.draftKey?.(actor,clientId,date,routeId,plan.taskId)});
   form.updateFacts(plan.progress);
   container.append(form.element);
   return {plan,form};
  });
  visitForms.set(decisions,{container,controls});
+ activeSkuVisits.set(formType,{actor,clientId:String(clientId),date,routeId,controls});
  container.style.display='block';
  // Recheck the fact on opening the visit. Do not erase the manager's inputs while it loads.
  Promise.resolve().then(()=>db.from('crm_task_contracts_v4').select('task_id,progress,baseline_ready,check_issue').in('task_id',[...plannedIds]))
@@ -372,6 +385,13 @@ if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId
     if(current)form.updateFacts(current.baseline_ready&&!current.check_issue?current.progress||[]:[]);
    }
   }).catch(()=>{});
+ if(controls.some(({form})=>form.showHistory)){
+  Promise.resolve().then(()=>db.rpc('crm_visit_sku_history_v1',{p_client:clientId,p_tasks:[...plannedIds],p_date:date,p_route:routeId}))
+   .then(({data,error})=>{
+    if(error||currentProfile?.id!==actor||visitForms.get(decisions)?.controls!==controls||!Array.isArray(data))return;
+    for(const {plan,form} of controls)form.showHistory?.(data.filter(row=>row.task_id===plan.taskId));
+   }).catch(()=>{});
+ }
 };
 const oldVisitValidator=w.validateOpenTasksBlock;
 if(typeof oldVisitValidator==='function')w.validateOpenTasksBlock=function(containerId,decisions){

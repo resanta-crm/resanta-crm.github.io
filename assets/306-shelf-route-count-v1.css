@@ -22,3 +22,5 @@
 }
 
 .crm-shelf-count .visit-sku-row select { display: block; min-height: 42px; }
+.crm-shelf-count [data-shelf-group] > summary { cursor: pointer; padding: 8px 0; font-weight: 650; }
+.crm-shelf-count .shelf-group-items { display: grid; gap: 8px; }
