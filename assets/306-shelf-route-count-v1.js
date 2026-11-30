@@ -129,7 +129,10 @@
   panel.innerHTML='<summary><strong>Сверка полки · SKU</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
    '<p data-shelf-address></p><p data-shelf-load role="status"></p>'+
-   '<label class="shelf-field">Найти артикул или товар<input type="search" data-shelf-search autocomplete="off"></label>'+
+   '<div class="shelf-catalog-filters"><label class="shelf-field">Группа прайса<select data-shelf-category></select></label>'+
+   '<label class="shelf-field">Подгруппа<select data-shelf-subgroup></select></label>'+
+   '<label class="shelf-field">Артикул или наименование<input type="search" data-shelf-search autocomplete="off" placeholder="Например, 67/4/10 или конвектор"></label></div>'+
+   '<p data-shelf-count role="status"></p>'+
    (w.crmShelfExcel?'<details data-shelf-excel-box hidden><summary>Загрузить остатки из Excel</summary>'+
    '<label class="shelf-field">Файл Excel<input type="file" data-shelf-excel accept=".xlsx,.xls,.xlsm,.xlsb"></label>'+
    '<p data-shelf-excel-info role="status"></p><div data-shelf-excel-preview></div>'+
@@ -152,7 +155,7 @@
   const get = attr => panel.querySelector('[data-shelf-'+attr+']');
   const button = action => panel.querySelector('[data-shelf-action="'+action+'"]');
   const current = () => profile()?.id===actor.id && hostElements.get(host)?.key===key;
-  const search = get('search'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
+  const search = get('search'), category = get('category'), subgroup = get('subgroup'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
   const pageSize=context.inVisit?6:12;
   let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[];
   text.value=state.draft.transcript;
@@ -165,16 +168,30 @@
    }
    return [...bySku.values()];
   }
-  function showRows() {
-   const query=norm(search.value);
-   let source=candidates().filter(item=>!query||norm(item.sku+' '+item.product).includes(query));
-   if (matches) source=source.filter(item=>matches.has(item.sku));
-   const opened=new Set([...rows.querySelectorAll('details[data-shelf-group][open]')].map(group=>group.dataset.shelfGroup));
+  const groupOf=item=>item.category||'Вне текущего прайса';
+  const subgroupOf=item=>item.subgroup||'Без подгруппы';
+  const sortRu=(a,b)=>a.localeCompare(b,'ru');
+  function fillOptions(select,values,empty,selected=select.value) {
+   const labels=[...new Set(values)].sort(sortRu);
+   select.innerHTML='<option value="">'+empty+'</option>'+labels.map(label=>'<option value="'+esc(label)+'"'+(label===selected?' selected':'')+'>'+esc(label)+'</option>').join('');
+   select.disabled=!labels.length;
+  }
+  function showRows(resetSubgroup=false) {
+   const items=candidates(),query=norm(search.value);
+   fillOptions(category,items.map(groupOf),'Все группы');
+   const group=category.value;
+   const available=group?items.filter(item=>groupOf(item)===group):items;
+   fillOptions(subgroup,available.map(subgroupOf),'Все подгруппы',resetSubgroup?'':subgroup.value);
+   const sub=subgroup.value;
+   const source=available.filter(item=>(!sub||subgroupOf(item)===sub)&&
+    (!query||norm(item.sku+' '+item.product).includes(query))&&(!matches||matches.has(item.sku)));
+   get('count').textContent=state.context&&items.length?'Найдено · '+source.length+' из '+items.length+' SKU':'';
+   const opened=new Set([...rows.querySelectorAll('details[data-shelf-group][open]')].map(node=>node.dataset.shelfGroup));
    const groups=new Map();
    for(const item of source){
-    const group=item.subgroup||'Без подгруппы';
-    if(!groups.has(group))groups.set(group,[]);
-    groups.get(group).push(item);
+    const name=groupOf(item),key=JSON.stringify([name,subgroupOf(item)]);
+    if(!groups.has(key))groups.set(key,{name,sub:subgroupOf(item),items:[]});
+    groups.get(key).items.push(item);
    }
    const card=item=>{
     const value=state.draft.items[item.sku];
@@ -189,19 +206,20 @@
      '</select></label><div class="shelf-counts"'+(value?.status?'':' hidden')+'><label>На полке<input type="number" inputmode="numeric" min="0" max="100000" step="1" data-shelf-line="shelf_qty" value="'+esc(value?.shelf_qty)+'" placeholder="Шт., по желанию"'+(value?.status==='not_in_stock'?' disabled':'')+'></label>'+
      '<label>В запасе<input type="number" inputmode="numeric" min="0" max="100000" step="1" data-shelf-line="reserve_qty" value="'+esc(value?.reserve_qty)+'" placeholder="шт."></label></div></div>';
    };
-   rows.innerHTML=[...groups.entries()].sort(([a],[b])=>a.localeCompare(b,'ru')).map(([group,items])=>
-    '<details data-shelf-group="'+esc(group)+'"'+(groups.size===1||query||matches||opened.has(group)?' open':'')+
-    '><summary>'+esc(group)+' · '+items.length+'</summary><div class="shelf-group-items">'+items.slice(0,limit).map(card).join('')+'</div></details>'
-   ).join('') || (state.context ? '<p>'+(query?'По запросу ничего не найдено.':'В истории отгрузок нет подходящих товаров.')+'</p>' : '');
+   rows.innerHTML=[...groups.entries()].sort(([,a],[,b])=>sortRu(a.name,b.name)||sortRu(a.sub,b.sub)).map(([key,data])=>
+    '<details data-shelf-group="'+esc(key)+'"'+(groups.size===1||query||matches||sub||opened.has(key)?' open':'')+
+    '><summary>'+esc(group?data.sub:data.name+(data.sub==='Без подгруппы'?'':' · '+data.sub))+' · '+data.items.length+
+    '</summary><div class="shelf-group-items">'+data.items.slice(0,limit).map(card).join('')+'</div></details>'
+   ).join('') || (state.context ? '<p>'+(items.length?'По выбранным фильтрам товары не найдены.':'В истории отгрузок нет подходящих товаров.')+'</p>' : '');
    const more=button('more');
-   const remaining=[...groups.values()].reduce((count,items)=>count+Math.max(0,items.length-limit),0);
+   const remaining=[...groups.values()].reduce((count,data)=>count+Math.max(0,data.items.length-limit),0);
    more.hidden=!remaining;
    more.textContent='Показать ещё · '+remaining;
   }
   async function catalogue(items) {
    const codes=[...new Set(items.map(item=>item.sku))],result=[];
    for(let i=0;i<codes.length;i+=200){
-    const page=await rpc('crm_shelf_catalog_v1',{...args,p_skus:codes.slice(i,i+200)});
+    const page=await rpc('crm_shelf_price_catalog_v2',{...args,p_skus:codes.slice(i,i+200)});
     if(!Array.isArray(page))return result;
     result.push(...page);
    }
@@ -275,12 +293,6 @@
     get('load').textContent='';
     showContext();
     persist(state);
-    if(data.eligible&&data.items?.length){
-     const groups=new Map((await catalogue(data.items)).map(item=>[item.sku,item.subgroup]));
-     if(!current())return;
-     data.items.forEach(item=>{item.subgroup=groups.get(item.sku)||item.subgroup;});
-     showContext();persist(state);
-    }
    } catch(error) {
     if (!current()) return;
     get('load').innerHTML=esc(state.context?'Показана сохранённая история.':reviewMessage(error))+
@@ -489,6 +501,9 @@
   });
   panel.addEventListener('change',async e=>{
    const el=e.target;
+   if (el===category||el===subgroup) {
+    matches=null;limit=pageSize;showRows(el===category);return;
+   }
    if (el.matches('select[data-shelf-line]')) setRow(el);
    if (el===get('excel')) {await readExcel(el.files?.[0]);el.value='';return;}
    if (el!==get('photos')) return;
@@ -513,7 +528,7 @@
    if (action==='more') {limit+=24;showRows();}
    if (action==='apply-excel'&&!busy){
     for(const item of excelItems)state.draft.items[item.sku]=item;
-    draftChanged(state);search.value='';matches=new Set(excelItems.map(item=>item.sku));showRows();
+    draftChanged(state);search.value='';category.selectedIndex=0;subgroup.selectedIndex=0;matches=new Set(excelItems.map(item=>item.sku));showRows();
     get('excel-info').textContent='Остатки в черновике. Проверьте список и подтвердите сверку.';
     button('apply-excel').hidden=true;get('excel-preview').replaceChildren();excelItems=[];
    }

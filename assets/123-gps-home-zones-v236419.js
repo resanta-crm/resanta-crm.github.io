@@ -22,13 +22,14 @@ function root(){
   if(!page)return null;
   let box=document.getElementById('gps-home-zones-v236419');
   if(box)return box;
-  box=document.createElement('div');
+  box=document.createElement('details');
   box.id='gps-home-zones-v236419';
   box.className='card';
   box.style.marginBottom='12px';
   box.innerHTML=
+    '<summary style="font-weight:700;cursor:pointer">✦ Стартовые зоны GPS</summary>'+
     '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap">'+
-      '<div><b>🏠 Стартовые зоны GPS</b>'+
+      '<div>'+
       '<div style="font-size:11px;color:var(--sub);margin-top:4px;line-height:1.45">CRM ищет повторяющуюся точку включения GPS. Пока директор не подтвердил её, маршрут пишет «Стартовая стоянка», а не «Дом». Координаты здесь намеренно не показываются.</div></div>'+
       '<button class="btn-secondary" id="gps-home-refresh-v236419">Перепроверить</button>'+
     '</div>'+
