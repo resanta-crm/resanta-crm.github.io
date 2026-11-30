@@ -16,7 +16,10 @@ function monthTitle(v){
   return n[m]||safe(v);
 }
 function shortDate(v){const s=safe(v);return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+'.'+s.slice(5,7):s}
-function calendarBreakdown(e){return Array.isArray(e?.calendar_month_breakdown)?e.calendar_month_breakdown:[]}
+function calendarBreakdown(e){
+  const now=(typeof TODAY==='string'?TODAY:new Date().toISOString()).slice(0,7);
+  return (Array.isArray(e?.calendar_month_breakdown)?e.calendar_month_breakdown:[]).filter(month=>safe(month.month).slice(0,7)<=now);
+}
 function calendarBreakdownHtml(e){
   const a=calendarBreakdown(e);if(!a.length)return'';
   return a.map(x=>'<b>'+esc(monthTitle(x.month))+'</b>: '+esc(money(x.sales))+' / '+esc(num(x.qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт.'+(x.boundary_partial?' <span style="color:var(--am)">(граница акции '+esc(shortDate(x.period_from))+'–'+esc(shortDate(x.period_to))+')</span>':'')).join(' · ');
@@ -206,6 +209,7 @@ function patchDetail(id){
   const p=promotion(id),e=row(p),root=document.getElementById('promotion-detail-body');if(!p||!root)return;
   moveMonthNote(root);
   if(!e)return;
+  root.classList.toggle('promo-compact-tracking',['in_work','completed'].includes(p.status));
   reconcileDetail(root,p,e);
   root.querySelector('#promo-eff-detail-v236132')?.remove();
   const tmp=document.createElement('div');tmp.innerHTML=detailHtml(p,e);const node=tmp.firstElementChild;if(!node)return;

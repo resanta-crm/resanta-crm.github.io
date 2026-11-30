@@ -127,3 +127,8 @@
 .p360-early small{display:block;color:#596e86;font-size:.85em;margin-top:3px}
 .p360-early>div:last-child{text-align:right}
 @media(max-width:690px){.p360-efficiency .p360-detail-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.p360-shipment-progress{background:var(--surface,#f4f7fb);padding:9px 10px;border-radius:8px}
+#promotion-detail-body.promo-compact-tracking>.promo-grid,
+#promotion-detail-body.promo-compact-tracking .promo-control-grid-v236125,
+#promotion-detail-body.promo-compact-tracking .promo-control-head-v236125{display:none}
