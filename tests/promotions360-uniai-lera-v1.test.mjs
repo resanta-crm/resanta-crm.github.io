@@ -43,9 +43,8 @@ test('overview is sourced from a single scoped server RPC not client 1C history'
  assert.match(sql,/financial_roi_available',false/);
  assert.match(sql,/p\.manager_name=actor\.name/);
  assert.match(ui,/План \/ факт по менеджерам/);
- assert.match(ui,/Лера · Утренний брифинг/);
  assert.match(ui,/План акции/);
- assert.match(ui,/Открытые действия/);
+ assert.match(ui,/Поручения Леры/);
 });
 test('feature flag and legacy approvals remain available',()=>{
  assert.match(sql,/enabled boolean not null default false/);
@@ -86,7 +85,16 @@ test("video regression: old screen is never mixed into director dashboard and re
  assert.match(ui,/data-p360-operate/);
  assert.match(ui,/fmtDateTime\(t\.due_at\)/);
  assert.match(ui,/stageLabel\[p\.stage\]/);
- assert.match(ui,/selected\?detail\(\):briefing\(\)/);
+ assert.match(ui,/selected\?detail\(\):/);
+});
+
+test('the overview has readable numbers without the briefing and redundant labels',()=>{
+ for(const text of ['Акций из CRM','Заявленные планы','Не факт затрат','Только точные данные',
+  'Открытые действия','Лера · Утренний брифинг','Рекомендации по данным CRM','Планы из CRM','Подтверждённый факт (частичный охват)']){
+  assert.ok(!ui.includes(text),text);
+ }
+ assert.match(ui,/<th scope="col">Факт 1С<\/th>/);
+ assert.match(ui,/Сверено '\+x.confirmed/);
 });
 
 test('Sales charts show verified plan/fact, numeric BYN labels and separate monthly context',()=>{
