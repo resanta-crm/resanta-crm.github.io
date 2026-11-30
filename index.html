@@ -109,7 +109,7 @@ const APP_VERSION = '2026-11-13-lera-approved-rollout-v4-lpr-birthdays-20261114-
 <script defer src="./assets/111-triovist-db-queue-v236251.js?v=23.6.257"></script>
 <script defer src="./assets/79-falling-task-period-v236106.js?v=23.6.106"></script>
 <script defer src="./assets/73-route-coverage-v23674.js?v=23.6.75"></script>
-<script defer src="./assets/04-business-analytics.js?v=23.6.202&pilotScreen=20261124-3&workday=20261130"></script>
+<script defer src="./assets/04-business-analytics.js?v=23.6.202&pilotScreen=20261124-3&workday=20261130&visitDesk=20261130"></script>
 <script defer src="./assets/05-performance-core.js?v=20261116-air3-native-bootstrap-3&lifecycleRelease=20261117-1"></script>
 <script defer src="./assets/06-root-fixes.js?signalsMerge=20261113-v1&v=23.0.0"></script>
 <script defer src="./assets/09-manager-kpi-save-fix.js?v=23.6.68"></script>
@@ -676,27 +676,30 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
         </div>
       </div>
       <div class="page" id="page-visits">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <div class="page-title" style="margin-bottom:0">История визитов</div>
-          <button class="btn-primary" onclick="openAddVisit(null)">+ Записать визит</button>
+        <div id="visits-desk-v1" hidden></div>
+        <div id="visits-legacy-v1">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+            <div class="page-title" style="margin-bottom:0">История визитов</div>
+            <button class="btn-primary" onclick="openAddVisit(null)">+ Записать визит</button>
+          </div>
+          <div class="kpi-row" id="visits-kpi"></div>
+          <div id="visits-explain" class="card" style="margin-bottom:12px"></div>
+          <div id="visits-quality-block" class="card" style="display:none;margin-bottom:12px"></div>
+          <div id="visits-manager-summary" class="card" style="display:none;margin-bottom:12px"></div>
+          <div id="deviation-visits-block" style="display:none" class="card">
+            <div class="card-title" style="color:var(--w)">🟡 Выполнено с отклонением</div>
+            <div id="deviation-visits-list"></div>
+          </div>
+          <div id="overdue-visits-block" style="display:none" class="card">
+            <div class="card-title" style="color:var(--r)">🔴 Не выполнено по маршруту</div>
+            <div id="overdue-visits-list"></div>
+          </div>
+          <div id="offroute-visits-block" style="display:none" class="card">
+            <div class="card-title" style="color:var(--w)">ℹ️ Внеплановые полевые визиты за последние 30 дней</div>
+            <div id="offroute-visits-list"></div>
+          </div>
+          <div id="visits-list"></div>
         </div>
-        <div class="kpi-row" id="visits-kpi"></div>
-        <div id="visits-explain" class="card" style="margin-bottom:12px"></div>
-        <div id="visits-quality-block" class="card" style="display:none;margin-bottom:12px"></div>
-        <div id="visits-manager-summary" class="card" style="display:none;margin-bottom:12px"></div>
-        <div id="deviation-visits-block" style="display:none" class="card">
-          <div class="card-title" style="color:var(--w)">🟡 Выполнено с отклонением</div>
-          <div id="deviation-visits-list"></div>
-        </div>
-        <div id="overdue-visits-block" style="display:none" class="card">
-          <div class="card-title" style="color:var(--r)">🔴 Не выполнено по маршруту</div>
-          <div id="overdue-visits-list"></div>
-        </div>
-        <div id="offroute-visits-block" style="display:none" class="card">
-          <div class="card-title" style="color:var(--w)">ℹ️ Внеплановые полевые визиты за последние 30 дней</div>
-          <div id="offroute-visits-list"></div>
-        </div>
-        <div id="visits-list"></div>
       </div>
       <div class="page" id="page-vip">
         <div class="page-title">💎 ВИП клиенты</div>
@@ -1086,6 +1089,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
       <button class="modal-close" onclick="closeModal('modal-quick-visit')">×</button>
     </div>
     <div id="qv-draft-notice" style="display:none;background:var(--ab);color:var(--at);font-size:12px;padding:8px 10px;border-radius:8px;margin-bottom:12px">↺ Восстановили несохранённые данные с прошлого раза (например, если приложение свернулось до нажатия "Сохранить")</div>
+    <div id="visit-desk-route-followups" hidden></div>
     <div id="qv-open-tasks" style="display:none;margin-bottom:14px"></div>
     <div class="nt-visit-entry" data-nt-entry hidden>
       <button type="button" class="btn-secondary" onclick="window.crmNegotiations?.recordVisit('quick')">Записать разговор</button>
@@ -2004,6 +2008,8 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/289-route-task-products-v1.js?v=20261116-1"></script>
 <link rel="stylesheet" href="./assets/288-support-v1.css?v=20261116-responsive-1">
 <script defer src="./assets/288-support-v1.js?v=20261130"></script>
+<link rel="stylesheet" href="./assets/312-visits-desk-v1.css?v=20261130-v1">
+<script defer src="./assets/312-visits-desk-v1.js?v=20261130-v1"></script>
 </body>
 </html>
 

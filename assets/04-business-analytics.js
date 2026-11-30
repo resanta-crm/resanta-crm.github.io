@@ -181,13 +181,13 @@ function ledgerFor22710(visits,plans){
   return ledger;
 }
 window.v22710WithVisitLedger=function(render){
-  if(currentRender22710)return render();
+  if(currentRender22710)return render(currentRender22710);
   try{
     const visits=visibleVisitsForCurrentUser().filter(v=>visitDate(v)>=VISIT_CONTROL_START_DATE&&visitDate(v)<=TODAY&&!v.is_duplicate);
     const plans=routePlansForCurrentUser();
     currentRender22710={visits,plans,ledger:buildLedger22710(visits,plans)};
   }catch(error){console.warn('v22.7.10 precompute plan/fact',error);}
-  try{return render();}
+  try{return render(currentRender22710);}
   finally{currentRender22710=null;}
 };
 
@@ -549,7 +549,8 @@ function renderRouteReviewQueue22712(){
 
 const baseRenderVisits22712=window.renderVisits;
 window.renderVisits=function(){
-  return window.v22710WithVisitLedger(()=>{
+  return window.v22710WithVisitLedger(snapshot=>{
+    if(window.crmVisitsDeskV1?.render(snapshot))return;
     const out=baseRenderVisits22712.apply(this,arguments);
     try{renderRouteReviewQueue22712();}catch(e){console.warn('v22.7.12 route review UI',e);}
     return out;

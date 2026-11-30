@@ -1,0 +1,125 @@
+#visits-desk-v1[hidden],
+#visits-legacy-v1[hidden],
+#visit-desk-route-followups[hidden] {
+  display: none !important;
+}
+#visits-desk-v1 {
+  --vd-blue: #195b9b;
+  --vd-blue-light: #e6f1fb;
+  --vd-edge: var(--border, #dce4ee);
+  --vd-muted: var(--sub, #546783);
+  color: var(--text, #172438);
+}
+#visits-desk-v1 :is(h2, h3, p, dl, dd),
+#visit-desk-route-followups :is(h3, p, dl, dd) { margin: 0; }
+#visits-desk-v1 h2 { font-size: clamp(1.4rem, 3vw, 2rem); }
+#visits-desk-v1 h3,
+#visit-desk-route-followups h3 { font-size: 1.05rem; }
+.vd-top, .vd-actions, .vd-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.vd-top { margin: .25rem 0 1rem; align-items: flex-start; }
+.vd-top > div:first-child { flex: 1; }
+.vd-muted { color: var(--vd-muted, #546783); font-size: .9rem; }
+.vd-controls { margin: 0 0 .85rem; }
+.vd-controls > label {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+  color: var(--vd-muted);
+  margin-left: auto;
+}
+.vd-tab {
+  border: 1px solid var(--vd-edge);
+  border-radius: .6rem;
+  padding: .65rem .85rem;
+  background: #fff;
+  color: var(--vd-blue);
+  font-weight: 650;
+  cursor: pointer;
+}
+.vd-tab.active { background: var(--vd-blue-light); border-color: #8eb6dd; }
+.vd-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.8fr);
+  gap: .85rem;
+  align-items: start;
+}
+.vd-card, .vd-stack, .vd-detail, .vd-list { display: grid; gap: .7rem; min-width: 0; }
+.vd-card {
+  padding: clamp(.75rem, 2vw, 1.15rem);
+  border-radius: .85rem;
+  background: #fff;
+  border: 1px solid var(--vd-edge);
+  overflow-wrap: anywhere;
+}
+.vd-record {
+  text-align: left;
+  display: grid;
+  gap: .23rem;
+  min-width: 0;
+  padding: .7rem;
+  border: 1px solid var(--vd-edge);
+  border-radius: .55rem;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.vd-record span { color: var(--vd-blue); }
+.vd-record small { color: var(--vd-muted); }
+.vd-record.selected { border-color: #79a9d7; background: var(--vd-blue-light); }
+.vd-label, .vd-evidence {
+  padding: .6rem .75rem;
+  border-radius: .55rem;
+  background: #f1f6fa;
+}
+.vd-label { color: var(--vd-blue); font-weight: 650; justify-self: start; }
+.vd-evidence { display: grid; gap: .3rem; border-left: 3px solid #8eb6dd; }
+.vd-facts, .vd-form { display: grid; gap: .65rem; min-width: 0; }
+.vd-facts dt { font-size: .84rem; font-weight: 650; color: var(--vd-muted, #546783); }
+.vd-facts dd { margin-top: .2rem !important; }
+.vd-fields, .vd-stats { display: grid; gap: .6rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.vd-form label { display: grid; gap: .3rem; min-width: 0; }
+.vd-form :is(input, select, textarea), .vd-controls select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.6rem;
+  border: 1px solid var(--vd-edge, #dce4ee);
+  border-radius: .45rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  padding: .45rem .6rem;
+}
+.vd-form textarea { resize: vertical; min-height: 4.5rem; }
+.vd-form button { justify-self: start; }
+.vd-help summary, .vd-form summary, #visit-desk-route-followups summary { color: var(--vd-blue, #195b9b); cursor: pointer; }
+.vd-help p { padding: .6rem 0; max-width: 40ch; font-size: .88rem; }
+.vd-feedback:not(:empty), [data-form-result]:not(:empty) { padding: .45rem 0; color: #8b3b15; }
+.vd-stats { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.vd-stats > div { display: grid; gap: .3rem; padding: .6rem; border-radius: .55rem; background: #f1f6fa; }
+#visit-desk-route-followups {
+  display: grid;
+  gap: .6rem;
+  margin: 0 0 .85rem;
+  padding: .75rem;
+  border: 1px solid #afcae5;
+  border-radius: .7rem;
+  background: #edf5fb;
+  overflow-wrap: anywhere;
+}
+#visit-desk-route-followups details { background: #fff; padding: .65rem; border-radius: .45rem; }
+#visit-desk-route-followups details > :not(summary), .vd-form details > form { margin-top: .6rem; }
+@media (max-width: 760px) {
+  .vd-layout { grid-template-columns: minmax(0,1fr); }
+  .vd-layout > .vd-card:first-child .vd-list { max-height: 18rem; overflow-y: auto; }
+  .vd-controls > label { margin-left: 0; }
+}
+@media (max-width: 410px) {
+  .vd-fields, .vd-stats { grid-template-columns: minmax(0,1fr); }
+}
