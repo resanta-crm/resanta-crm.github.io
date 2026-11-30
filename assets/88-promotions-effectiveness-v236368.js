@@ -149,27 +149,69 @@ function patchCards(){
   // Control repaint rebuilds its block, so keep our compact efficiency strip after it.
   list.querySelectorAll('.promo-card').forEach(card=>{const p=promotion(cardId(card)),e=row(p);if(p&&e)patchCard(card,p,e)});
 }
+function detailFact(p,e){
+  const live=window.RESANTA_PROMOTIONS360_V1?.getPromotion(p.id);
+  if(live?.confirmed_1c===true)return {sales:num(live.verified_sales),label:live.sales_through?'1С по '+shortDate(live.sales_through):'1С подтверждено',quality:'good'};
+  if(live?.time_status==='active'&&e?.sales_source!=='confirmed_manual')return {sales:null,label:'Нужна сверка за даты акции',quality:'warn'};
+  if(e?.sales_exact===true&&e.client_match_mode==='client_id'&&!e.manual_conflict&&e.data_quality!=='future')return {sales:num(e.current_sales_1c),label:'1С подтверждено',quality:'good'};
+  if(e?.sales_source==='confirmed_manual'&&!e.manual_conflict&&e.confirmed_sales!=null)return {sales:num(e.confirmed_sales),label:'Подтверждено руководителем',quality:'good'};
+  return {sales:null,label:'Нужна сверка за даты акции',quality:'warn'};
+}
+function moveMonthNote(root){
+  const note=[...root.querySelectorAll('.promo-warning')].find(el=>el.textContent.includes('Продажи из 1С доступны помесячно'));
+  if(!note||!window.RESANTA_PROMOTIONS360_V1?.bindSalesHelp)return;
+  const help=document.createElement('div');
+  help.className='promo-month-help';
+  help.dataset.p360Help='';
+  help.innerHTML='<button type="button" class="p360-btn p360-help-button" aria-label="Справка о неполном периоде" aria-expanded="false" aria-controls="promo-month-note">✦</button>'+
+   '<div class="p360-help-text" id="promo-month-note" hidden><p>Продажи из 1С доступны помесячно. Для неполного месяца без точного среза руководитель подтверждает сумму при закрытии.</p></div>';
+  note.replaceWith(help);
+  window.RESANTA_PROMOTIONS360_V1.bindSalesHelp(help);
+}
+function reconcileDetail(root,p,e){
+  const f=detailFact(p,e),plan=num(p.sales_plan);
+  const [sales,progress,baseline]=root.querySelectorAll('.promo-grid .promo-stat');
+  const label=sales?.querySelector('.promo-stat-label'),value=sales?.querySelector('.promo-stat-value');
+  if(label)label.textContent='Факт за даты акции';
+  if(value)value.textContent=f.sales==null?'—':money(f.sales);
+  const planText=progress?.querySelector('.promo-stat-value');
+  const completed=plan>0&&f.sales!=null?f.sales/plan*100:null;
+  if(planText)planText.textContent=(plan>0?money(plan):'План не задан')+(completed!=null?' / '+Math.round(completed)+'%':'');
+  const [elapsedValue,planValue,paceValue]=root.querySelectorAll('.promo-control-v236125 .promo-control-value-v236125');
+  if(planValue&&paceValue){
+    const pace=completed==null?null:Math.round(completed-parseFloat(elapsedValue.textContent));
+    planValue.textContent=completed==null?'—':Math.round(completed)+'%';
+    paceValue.textContent=pace==null?'—':(pace>0?'+':'')+pace+' п.п.';
+    paceValue.style.color=pace==null?'var(--sub)':pace<0?'var(--r)':'var(--g)';
+  }
+  if(baseline&&(f.sales==null||!e.baseline_comparable))baseline.hidden=true;
+  const assessment=[...root.querySelectorAll('.card')].find(card=>card.textContent.trim().startsWith('Оценка:'));
+  const description=assessment?.children[1];
+  if(description&&(f.sales==null||!e.baseline_comparable))description.textContent=f.sales==null?f.label:'Для сравнения нужна сопоставимая база прошлого года.';
+}
 function detailHtml(p,e){
-  const sales=actualSales(p,e),plan=num(p.sales_plan),completion=plan>0?sales/plan*100:null,d=deltaInfo(e,p),q=qualityInfo(e),fin=financeInfo(e),exact=e.scope_mode==='exact_sku';
+  const f=detailFact(p,e),plan=num(p.sales_plan);
+  const completion=plan>0&&f.sales!=null?f.sales/plan*100:null;
+  const d=f.sales!=null?deltaInfo(e,p):{value:null,html:''};
+  const q={html:f.label,tone:f.quality},fin=financeInfo(e),exact=e.scope_mode==='exact_sku';
   const recon=e.manual_conflict
     ?'<div class="promo-eff-note-v236132" style="color:var(--r);font-weight:700">Сверка: руководителем подтверждено '+money(e.confirmed_sales)+'; минимум, который точно подтверждён 1С внутри акции, '+money(e.covered_full_month_sales)+'. Продажи по всем затронутым календарным месяцам: '+money(e.current_sales_calendar_month)+'.</div>'
     :(safe(e.sales_source)==='confirmed_manual'?'<div class="promo-eff-note-v236132">Подтверждено руководителем: <b>'+money(e.confirmed_sales)+'</b>. 1С по затронутым календарным месяцам: <b>'+money(e.current_sales_calendar_month)+'</b> — справочно, пока границы неполного периода не восстановлены точными снимками.</div>':'');
   const preNote=(num(e.prelaunch_sales)>0||num(e.prelaunch_qty)>0)
     ?'<div class="promo-eff-note-v236132" style="color:var(--g);font-weight:700">📦 До старта акции, в '+esc(monthRu(e.prelaunch_month))+', клиенту уже было отгружено по тем же SKU: '+esc(money(e.prelaunch_sales))+' / '+esc(num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт. Это подготовка менеджера и в процент выполнения плана акции не входит.</div>'
     :'';
-  const calendarNote=calendarBoundaryNote(e)
-    ?'<div class="promo-eff-note-v236132" style="color:var(--am);font-weight:700">'+esc(calendarBoundaryNote(e))+'</div>'
-    :'';
+  const calendar=calendarBreakdownHtml(e);
+  const calendarNote=calendar?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary><div>'+calendar+'</div></details>':'';
   let h='<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132"><b>📈 Эффективность акции</b><div class="promo-eff-detail-grid-v236132">'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Оборот акции</small><b>'+money(sales)+'</b></div>'
+   +'<div class="promo-eff-detail-cell-v236132"><small>Факт за даты акции</small><b>'+(f.sales==null?'—':money(f.sales))+'</b></div>'
    +'<div class="promo-eff-detail-cell-v236132"><small>Отгружено заранее</small><b>'+money(e.prelaunch_sales)+' / '+num(e.prelaunch_qty).toLocaleString('ru-RU',{maximumFractionDigits:2})+' шт.</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>Итого товар по SKU акции</small><b>'+money(e.total_with_prelaunch)+'</b></div>'
+   +'<div class="promo-eff-detail-cell-v236132"><small>Всего с отгрузкой до старта</small><b>'+(f.sales==null?'—':money(f.sales+num(e.prelaunch_sales)))+'</b></div>'
    +'<div class="promo-eff-detail-cell-v236132"><small>База</small><b>'+money(e.baseline_sales)+'</b></div>'
    +'<div class="promo-eff-detail-cell-v236132"><small>Доп. оборот</small><b>'+(d.value==null?'Не считается':((d.value>=0?'+':'')+money(d.value)))+'</b></div>'
    +'<div class="promo-eff-detail-cell-v236132"><small>Расход / резерв</small><b>'+money(e.actual_spend)+' / '+money(e.reserved_budget)+'</b></div>'
-   +'<div class="promo-eff-detail-cell-v236132"><small>План</small><b>'+(completion==null?'Не задан':completion.toFixed(1)+'%')+'</b></div>'
+   +'<div class="promo-eff-detail-cell-v236132"><small>Выполнение плана</small><b>'+(completion==null?'—':completion.toFixed(1)+'%')+'</b></div>'
    +'<div class="promo-eff-detail-cell-v236132"><small>Охват</small><b>'+(exact?num(e.item_count)+' точных SKU':'Исторический')+'</b></div></div>'
-   +'<div class="promo-eff-note-v236132"><b>'+esc(q.html)+'</b> · '+esc(e.sales_label)+'</div>'
+   +'<div class="promo-eff-note-v236132"><b>'+esc(q.html)+'</b></div>'
    +preNote
    +calendarNote
    +recon
@@ -185,7 +227,10 @@ function detailHtml(p,e){
   return h+'</div>';
 }
 function patchDetail(id){
-  const p=promotion(id),e=row(p),root=document.getElementById('promotion-detail-body');if(!p||!e||!root)return;
+  const p=promotion(id),e=row(p),root=document.getElementById('promotion-detail-body');if(!p||!root)return;
+  moveMonthNote(root);
+  if(!e)return;
+  reconcileDetail(root,p,e);
   root.querySelector('#promo-eff-detail-v236132')?.remove();
   const tmp=document.createElement('div');tmp.innerHTML=detailHtml(p,e);const node=tmp.firstElementChild;
   const ctrl=root.querySelector('.promo-control-v236125');if(ctrl)ctrl.insertAdjacentElement('afterend',node);else root.prepend(node);

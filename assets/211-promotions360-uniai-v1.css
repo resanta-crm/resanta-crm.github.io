@@ -47,7 +47,7 @@
 .p360-chip.good{background:var(--gb,#e7f7ed);color:var(--g,#126d3e)}
 .p360-detail{border:1px solid var(--border,#e1e6ee);border-radius:12px;background:var(--card,#fff);padding:18px}
 .p360-detail-top{position:relative;display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
-.p360-detail-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin:10px 0}
+.p360-detail-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
 .p360-mini{border:1px solid var(--border,#e6e9ef);background:var(--surface,#f8fafc);padding:10px;border-radius:10px;min-width:0}
 .p360-mini span{font-size:13px;color:var(--sub,#677485);display:block}
 .p360-mini b{font-size:18px;display:block;margin-top:5px;overflow-wrap:anywhere}
@@ -63,7 +63,7 @@
 .p360-lightbox .stage img{max-height:100%;max-width:100%;object-fit:contain;pointer-events:none;user-select:none;transform-origin:center;will-change:transform}
 .p360-lightbox button{background:#26374c;color:white;border:1px solid #53647a;border-radius:8px;padding:7px 10px;cursor:pointer}
 .p360-error{border:1px solid #f4b8be;background:#fff2f3;color:#aa1a26;padding:14px;border-radius:11px;margin:10px 0}
-@media(max-width:1050px){.p360-grid,.p360-detail-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.p360-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1050px){.p360-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.p360-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){
  .p360-top h2{font-size:23px}
  .p360-grid,.p360-detail-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -127,3 +127,11 @@
 .p360-history,.p360-lera{margin-top:10px}
 .p360-lera summary{color:var(--p360-accent);cursor:pointer;font-size:14px;font-weight:600}
 .p360-lera[open] summary{margin-bottom:12px}
+
+.p360-history summary{color:var(--p360-accent);cursor:pointer;font-size:14px;font-weight:600}
+.promo-month-help{position:relative;display:inline-block;margin-top:8px}
+.promo-month-help .p360-help-text{width:min(320px,calc(100vw - 76px))}
+#promotion-detail-body.promo-reviewing > :is(.promo-eff-detail-v236132,.promo-control-v236125){display:none}
+
+#promotion-detail-body.promo-reviewing .promo-v2368-what,#promotion-detail-body.promo-reviewing .promo-v2368-budget-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:720px){#promotion-detail-body.promo-reviewing .promo-v2368-what,#promotion-detail-body.promo-reviewing .promo-v2368-budget-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
