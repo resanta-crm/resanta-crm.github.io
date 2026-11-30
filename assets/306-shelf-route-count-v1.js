@@ -125,8 +125,10 @@
   const args = {p_client:client.id,p_route:route.id};
   const panel = document.createElement('details');
   panel.className='visit-sku-panel crm-shelf-count';
-  panel.open=!state.context?.saved?.at || Object.keys(state.draft.items).length>0;
-  panel.innerHTML='<summary><strong>Сверка полки · SKU</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
+  const hasDraft=Object.keys(state.draft.items).length>0||state.draft.note||state.draft.transcript||state.draft.photos.length;
+  panel.open=Boolean(hasDraft||(!context.inVisit&&!state.context?.saved?.at));
+  panel.innerHTML='<summary><strong>'+(context.inVisit?'Пересчёт полки':'Сверка полки · SKU')+'</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
+   '<details data-shelf-rotation hidden><summary>Товары для ротации</summary><div data-shelf-rotation-items></div></details>'+
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
    '<p data-shelf-address></p><p data-shelf-load role="status"></p>'+
    '<div class="shelf-catalog-filters"><label class="shelf-field">Группа прайса<select data-shelf-category></select></label>'+
@@ -260,6 +262,11 @@
    const completed=data?.month_due===false;
    get('body').hidden=completed;
    get('month').hidden=!completed;
+   const rotation=Array.isArray(data?.rotation)?data.rotation:[];
+   get('rotation').hidden=!rotation.length;
+   get('rotation-items').innerHTML=rotation.map(item=>'<p><strong>'+esc(item.sku)+' · '+esc(item.product||'')+'</strong><br>'+
+    (item.rotation_reason==='marked_slow'?'Отмечен «Неликвид»':'Одинаковый остаток на сверках с интервалом от 60 дней')+
+    '. Проверьте движение и обсудите замену с клиентом.</p>').join('');
    const monthlyItems=data?.monthly_items||data?.saved?.items||[];
    get('month').innerHTML=completed
     ?'<p>Сверка этой торговой точки за месяц сохранена '+esc(labelDate(data.monthly_at||data.saved?.at))+'.</p>'+
@@ -268,6 +275,7 @@
         (item.shelf_qty==null?'':' · '+esc(item.shelf_qty)+' шт.')+'</p>').join('')+'</details>':'')
     :'';
    if(completed)get('badge').textContent=' · Выполнено за месяц';
+   else if(data?.month_due===true)get('badge').textContent=' · Нужна сверка за месяц';
    if(get('excel-box'))get('excel-box').hidden=!(data?.excel_enabled??(Number(client.sku_count)>=100));
    get('source').textContent=data?.legal_history
     ?'Отгрузки 1С по юрлицу. Отметки сохраняются для этой торговой точки.'
@@ -488,6 +496,7 @@
     panel.open=false;
     panel.querySelector('summary').focus?.();
     onSaved?.(saved);
+    if(client.client_status==='Рабочий')void load();
    } catch(error) { message.textContent=reviewMessage(error); if(error?.message==='SHELF_MONTH_DONE')void load(); }
    finally {busy=false; controls.forEach(el=>{el.disabled=false;});}
   }
@@ -545,12 +554,18 @@
 
  function openVisit(clientId, date, routeId) {
   const modal=document.getElementById('modal-quick-visit');
-  const anchor=document.getElementById('qv-sku-block');
+  const anchor=document.getElementById('qv-open-tasks')||document.getElementById('qv-sku-block');
   if (!modal?.classList.contains('open') || !anchor || document.getElementById('qv-client-id')?.value!==clientId) return;
   const actor=profile();
   const enabled=actor?.role==='manager' && actor?.region==='Витебск';
-  const route=enabled&&Array.isArray(allRoutePlans)?allRoutePlans.find(item=>item.id===routeId):null;
   const client=enabled&&((allClients||[]).find(item=>item.id===clientId)||(routeClients||[]).find(item=>item.id===clientId));
+  const routes=enabled&&Array.isArray(allRoutePlans)?allRoutePlans:[];
+  const explicitRouteId=routeId||(typeof qvRoutePlanId!=='undefined'?qvRoutePlanId:null);
+  const visitDate=date||(typeof qvVisitDate!=='undefined'?qvVisitDate:null);
+  const matching=routes.filter(item=>eligible(client,item)&&(item.approved||item.review_status==='approved')&&
+   item.manager_name===actor.name&&[item.client_id,...(item.linked_client_ids||[])].includes(clientId)&&
+   (explicitRouteId?item.id===explicitRouteId:item.visit_date===visitDate));
+  const route=matching.length===1?matching[0]:null;
   let host=document.getElementById('qv-shelf-count');
   if (!host) {host=document.createElement('div');host.id='qv-shelf-count';anchor.before(host);}
   if (activeRecording?.panel?.parentElement===host) stopRecording();
