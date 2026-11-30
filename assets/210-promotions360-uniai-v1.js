@@ -29,7 +29,7 @@ function prepare(){
  if(!root){root=document.createElement('div');root.id=rootId;page.prepend(root)}
  if(!el('promo360-css')){
   const l=document.createElement('link');l.id='promo360-css';l.rel='stylesheet';
-  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-uniai1';document.head.appendChild(l)
+  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-sales-chart3&layout=20261130';document.head.appendChild(l)
  }
  return root;
 }
@@ -59,24 +59,6 @@ function currentRows(){
   (!state.search||(p.client_name+' '+p.title+' '+p.manager_name).toLowerCase().includes(state.search.toLowerCase())));
 }
 function filteredManagers(){return [...new Set(rows(state.data?.rows).map(x=>x.manager_name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'))}
-function briefing(){
- const list=rows(state.data?.rows),unverified=list.filter(x=>!x.confirmed_1c);
- const confirmedZero=list.filter(x=>x.confirmed_1c&&Number(x.verified_sales)===0&&Number(x.elapsed_days)>=7);
- const due=list.filter(x=>x.remaining_days<=7&&x.time_status==='active');
- const urgent=list.filter(x=>Number(x.open_actions)>0);
- const first=confirmedZero[0];
- return '<div class="p360-brief"><div class="p360-brief-head"><h3 style="margin:0;font-size:15px">✦ Лера · Утренний брифинг</h3><span class="p360-chip">Рекомендации по данным CRM</span></div>'+
- '<div class="p360-brief-body"><div><p class="p360-brief-note">Действуют '+num(state.data?.active)+
- ' акций. Подтверждены отгрузки по '+num(state.data?.verified_count)+' из '+num(state.data?.total)+
- '. По остальным необходимо сверить SKU, ID клиента или границы периода. '+
- 'Поручения привязаны к конкретным акциям и ответственным.</p>'+
- '<div class="p360-muted">Лера не считает отсутствующие данные доказательством нулевых продаж.</div></div>'+
- '<div><div class="p360-brief-item">📌 '+unverified.length+' акций требуют сверки 1С</div>'+
- '<div class="p360-brief-item">⚠ '+confirmedZero.length+' акций с подтверждённым нулём после 7 дней'+
- (first?' · '+esc(first.client_name):'')+'</div>'+
- '<div class="p360-brief-item">📅 '+due.length+' акций скоро завершаются</div>'+
- '<div class="p360-brief-item">✅ '+urgent.length+' акций с открытыми действиями</div></div></div></div>';
-}
 function graph(){
  const groups=new Map();
  for(const r of rows(state.data?.rows)){
@@ -86,31 +68,28 @@ function graph(){
   groups.set(k,v);
  }
  const v=[...groups.values()].sort((a,b)=>b.plan-a.plan),max=Math.max(1,...v.map(x=>Math.max(x.plan,x.fact)));
- return '<div class="p360-panel"><h3>📊 План / факт по менеджерам</h3><div class="p360-muted">Планы из CRM; подтверждённый факт показываем только по сверенным акциям.</div>'+
- '<div class="p360-bars">'+v.map(x=>
-  '<div class="p360-barline"><b>'+esc(x.name)+'</b><div><div class="p360-track"><div style="width:'+Math.max(1,x.plan/max*100)+'%"></div></div>'+
-  '<div class="p360-track" style="height:6px;margin-top:3px"><div class="confirmed" style="width:'+Math.min(100,x.fact/max*100)+'%"></div></div></div>'+
-  '<span class="p360-chartlabel">'+esc(money(x.plan))+'<span style="display:block;font-size:10px;color:#16976d">'+(x.confirmed?esc(money(x.fact)):'Факт —')+'</span><span style="display:block;font-size:9px;color:var(--sub)">Сверено '+x.confirmed+'/'+x.total+'</span></span></div>').join('')+
- '</div><div class="p360-legend"><span><i></i>Планы</span><span><i class="verified"></i>Подтверждённый факт (частичный охват)</span></div></div>';
+ const amount=(value,kind)=>'<strong>'+esc(money(value))+'</strong><div class="p360-track" aria-hidden="true">'+
+  '<i class="'+kind+'" style="width:'+Math.max(0,Math.min(100,value/max*100))+'%"></i></div>';
+ return '<section class="p360-panel"><h3>План / факт по менеджерам</h3>'+
+  (v.length?'<table class="p360-plan-table"><thead><tr><th scope="col">Менеджер</th><th scope="col">План</th><th scope="col">Факт 1С</th></tr></thead><tbody>'+
+   v.map(x=>'<tr><th scope="row">'+esc(x.name)+'</th><td>'+amount(x.plan,'p360-plan-fill')+'</td>'+
+    '<td>'+(x.confirmed?amount(x.fact,'p360-fact-fill'):'<span aria-label="Факт не подтверждён">—</span>')+
+    '<small class="p360-muted">Сверено '+x.confirmed+'/'+x.total+'</small></td></tr>').join('')+
+   '</tbody></table>':'<p class="p360-muted">По выбранному статусу акций нет.</p>')+'</section>';
 }
 function confidenceChart(){
  const list=rows(state.data?.rows),confirmed=list.filter(p=>p.confirmed_1c).length;
- const uncertain=list.length-confirmed,zero=list.filter(p=>p.confirmed_1c&&num(p.verified_sales)===0).length;
- return '<div class="p360-panel"><h3>📈 Эффективность · доверие к данным</h3>'+
- '<div class="p360-brief-item"><b>'+confirmed+'</b> · точные клиент и SKU, проверенный период</div>'+
- '<div class="p360-brief-item"><b>'+uncertain+'</b> · требуется подтверждение 1С</div>'+
- '<div class="p360-brief-item"><b>'+zero+'</b> · подтверждённый нулевой факт</div>'+
- '<div style="display:flex;height:19px;background:#edf1f7;border-radius:20px;overflow:hidden;margin:16px 0 10px">'+
- '<span style="width:'+(list.length?confirmed/list.length*100:0)+'%;background:#20a46e"></span>'+
- '<span style="width:'+(list.length?uncertain/list.length*100:0)+'%;background:#f6ba63"></span></div>'+
- '<div class="p360-muted">ROI не показываем без подтверждённой дополнительной валовой прибыли и фактических затрат. Бюджет, зарезервированный под акцию, не равен расходам.</div></div>';
+ const zero=list.filter(p=>p.confirmed_1c&&num(p.verified_sales)===0).length;
+ return '<section class="p360-panel"><h3>Сверка 1С</h3><dl class="p360-checks">'+
+  [['Подтверждено',confirmed],['Требуют сверки',list.length-confirmed],['Подтверждённый ноль',zero]]
+   .map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+value+'</dd></div>').join('')+
+  '</dl></section>';
 }
-function cards(){
- const data=currentRows();
- return '<div class="p360-promoheader"><h3 style="margin:0;font-size:16px">Действующие акции · '+data.length+'</h3>'+
- '<div class="p360-filters"><select id="p360-mode">'+[['active','Идут сейчас'],['planned','Запланированы'],['pending','На согласовании'],['completed','Завершены'],['all','Все акции']].map(([v,t])=>'<option value="'+v+'" '+(v===state.mode?'selected':'')+'>'+t+'</option>').join('')+'</select>'+
- '<select id="p360-manager"><option value="all">Все менеджеры</option>'+filteredManagers().map(x=>'<option value="'+esc(x)+'" '+(x===state.manager?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'+
- '<input id="p360-search" placeholder="Клиент, название…" value="'+esc(state.search)+'"></div></div>'+
+function cards(data=currentRows()){
+ return '<div class="p360-promoheader"><h3>Акции · <span id="p360-list-count">'+data.length+'</span></h3>'+
+ '<div class="p360-filters"><select id="p360-mode" aria-label="Статус акции">'+[['active','Идут сейчас'],['planned','Запланированы'],['pending','На согласовании'],['completed','Завершены'],['all','Все акции']].map(([v,t])=>'<option value="'+v+'" '+(v===state.mode?'selected':'')+'>'+t+'</option>').join('')+'</select>'+
+ '<select id="p360-manager" aria-label="Менеджер"><option value="all">Все менеджеры</option>'+filteredManagers().map(x=>'<option value="'+esc(x)+'" '+(x===state.manager?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'+
+ '<input id="p360-search" type="search" aria-label="Поиск по клиенту или названию" placeholder="Клиент, название…" value="'+esc(state.search)+'"></div></div>'+
  '<div class="p360-cards">'+(data.length?data.map(p=>{
   const q=stateText(p),selected=state.selected===p.id;
   return '<button class="p360-card '+(selected?'selected':'')+'" data-p360-detail="'+esc(p.id)+'">'+
@@ -130,7 +109,7 @@ function salesPlanChart(p){
  const difference=verified&&plan>0?fact-plan:null;
  const bar=(amount,kind)=>'<div class="p360-sales-track"><div class="p360-sales-fill '+kind+'" style="width:'+
  Math.min(100,Math.max(0,amount)/scale*100)+'%"></div></div>';
- return '<section class="p360-panel p360-sales-panel"><div class="p360-sales-title"><div><h3>📊 План и факт продаж по акции</h3>'+
+ return '<section class="p360-panel p360-sales-panel"><div class="p360-sales-title"><div><h3>План и факт продаж по акции</h3>'+
  '<p class="p360-muted">Отгрузки клиенту по SKU акции, период '+fmtDate(p.start_date)+' — '+fmtDate(p.end_date)+'.</p></div>'+
  '<span class="p360-chip '+(verified?'good':'warn')+'">'+(verified?'1С подтверждено':'Нужна сверка 1С')+'</span></div>'+
  '<div class="p360-sales-comparison">'+
@@ -192,10 +171,10 @@ function detail(){
  '<p class="p360-muted">Прогноз по текущему темпу отгрузок — сценарий, а не гарантированный результат. При неполных данных прогноз скрыт.</p><div class="p360-info">'+esc(p.sales_label||q.text)+
  (p.confirmed_1c?' · Источник: 1С по подтверждённому client_id и SKU.':' · До сверки расчёт предварительный.')+
  '</div>'+
- salesPlanChart(p)+'<div class="p360-columns" style="margin-top:10px"><div class="p360-panel"><h3>📈 Динамика отгрузок по месяцам</h3>'+formatMonths(p)+
+ salesPlanChart(p)+'<div class="p360-columns" style="margin-top:10px"><div class="p360-panel"><h3>Динамика отгрузок по месяцам</h3>'+formatMonths(p)+
  '<h4>Артикулы в акции · '+num(p.sku_count)+'</h4>'+
  (rows(p.items).length?rows(p.items).map(x=>'<div class="p360-brief-item"><b>'+esc(x.sku||'—')+'</b> · '+esc(x.product_name||'')+'</div>').join(''):'<div class="p360-muted">Точный каталог SKU нужно подтвердить.</div>')+
- '<h4>📷 Фотоотчёт · этапы акции</h4><div id="p360-photoarea"><span class="p360-muted">'+
+ '<h4>Фотоотчёт по этапам</h4><div id="p360-photoarea"><span class="p360-muted">'+
  (state.photoError?esc(state.photoError):'Нажмите «Обновить фото» для загрузки превью')+'</span></div>'+
  '<button class="p360-btn" data-p360-photos>Обновить фото</button></div>'+actions+'</div>'+
  '<div class="p360-actions" style="justify-content:flex-end;margin-top:12px">'+
@@ -207,18 +186,18 @@ function draw(){
  const page=view();page?.classList.add('p360-active');root.hidden=false;
  const d=state.data;if(!d){root.innerHTML='<div class="p360-panel">Загружаю сводку акций с сервера…</div>';return}
  const selected=rows(d.rows).find(x=>x.id===state.selected);
- root.innerHTML='<div class="p360-top"><div><h2>🎯 Акции 360°</h2><div class="p360-muted">РЕСАНТА CRM · единый директорский обзор · данные на '+esc(d.as_of)+'</div></div>'+
- '<div class="p360-actions"><button class="p360-btn" data-p360-refresh>↻ Обновить</button><button class="p360-btn" data-p360-pending>На согласовании</button><button class="p360-btn" data-p360-budgets>Бюджеты</button>'+
- ((typeof promoIsBoss==='function'&&!promoIsBoss())||(typeof promoIsDF==='function'&&promoIsDF())?'<button class="p360-btn strong" data-p360-create>+ Новая акция</button>':'')+'</div></div>'+
+ root.innerHTML='<header class="p360-top"><div><h2>Акции 360°</h2><div class="p360-muted">Данные на '+esc(d.as_of)+'</div></div>'+
+ '<div class="p360-actions"><button class="p360-btn" data-p360-refresh>Обновить</button><button class="p360-btn" data-p360-pending>На согласовании</button><button class="p360-btn" data-p360-budgets>Бюджеты</button>'+
+ ((typeof promoIsBoss==='function'&&!promoIsBoss())||(typeof promoIsDF==='function'&&promoIsDF())?'<button class="p360-btn strong" data-p360-create>+ Новая акция</button>':'')+'</div></header>'+
  (state.error?'<div class="p360-error">'+esc(state.error)+'</div>':'')+
  '<div class="p360-grid">'+[
- ['Действуют',num(d.active),'Акций из CRM'],
- ['План',money(d.plan_total),'Заявленные планы'],
- ['Запрошенный бюджет',money(d.requested_budget_total),'Не факт затрат'],
- ['Сверены 1С',num(d.verified_count)+' / '+num(d.total),'Только точные данные'],
- ['Поручения Леры',num(d.action_count),'Открытые действия']
- ].map(([label,val,note])=>'<div class="p360-kpi"><small>'+label+'</small><strong>'+val+'</strong><span>'+note+'</span></div>').join('')+'</div>'+
- (selected?detail():briefing()+'<div class="p360-layout">'+graph()+confidenceChart()+'</div>'+cards());
+ ['Действуют',num(d.active)],
+ ['План',money(d.plan_total)],
+ ['Запрошенный бюджет',money(d.requested_budget_total)],
+ ['Сверены 1С',num(d.verified_count)+' / '+num(d.total)],
+ ['Поручения Леры',num(d.action_count)]
+ ].map(([label,val])=>'<div class="p360-kpi"><span>'+label+'</span><strong>'+val+'</strong></div>').join('')+'</div>'+
+ (selected?detail():'<div class="p360-layout">'+graph()+confidenceChart()+'</div>'+cards());
  if(selected){if(rows(state.photos).length)renderPhotos();else if(!state.photoError){loadPhotos(selected.id)}}
 }
 function renderPhotos(){
@@ -348,8 +327,9 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
  // Rebuild cards, preserve search focus and selection without rewriting full dashboard.
  const holder=el('p360-search');
  if(holder){const start=holder.selectionStart;const cardsContainer=document.querySelector('#promotions360-root .p360-cards');
- if(cardsContainer){const template=cards();const div=document.createElement('div');div.innerHTML=template;
- cardsContainer.innerHTML=div.querySelector('.p360-cards')?.innerHTML||'';}
+ if(cardsContainer){const data=currentRows(),div=document.createElement('div');div.innerHTML=cards(data);
+ cardsContainer.innerHTML=div.querySelector('.p360-cards')?.innerHTML||'';
+ const count=el('p360-list-count');if(count)count.textContent=data.length;}
  holder.focus();holder.setSelectionRange(start,start)} }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')el('p360-lightbox')?.remove()});
