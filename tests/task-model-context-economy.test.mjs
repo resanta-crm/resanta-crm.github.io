@@ -76,7 +76,7 @@ test('direction stage keeps assortment evidence and constraints while final plan
   for(const key of ['sku','product','abc','revenue','qty','last_purchase','purchase_months','previous_autumn'])assert.deepEqual(item[key],source[key]);
  }
  const dense=denseTaskFacts(directions);
- assert.deepEqual(decodeProducts(dense.purchase_analysis.items,dense.dictionaries),directions.purchase_analysis.items);
+ assert.deepEqual(decodeProducts(dense.purchase_analysis.items,dense.dictionaries),directions.purchase_analysis.items.map(row=>({...row,master_list_rank:row.master_list_rank??null,shipped_6m:row.shipped_6m??null,returned_6m:row.returned_6m??null,kept_pct_6m:row.kept_pct_6m??null})));
  assert.equal(decodeHistory(denseTaskFacts(facts).purchase_history).length,3);
 });
 

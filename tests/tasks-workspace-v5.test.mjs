@@ -1,8 +1,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {workspaceAction,validatePlan,climateProduct,winterDate} from '../supabase/functions/crm-tasks-assistant-v4/workspace-v5.mjs';
+import {quarterlyMasterList} from '../supabase/functions/crm-tasks-assistant-v4/assortment.mjs';
 import {draftStore,fixtureScope} from './helpers/task-route-draft-store.mjs';
 const plan={title:'Отгрузить выбранный товар',basis:'История покупок',expected_result:'Отгрузить две штуки',stage:'shipment',items:[{sku:'75/6/1',qty:2}]};
-function setup(kind='Рабочий',overrides={}){const calls=[],modelCalls=[];const rows={clients:{id:'c',name:'Клиент',client_status:kind,manager_name:'Руднев',role_type:'C'},users:{role:'boss',region:'Витебск'},route_plans:{id:'r',client_id:'another',linked_client_ids:['c'],manager_name:'Руднев',approved:true,visit_date:'2026-11-18'},purchase_history:[{sku:'75/6/1',qty:3}],stock_balances:[{report_date:new Date().toISOString().slice(0,10),sku:'75/6/1',qty_avail:5}],price_list:[{sku:'75/6/1',product:'Каноническое название',subgroup:'Инструмент'}],tasks:{id:'t',client_id:'c'},crm_task_assignments_v5:{task_id:'t',client_id:'c',kind:'potential'},...overrides};const caller={from(name){const q={select(){return q},eq(){return q},single(){return q},order(){return q},limit(){return q},gt(){return q},range(){return q},then(f){return Promise.resolve({data:rows[name]||[],error:null}).then(f)}};return q;},async rpc(name,args){if(name==='crm_task_route_existing_v1')return {data:{scope:fixtureScope(rows.route_plans,rows.clients),existing:null,draft_ref:null}};calls.push({name,args});return {data:{task:{id:'t'}}}}};return {caller,svc:draftStore(),user:{id:'boss'},secret:'test-only',calls,modelCalls,async model(instructions,facts){modelCalls.push(facts);return modelCalls.length===1&&kind==='Рабочий'?{subgroups:['Инструмент']}:kind==='Рабочий'?plan:{...plan,stage:'proposal',items:[]}}};}
+function setup(kind='Рабочий',overrides={}){const calls=[],modelCalls=[];const rows={clients:{id:'c',name:'Клиент',client_status:kind,manager_name:'Руднев',role_type:'C'},users:{role:'boss',region:'Витебск'},route_plans:{id:'r',client_id:'another',linked_client_ids:['c'],manager_name:'Руднев',approved:true,visit_date:'2026-11-18'},purchase_history:[{sku:'75/6/1',qty:3}],stock_balances:[{report_date:new Date().toISOString().slice(0,10),sku:'75/6/1',qty_avail:5}],price_list:[{sku:'75/6/1',product:'Каноническое название',subgroup:'Инструмент'}],tasks:{id:'t',client_id:'c'},crm_task_assignments_v5:{task_id:'t',client_id:'c',kind:'potential'},...overrides};const caller={from(name){const q={select(){return q},eq(){return q},single(){return q},order(){return q},limit(){return q},gt(){return q},range(){return q},then(f){return Promise.resolve({data:rows[name]||[],error:null}).then(f)}};return q;},async rpc(name,args){if(name==='crm_task_route_existing_v1')return {data:{scope:fixtureScope(rows.route_plans,rows.clients),existing:null,draft_ref:null}};if(name==='crm_task_outlet_rules_v6')return {data:{on_shelf:[],history:[],markdown:[],...overrides.outletRules}};calls.push({name,args});return {data:{task:{id:'t'}}}}};return {caller,svc:draftStore(),user:{id:'boss'},secret:'test-only',calls,modelCalls,async model(instructions,facts){modelCalls.push(facts);return modelCalls.length===1&&kind==='Рабочий'?{subgroups:['Инструмент']}:kind==='Рабочий'?plan:{...plan,stage:'proposal',items:[]}}};}
 const input={action:'prepare_plan_v5',client_id:'c',route_id:'r',transcript:'Подготовь задачу'};
 test('linked route client is planned from facts with canonical SKU; no unconfirmed writes',async()=>{const h=setup(),r=await workspaceAction({...h,input});assert.equal(r.draft.items[0].product,'Каноническое название');assert.equal(r.draft.client_id,'c');assert.equal(h.modelCalls.length,2);assert.deepEqual(h.calls,[]);const done=await workspaceAction({...h,input:{...input,action:'commit_workspace_v5',draft:r.draft,approval_token:r.approval_token,confirmation:'подтверждаю'}});assert.equal(done.created,1);assert.equal(h.calls[0].name,'crm_task_create_v5');assert.equal(h.calls[0].args.p_client,'c');});
 test('potential proposal uses known stage without SKU quota',async()=>{const h=setup('Потенциальный'),r=await workspaceAction({...h,input});assert.equal(r.draft.stage,'proposal');assert.deepEqual(r.draft.items,[]);assert.deepEqual(h.calls,[]);});
@@ -40,3 +41,57 @@ test('legacy task report can be prepared without a new assignment and needs conf
 });
 test('recording a task belonging to another client fails before model',async()=>{const h=setup('Рабочий',{tasks:{id:'t',client_id:'other'}});await assert.rejects(workspaceAction({...h,input:{...input,action:'prepare_record_v5',task_id:'t'}}),/TASK_CLIENT_SCOPE/);assert.deepEqual(h.modelCalls,[]);assert.deepEqual(h.calls,[]);});
 test('incomplete report is not signed or saved',async()=>{const h=setup();h.model=async()=>({operation:'report',fact:'Перезвонить',next:'Позвонить'});const r=await workspaceAction({...h,input:{...input,action:'prepare_record_v5',task_id:'t'}});assert.equal(r.mode,'needs_details');assert.equal(r.approval_token,undefined);assert.deepEqual(h.calls,[]);});
+
+test('master list follows four quarters and switches on day 46 including October winter',()=>{
+ const ledger=[
+  {sku:'old-q4',month:'2025-10',qty:2,revenue:50},
+  {sku:'current-q4',month:'2026-11',qty:3,revenue:100},
+  {sku:'q2',month:'2026-04',qty:2,revenue:160},
+  {sku:'returns-only',month:'2026-11',qty:-1,revenue:-20}
+ ];
+ const early=quarterlyMasterList(ledger,'2026-11-14');
+ assert.deepEqual(early.periods.map(p=>p.year),[2026,2026,2026,2025]);
+ assert(early.rank.has('old-q4'));
+ assert(!early.rank.has('current-q4'));
+ const late=quarterlyMasterList(ledger,'2026-11-15');
+ assert(late.rank.has('current-q4'));
+ assert(!late.rank.has('old-q4'));
+ assert(!late.rank.has('returns-only'));
+ assert.deepEqual(quarterlyMasterList(ledger,'2026-04-28').periods.map(p=>p.year),[2026,2025,2025,2025]);
+ assert.equal(winterDate('2026-10-01'),true);
+ assert.equal(winterDate('2026-04-01'),false);
+});
+
+test('outlet stock filter shows existing products and only eligible SKUs can enter plans',async()=>{
+ const catalog=['67/3/16','67/3/22','67/3/23'].map(sku=>({sku,product:'Масляный радиатор '+sku,subgroup:'Радиаторы'}));
+ const h=setup('Рабочий',{
+  price_list:catalog,
+  stock_balances:catalog.map(c=>({...c,report_date:new Date().toISOString().slice(0,10),qty_avail:5})),
+  outletRules:{on_shelf:['67/3/16'],history:[{sku:'67/3/22',eligible:false}]}
+ });
+ const search={...input,action:'catalog_search_v5',query:'67/3'};
+ assert.deepEqual((await workspaceAction({...h,input:search})).items.map(item=>item.sku),['67/3/23']);
+ const inStock=await workspaceAction({...h,input:{...search,on_shelf:true}});
+ assert.equal(inStock.items[0].sku,'67/3/16');
+ assert.equal(inStock.items[0].on_shelf,true);
+ const result=await workspaceAction({...h,input:{...input,action:'validate_plan_v5',plan:{...plan,items:[{sku:'67/3/16',qty:1}]}}});
+ assert.equal(result.mode,'editable');
+ assert.match(result.validation_error,/уже есть в ТТ/);
+ assert.equal(h.modelCalls.length,0);
+});
+
+test('potential client gets the standard visit steps and matching available offers',async()=>{
+ const h=setup('Потенциальный',{
+  clients:{id:'c',manager_name:'Руднев',client_status:'Потенциальный',assortment:'конвекторы'},
+  price_list:[{sku:'67/4/1',product:'Конвектор ОК-1000'},{sku:'67/4/4',product:'Конвектор ОК-2000'}],
+  stock_balances:[{sku:'67/4/1',qty_avail:5,report_date:new Date().toISOString().slice(0,10)}],
+  outletRules:{markdown:[{sku:'67/4/2',product:'Конвектор уценённый'},{sku:'75/6/1',product:'Шуруповёрт уценённый'}]}
+ });
+ const result=await workspaceAction({...h,input});
+ assert.equal(result.mode,'prepared');
+ for(const word of ['Презентовать компанию','новинках','акциях','уценки','договора'])assert(result.draft.expected_result.includes(word));
+ assert.match(result.draft.basis,/67\/4\/1/);
+ assert.match(result.draft.basis,/67\/4\/2/);
+ assert.doesNotMatch(result.draft.basis,/67\/4\/4|75\/6\/1/);
+ assert.deepEqual(result.draft.items,[]);
+});

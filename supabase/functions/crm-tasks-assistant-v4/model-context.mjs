@@ -32,7 +32,7 @@ export function directionFacts(facts,winterProducts=[],subgroups=[]){
   // Stable, shared catalog/policy prefix comes before client-specific facts.
   winter_products:[...winterProducts].sort((a,b)=>String(a.sku).localeCompare(String(b.sku))||String(a.product).localeCompare(String(b.product))),
   subgroups:[...subgroups].sort(),field_policy:facts.field_policy,
-  client:facts.client,season:facts.season,purchase_restriction:facts.purchase_restriction,
+  client:facts.client,season:facts.season,master_list_quarters:facts.master_list_quarters,purchase_restriction:facts.purchase_restriction,
   route:facts.route?{visit_date:facts.route.visit_date,address:facts.route.address}:undefined,
   visits:facts.visits,tasks:facts.tasks,shelf:facts.shelf,
   request:facts.request,
@@ -42,7 +42,8 @@ export function directionFacts(facts,winterProducts=[],subgroups=[]){
    history_rows:analysis.history_rows,coverage_months:analysis.coverage_months,
    items:analysis.items.map(item=>({
     sku:item.sku,product:item.product,abc:item.abc,revenue:item.revenue,qty:item.qty,last_purchase:item.last_purchase,
-    purchase_months:item.purchase_months,previous_autumn:item.previous_autumn,
+    purchase_months:item.purchase_months,previous_autumn:item.previous_autumn,master_list_rank:item.master_list_rank,
+    shipped_6m:item.shipped_6m,returned_6m:item.returned_6m,kept_pct_6m:item.kept_pct_6m,
     historical_groups:[...(groups.get(item.sku)||[])].sort()
    }))
   }:null
