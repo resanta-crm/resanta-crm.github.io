@@ -163,23 +163,15 @@ test('sales module stays isolated after original analytics and keeps core unchan
 test('branch comparison keeps both sales channels and requires verified 1C ranges', async ()=>{
  const branchFile='assets/305-branch-sales-periods-v1.js';
  assert.ok(index.indexOf(branchFile)>0 && index.indexOf(branchFile)<index.indexOf('assets/190-sales-director360-v1.js'));
- const inputs=Array.from({length:4},()=>({value:''}));
- const names=['p_from','p_to','p_previous_from','p_previous_to'];
- const actions={};
- const preset={addEventListener:(event,fn)=>{actions.preset=fn}};
- const closed={addEventListener:(event,fn)=>{actions.closed=fn}};
- const form={
-  addEventListener:(event,fn)=>{actions[event]=fn},
-  querySelector(selector){
-   if(selector==='select')return preset;
-   if(selector==='[type="submit"]')return this.button;
-   return inputs[names.indexOf(selector.split('"')[1])];
-  },
-  button:{}
- };
- const status={}, results={}, calls=[];
- const nodes={form,'[role="status"]':status,'[data-branch-results]':results,'[data-closed-month]':closed};
- const host={querySelector:selector=>nodes[selector]};
+ const ranges=[{dataset:{branchRange:'0'}},{dataset:{branchRange:'1'}}];
+ const closed={dataset:{},hasAttribute:name=>name==='data-closed-month'};
+ const dialog={addEventListener(){},querySelector(){},showModal(){this.open=true},close(){this.open=false}};
+ const status={},results={},calls=[],monthRows={},monthlyBody={};
+ const nodes={'dialog':dialog,'[data-branch-status]':status,'[data-branch-results]':results,
+  '[data-closed-month]':closed,'[data-field-months]':monthRows,'.s360-field-months':monthlyBody};
+ const host={querySelector:selector=>nodes[selector],querySelectorAll:selector=>selector==='[data-branch-range]'?ranges:[],
+  contains:()=>true};
+ const click=target=>host.onclick({target:{closest:()=>target}});
  const window={};
  vm.runInNewContext(read(branchFile),{window});
  const complete=(pos,month,end,field,triovist,full_months)=>({
@@ -198,12 +190,18 @@ test('branch comparison keeps both sales channels and requires verified 1C range
  }};
  window.RESANTA_BRANCH_SALES_PERIODS_V1.mount(host,{actor:'branch-boss',manager:null,db});
  await settle();
- assert.equal((host.innerHTML.match(/type="date"/g)||[]).length,4);
+ assert.doesNotMatch(host.innerHTML,/type="(?:date|month)"/);
+ assert.equal((host.innerHTML.match(/data-branch-range=/g)||[]).length,2);
+ assert.match(host.innerHTML,/По номенклатуре/);
+ click(ranges[1]);
+ assert.match(dialog.innerHTML,/Выберите период сравнения/);
+ assert.equal((dialog.innerHTML.match(/data-calendar-month=/g)||[]).length,24);
+ assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
  assert.match(results.innerHTML,/1\s092\s215,00 BYN/);
  assert.match(results.innerHTML,/Нет полного среза 1С за 01\.11\.2025 — 26\.11\.2025/);
  assert.doesNotMatch(results.innerHTML,/%/);
- assert.equal(inputs[3].value,'2025-11-26');
- actions.closed();
+ assert.equal(ranges[1].textContent,'Ноя 2025');
+ click(closed);
  await settle();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),['crm_branch_sales_periods_v1',{
   p_manager:null,p_from:'2026-10-01',p_to:'2026-10-31',p_previous_from:'2025-10-01',p_previous_to:'2025-10-31'
