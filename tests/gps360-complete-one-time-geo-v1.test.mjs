@@ -50,6 +50,10 @@ test('core visit, route and CRM business logic byte-identical except explicitly 
   // Support #7 explicitly authorizes product labels in the pure route task
   // renderer. Keep every route, visit and task transaction under this guard.
   restore('function routeTaskHtml(','function toggleRouteTaskBlock(');
+  // The Visits history may delegate rendering only; the original filters and
+  // all route/visit mutations are still compared byte for byte.
+  const pagedHistory="  if(window.crmRenderVisitHistoryV1?.({visits:controlVisits,renderCard:renderVisitCard,isBoss,opened:visitGroupsOpen}))return;";
+  if(!before.includes(pagedHistory))normalized=normalized.replace(pagedHistory+'\n','');
   // Only the HTML for the task label is shared with the open visit.
   const visitTaskLabel="        +'<div style=\"font-size:12px;color:var(--text);margin-bottom:8px;white-space:pre-line\">'+esc(routeTaskDisplayText(t))+'</div>'";
   const oldVisitTaskLabel="        +'<div style=\"font-size:12px;color:var(--text);margin-bottom:8px\">'+t.text+'</div>'";

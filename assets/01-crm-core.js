@@ -5532,6 +5532,7 @@ function renderVisits(){
     document.getElementById('visits-list').innerHTML='<div class="card"><div style="color:var(--sub);font-size:14px;padding:12px 0">С '+VISIT_CONTROL_START_LABEL+' визитов ещё нет. Пилотные записи сохранены, но не участвуют в оценке.</div></div>';
     return;
   }
+  if(window.crmRenderVisitHistoryV1?.({visits:controlVisits,renderCard:renderVisitCard,isBoss,opened:visitGroupsOpen}))return;
   if(!isBoss){
     document.getElementById('visits-list').innerHTML=controlVisits.map(renderVisitCard).join('');
     return;

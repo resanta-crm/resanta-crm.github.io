@@ -16,7 +16,9 @@ window.RESANTA_V2278=Object.freeze({version:'22.7.8',workingClientABC:true,branc
 (function(){
 'use strict';
 const VERSION='v22.7.10';
-let currentLedger22710=null;
+let currentRender22710=null;
+let turnLedgers22710=[],turnScope22710=new Map();
+let turnCleanup22710=false;
 
 function d22710(v){return String(v||'').slice(0,10);}
 function dayDelta22710(a,b){
@@ -29,12 +31,12 @@ function visitKey22710(v){
   if(v&&v.id)return String(v.id);
   return [visitManagerName(v),visitDate(v),String(v&&v.client_id||''),String(v&&v.created_at||''),String(v&&v.route_plan_id||'')].join('|');
 }
-function routeClient22710(r){
+function routeClient22710(r,clientById){
   if(!r)return null;
   const ids=[];
   if(r.client_id)ids.push(String(r.client_id));
   if(Array.isArray(r.linked_client_ids))r.linked_client_ids.forEach(x=>ids.push(String(x)));
-  for(const id of ids){const c=(allClients||[]).find(x=>String(x.id)===id);if(c)return c;}
+  for(const id of ids){const c=clientById?clientById.get(id):(allClients||[]).find(x=>String(x.id)===id);if(c)return c;}
   const names=[r.client_name,...(Array.isArray(r.linked_client_names)?r.linked_client_names:[])].filter(Boolean);
   for(const name of names){const c=matchClientByName(name);if(c)return c;}
   return null;
@@ -58,50 +60,144 @@ function bind22710(ledger,r,v,kind){
   ledger.matches.push(row);
   return true;
 }
+// Index the same legal IDs and canonical name variants used by
+// routeClientMatchesVisit. Explicit links are indexed separately and keep priority.
+function routeIndex22710(plans,clientById){
+  const byRouteId=new Map(),byVisitId=new Map(),byIdentity=new Map(),namesByClient=new Map();
+  const append=(index,key,plan)=>{
+    if(!key)return;
+    if(!index.has(key))index.set(key,[]);
+    index.get(key).push(plan);
+  };
+  const nameKeys=(client,fallback)=>{
+    if(client&&namesByClient.has(client))return namesByClient.get(client);
+    const variants=client?clientNameVariants(client):fallback;
+    const keys=[...new Set(variants.map(canonicalSalesClientName).filter(Boolean))].map(name=>'name:'+name);
+    if(client)namesByClient.set(client,keys);
+    return keys;
+  };
+  const routeId=r=>String(r?.id||'');
+  plans.forEach((r,ordinal)=>{
+    const plan={r,ordinal,day:d22710(r.visit_date),key:planKey22710(r)};
+    append(byRouteId,routeId(r),plan);
+    append(byVisitId,String(r.linked_visit_id||''),plan);
+    const ids=[r.client_id,...(Array.isArray(r.linked_client_ids)?r.linked_client_ids:[])];
+    const client=r.client_id?clientById.get(String(r.client_id)):matchClientByName(r.client_name||'');
+    if(client)ids.push(client.id);
+    const keys=new Set(ids.filter(Boolean).map(id=>'id:'+String(id)));
+    const fallback=[r.client_name,...(Array.isArray(r.linked_client_names)?r.linked_client_names:[])];
+    for(const key of nameKeys(client,fallback))keys.add(key);
+    for(const key of keys)append(byIdentity,key,plan);
+  });
+  const explicit=v=>[
+    ...(byRouteId.get(String(v.route_plan_id||''))||[]),
+    ...(byVisitId.get(String(v.id||''))||[])
+  ];
+  return {
+    explicit,
+    candidates(v){
+      const client=v.client_id?clientById.get(String(v.client_id)):null;
+      const keys=nameKeys(client,[v.client_name]);
+      const rows=new Set(explicit(v));
+      if(v.client_id)for(const row of byIdentity.get('id:'+String(v.client_id))||[])rows.add(row);
+      for(const key of keys)for(const row of byIdentity.get(key)||[])rows.add(row);
+      return rows;
+    }
+  };
+}
 function buildLedger22710(visits,plans){
+  const clientById=new Map();
+  for(const client of allClients||[]){
+    const id=String(client.id);
+    if(!clientById.has(id))clientById.set(id,client);
+  }
   const source=dedupeRoutePlansForTruth(activeRouteRows(plans||[]));
-  // Маршрут без текущей карточки клиента не обвиняет менеджера и не участвует в KPI.
-  const validPlans=source.filter(r=>!!routeClient22710(r));
-  const unresolvedRouteRows=source.filter(r=>!routeClient22710(r));
+  const validPlans=[],unresolvedRouteRows=[];
+  for(const row of source)(routeClient22710(row,clientById)?validPlans:unresolvedRouteRows).push(row);
   const visitRows=(visits||[]).filter(v=>v&&!v.is_duplicate&&visitDate(v));
   const ledger={plans:validPlans,visits:visitRows,planKeys:new Set(validPlans.map(planKey22710)),visitKeys:new Set(visitRows.map(visitKey22710)),planMatches:new Map(),visitMatches:new Map(),matches:[],unresolvedRouteRows};
+  const index=routeIndex22710(validPlans,clientById);
 
-  // 1. Явная связь route_plan_id / linked_visit_id — источник истины.
-  visitRows.forEach(v=>{
-    const r=validPlans.find(p=>!ledger.planMatches.has(planKey22710(p))&&explicit22710(p,v));
-    if(r)bind22710(ledger,r,v,'explicit');
-  });
-
-  // 2. Точный факт: дата + менеджер + тот же клиент/алиас.
-  visitRows.slice().sort((a,b)=>visitDate(a).localeCompare(visitDate(b))).forEach(v=>{
-    const vk=visitKey22710(v);
-    if(ledger.visitMatches.has(vk))return;
-    const vd=visitDate(v);
-    const candidates=validPlans.filter(r=>!ledger.planMatches.has(planKey22710(r))&&d22710(r.visit_date)===vd&&identity22710(r,v));
-    if(candidates.length)bind22710(ledger,candidates[0],v,'exact');
-  });
-
-  // 3. Поздний факт: закрываем только ближайшую предыдущую невыполненную точку.
-  // Один визит закрывает ровно одну точку — старые пропуски не обнуляются пачкой.
-  visitRows.slice().sort((a,b)=>visitDate(a).localeCompare(visitDate(b))).forEach(v=>{
-    const vk=visitKey22710(v);
-    if(ledger.visitMatches.has(vk))return;
-    const vd=visitDate(v);
-    const candidates=validPlans.filter(r=>!ledger.planMatches.has(planKey22710(r))&&d22710(r.visit_date)<vd&&identity22710(r,v))
-      .sort((a,b)=>d22710(b.visit_date).localeCompare(d22710(a.visit_date)));
-    if(candidates.length)bind22710(ledger,candidates[0],v,'late');
-  });
+  // Preserve the original source order when two plans are equally eligible.
+  for(const visit of visitRows){
+    let first;
+    for(const plan of index.explicit(visit)){
+      if(explicit22710(plan.r,visit)&&!ledger.planMatches.has(plan.key)&&(!first||plan.ordinal<first.ordinal))first=plan;
+    }
+    if(first)bind22710(ledger,first.r,visit,'explicit');
+  }
+  const visitsByDate=[...visitRows].sort((a,b)=>visitDate(a).localeCompare(visitDate(b)));
+  const candidatesByVisit=new Map();
+  // Give all visits a chance to match on the exact day, then match late
+  // visits to the nearest remaining plan. Each visit closes at most one plan.
+  for(const kind of ['exact','late']){
+    for(const visit of visitsByDate){
+      if(ledger.visitMatches.has(visitKey22710(visit)))continue;
+      const day=visitDate(visit);
+      let best;
+      let candidates=candidatesByVisit.get(visit);
+      if(!candidates){candidates=index.candidates(visit);candidatesByVisit.set(visit,candidates);}
+      for(const plan of candidates){
+        if((kind==='exact'?plan.day!==day:plan.day>=day)||ledger.planMatches.has(plan.key))continue;
+        if(best&&(plan.day<best.day||plan.day===best.day&&plan.ordinal>=best.ordinal))continue;
+        if(identity22710(plan.r,visit))best=plan;
+      }
+      if(best)bind22710(ledger,best.r,visit,kind);
+    }
+  }
   return ledger;
 }
+function sameRows22710(a,b){
+  return a===b||a?.length===b?.length&&a.every((row,i)=>row===b[i]);
+}
+function clearLedgersAfterTurn22710(){
+  if(turnCleanup22710)return;
+  turnCleanup22710=true;
+  queueMicrotask(()=>{
+    turnLedgers22710=[];turnScope22710.clear();turnCleanup22710=false;
+  });
+}
+function defaultRows22710(control){
+  const key=control?'control':'all';
+  if(!turnScope22710.has(key)){
+    const visits=visibleVisitsForCurrentUser();
+    turnScope22710.set(key,{
+      visits:control?visits.filter(v=>visitDate(v)>=VISIT_CONTROL_START_DATE&&visitDate(v)<=TODAY):visits,
+      plans:routePlansForCurrentUser()
+    });
+    clearLedgersAfterTurn22710();
+  }
+  return turnScope22710.get(key);
+}
+function ledgerFor22710(visits,plans){
+  const context=currentRender22710;
+  if(context&&sameRows22710(visits,context.visits)&&sameRows22710(plans,context.plans))return context.ledger;
+  const existing=turnLedgers22710.find(x=>x.visits===visits&&x.plans===plans);
+  if(existing)return existing.ledger;
+  const ledger=buildLedger22710(visits,plans);
+  // Shared by synchronous route/badge lookups. No cache survives a later event.
+  turnLedgers22710.push({visits,plans,ledger});
+  clearLedgersAfterTurn22710();
+  return ledger;
+}
+window.v22710WithVisitLedger=function(render){
+  if(currentRender22710)return render();
+  try{
+    const visits=visibleVisitsForCurrentUser().filter(v=>visitDate(v)>=VISIT_CONTROL_START_DATE&&visitDate(v)<=TODAY&&!v.is_duplicate);
+    const plans=routePlansForCurrentUser();
+    currentRender22710={visits,plans,ledger:buildLedger22710(visits,plans)};
+  }catch(error){console.warn('v22.7.10 precompute plan/fact',error);}
+  try{return render();}
+  finally{currentRender22710=null;}
+};
 
 window.v22710RouteVisitLedger=buildLedger22710;
 window.v22710RouteFactForVisit=function(v,plans){
   const vk=visitKey22710(v);
-  if(currentLedger22710&&currentLedger22710.visitKeys&&currentLedger22710.visitKeys.has(vk))return currentLedger22710.visitMatches.get(vk)||null;
-  const ps=plans||((typeof routePlansForCurrentUser==='function')?routePlansForCurrentUser():(allRoutePlans||[]));
-  const vs=(typeof visibleVisitsForCurrentUser==='function'?visibleVisitsForCurrentUser():(allVisits||[]))
-    .filter(x=>visitDate(x)>=VISIT_CONTROL_START_DATE&&visitDate(x)<=TODAY);
-  return buildLedger22710(vs,ps).visitMatches.get(vk)||null;
+  const current=currentRender22710?.ledger;
+  if(current?.visitKeys.has(vk))return current.visitMatches.get(vk)||null;
+  const defaults=defaultRows22710(true);
+  return ledgerFor22710(defaults.visits,plans||defaults.plans).visitMatches.get(vk)||null;
 };
 window.visitRouteBadge22710=function(v,plans){
   const m=window.v22710RouteFactForVisit(v,plans);
@@ -114,10 +210,10 @@ window.visitRouteBadge22710=function(v,plans){
 window.routePlanVerified=function(r,visits,plans){
   if(!r)return false;
   const pk=planKey22710(r);
-  if(!visits&&!plans&&currentLedger22710&&currentLedger22710.planKeys&&currentLedger22710.planKeys.has(pk))return currentLedger22710.planMatches.has(pk);
-  const ps=plans||((typeof routePlansForCurrentUser==='function')?routePlansForCurrentUser():(allRoutePlans||[]));
-  const vs=visits||((typeof visibleVisitsForCurrentUser==='function')?visibleVisitsForCurrentUser():(allVisits||[]));
-  return buildLedger22710(vs,ps).planMatches.has(pk);
+  const current=currentRender22710?.ledger;
+  if(!visits&&!plans&&current?.planKeys.has(pk))return current.planMatches.has(pk);
+  const defaults=!visits||!plans?defaultRows22710(false):null;
+  return ledgerFor22710(visits||defaults.visits,plans||defaults.plans).planMatches.has(pk);
 };
 window.visitIsRouteLinked=function(v,plans){
   if(!v||v.is_duplicate)return false;
@@ -125,8 +221,7 @@ window.visitIsRouteLinked=function(v,plans){
 };
 window.routeTruthMetrics=function(visits,plans){
   const rows=(visits||[]).filter(v=>v&&!v.is_duplicate);
-  const routeRows=dedupeRoutePlansForTruth(activeRouteRows(plans||[]));
-  const ledger=buildLedger22710(rows,routeRows);
+  const ledger=ledgerFor22710(rows,plans||[]);
   const wb=weekBounds(TODAY);
   const weekVisits=rows.filter(v=>visitDate(v)>=wb.start&&visitDate(v)<=wb.end);
   const weekPlans=ledger.plans.filter(r=>d22710(r.visit_date)>=wb.start&&d22710(r.visit_date)<=wb.end);
@@ -162,22 +257,74 @@ function renderDeviation22710(ledger){
 
 const baseRenderVisits22710=window.renderVisits;
 window.renderVisits=function(){
-  try{
-    const visible=typeof visibleVisitsForCurrentUser==='function'?visibleVisitsForCurrentUser():(allVisits||[]);
-    const control=visible.filter(v=>visitDate(v)>=VISIT_CONTROL_START_DATE&&visitDate(v)<=TODAY);
-    const plans=typeof routePlansForCurrentUser==='function'?routePlansForCurrentUser():(allRoutePlans||[]);
-    currentLedger22710=buildLedger22710(control,plans);
-  }catch(e){
-    currentLedger22710=null;
-    console.warn('v22.7.10 precompute plan/fact',e);
+  return window.v22710WithVisitLedger(()=>{
+    const out=baseRenderVisits22710.apply(this,arguments);
+    try{
+      renderDeviation22710(currentRender22710?.ledger);
+      const off=document.querySelector('#offroute-visits-block .card-title');
+      if(off)off.textContent='ℹ️ Визиты без согласованной точки маршрута за последние 30 дней';
+    }catch(error){console.warn('v22.7.10 visit UI',error);}
+    return out;
+  });
+};
+
+window.crmRenderVisitHistoryV1=function({visits,renderCard,isBoss,opened}){
+  const root=document.getElementById('visits-list');
+  if(!root)return false;
+  const pageSize=40;
+  const snapshot=currentRender22710;
+  function renderBatch(container,rows){
+    let shown=0;
+    const more=document.createElement('button');
+    more.type='button';more.className='btn-secondary';
+    const append=()=>{
+      more.remove();
+      const next=Math.min(shown+pageSize,rows.length);
+      const previous=currentRender22710;
+      if(snapshot)currentRender22710=snapshot;
+      try{container.insertAdjacentHTML('beforeend',rows.slice(shown,next).map(renderCard).join(''));}
+      finally{currentRender22710=previous;}
+      shown=next;
+      if(shown<rows.length){
+        more.textContent='Показать ещё · '+shown+' из '+rows.length;
+        container.append(more);
+      }
+    };
+    more.addEventListener('click',append);
+    append();
   }
-  const out=baseRenderVisits22710.apply(this,arguments);
-  try{
-    renderDeviation22710(currentLedger22710);
-    const off=document.querySelector('#offroute-visits-block .card-title');
-    if(off)off.textContent='ℹ️ Визиты без согласованной точки маршрута за последние 30 дней';
-  }catch(e){console.warn('v22.7.10 visit UI',e);}
-  return out;
+  root.replaceChildren();
+  if(!isBoss){renderBatch(root,visits);return true;}
+  const groups=new Map();
+  for(const visit of visits){
+    const name=visitManagerName(visit)||'—';
+    if(isControlExcludedManager(name))continue;
+    if(!groups.has(name))groups.set(name,[]);
+    groups.get(name).push(visit);
+  }
+  for(const [name,rows] of [...groups].sort((a,b)=>b[1].length-a[1].length)){
+    const section=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('div');
+    section.className='card';
+    summary.textContent='👤 '+name+' · '+rows.length;
+    summary.style.cursor='pointer';summary.style.fontWeight='600';
+    body.style.marginTop='10px';
+    section.append(summary,body);root.append(section);
+    const legacyId='vg_'+name.replace(/[^a-zA-Zа-яА-Я0-9]+/g,'_');
+    section.open=opened.has(name)||opened.has(legacyId);
+    let rendered=false;
+    function show(){
+      if(section.open){
+        opened.add(name);
+        if(!rendered){renderBatch(body,rows);rendered=true;}
+      }else{
+        opened.delete(name);opened.delete(legacyId);
+        body.replaceChildren();rendered=false;
+      }
+    }
+    section.addEventListener('toggle',show);
+    if(section.open)show();
+  }
+  return true;
 };
 
 window.RESANTA_V22710=Object.freeze({
@@ -402,9 +549,11 @@ function renderRouteReviewQueue22712(){
 
 const baseRenderVisits22712=window.renderVisits;
 window.renderVisits=function(){
-  const out=baseRenderVisits22712.apply(this,arguments);
-  try{renderRouteReviewQueue22712();}catch(e){console.warn('v22.7.12 route review UI',e);}
-  return out;
+  return window.v22710WithVisitLedger(()=>{
+    const out=baseRenderVisits22712.apply(this,arguments);
+    try{renderRouteReviewQueue22712();}catch(e){console.warn('v22.7.12 route review UI',e);}
+    return out;
+  });
 };
 
 window.RESANTA_V22712=Object.freeze({
