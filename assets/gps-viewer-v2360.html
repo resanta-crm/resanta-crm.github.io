@@ -378,7 +378,7 @@ $('focusRoute').addEventListener('click',focusRoute);
 $('focusPlan').addEventListener('click',focusPlan);
 $('toggleStops').addEventListener('click',toggleStops);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aggregate?.workday_status==='active')boot(false,true);});
-boot(false,false);
+document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
 <script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&compact=20261130" data-v2365="1"></script>
