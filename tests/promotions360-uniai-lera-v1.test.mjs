@@ -85,7 +85,7 @@ test("video regression: old screen is never mixed into director dashboard and re
  assert.match(ui,/data-p360-operate/);
  assert.match(ui,/fmtDateTime\(t\.due_at\)/);
  assert.match(ui,/stageLabel\[p\.stage\]/);
- assert.match(ui,/selected\?detail\(\):/);
+ assert.match(ui,/selected\?detail\(leraOpen\):/);
 });
 
 test('the overview has readable numbers without the briefing and redundant labels',()=>{
@@ -101,9 +101,18 @@ test('Sales charts show verified plan/fact, numeric BYN labels and separate mont
  assert.match(ui,/function salesPlanChart\(p\)/);
  assert.match(ui,/Нужна сверка 1С/);
  assert.match(ui,/Сумма показанных месяцев/);
- assert.match(ui,/Сумма месяцев не равна подтверждённому факту акции/);
+ assert.match(ui,/Точный факт рассчитывается за даты акции/);
  assert.match(ui,/months\.length===1/);
  assert.match(ui,/salesPlanChart\(p\)\+'/);
  assert.match(ui,/Math\.max\(x\.plan,x\.fact\)/);
  assert.match(html,/20261112-sales-chart3/);
+});
+
+test('sales explanations and Lera actions start collapsed, with no standalone reconciliation panel',()=>{
+ assert.doesNotMatch(ui,/<h3>Сверка 1С<\/h3>|<div class="p360-muted">Это отгрузки/);
+ assert.match(ui,/aria-controls="p360-sales-help"/);
+ assert.match(ui,/id="p360-sales-help" hidden/);
+ assert.match(ui,/pointerenter/);
+ assert.match(ui,/taskRows.length\?'<details/);
+ assert.match(ui,/data-p360-action/);
 });
