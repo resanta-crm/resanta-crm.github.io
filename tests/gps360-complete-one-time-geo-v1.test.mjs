@@ -161,7 +161,7 @@ test('new director summary excludes active workday from problems AND weekly char
  assert.match(v2,/review_is_not_violation/);
  assert.match(v2,/NOT coordinates_issue/);
  assert.match(director,/gps_director360_evidence_v2026110(?:6|9)/);
- assert.match(director,/Незавершённый день НЕ считается просрочкой/);
+ assert.match(director,/Согласованные торговые точки за завершённые рабочие дни/);
  assert.match(director,/На разбор руководителю/);
 });
 test('probable stop matching does not claim GPS confirmation or a manager violation',()=>{

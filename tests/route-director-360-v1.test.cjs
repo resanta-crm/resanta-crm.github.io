@@ -7,16 +7,18 @@ const vm=require('node:vm');
 const src=fs.readFileSync(require('node:path').join(__dirname,'../assets/166-route-director-360-v1.js'),'utf8');
 function app(role,plans=[],clients=[],tasks=[]){
  let dashboard=null;
- const node=(tag)=>({id:'',dataset:{},style:{},innerHTML:'',handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}});
+ const node=(tag)=>({id:'',dataset:{},style:{},innerHTML:'',handlers:{},querySelector(){return null},addEventListener(name,fn){this.handlers[name]=fn;}});
  const title={insertAdjacentElement(place,el){dashboard=el;}};
  const classes=new Set(['active']);
  const page={querySelector:k=>k==='.page-title'?title:null,insertAdjacentElement(){},classList:{contains:k=>classes.has(k),add:k=>classes.add(k),toggle:(k,show)=>show?classes.add(k):classes.delete(k)}};
  const document={readyState:'loading',getElementById(id){return id==='page-routes-boss'?page:dashboard?.id===id?dashboard:null;},createElement:node,head:{appendChild(){}},addEventListener(){}};
- const window={addEventListener(){},renderRoutesBoss(){},goPage(){},loadData:async()=>{}};
- const sandbox={window,document,currentProfile:{role},allClients:clients,allTasks:tasks,allRoutePlans:plans,routeManagerNames:()=>['Руднев','Шкуран'],localStorage:{getItem:()=> '2026-11'},setTimeout(){}};
+ const opened=[];
+ const window={addEventListener(){},renderRoutesBoss(){},goPage(){},loadData:async()=>{},openBossRouteDayEditor(...args){opened.push(args)}};
+ class FixedDate extends Date { constructor(...args){super(...(args.length?args:['2026-11-20T12:00:00Z']));} }
+ const sandbox={window,document,Date:FixedDate,currentProfile:{role},allClients:clients,allTasks:tasks,allRoutePlans:plans,routeManagerNames:()=>['Руднев','Шкуран'],localStorage:{getItem:()=> '2026-11'},setTimeout(){}};
  vm.runInNewContext(src,sandbox,{filename:'route-director-360-v1.js'});
  const api=window.RESANTA_ROUTE_DIRECTOR_360_V1;api.install();
- return{api,get dashboard(){return dashboard},click(action,other={}){const t={dataset:{action,...other}};dashboard.handlers.click({target:{closest:()=>t}})},change(name,value){dashboard.handlers.change({target:{dataset:{change:name},value}})}};
+ return{api,opened,get dashboard(){return dashboard},click(action,other={}){const t={dataset:{action,...other}};dashboard.handlers.click({target:{closest:()=>t}})},change(name,value){dashboard.handlers.change({target:{dataset:{change:name},value}})}};
 }
 const client=(id,manager='Руднев')=>({id,name:'Клиент '+id,manager_name:manager,client_status:'Рабочий'});
 const route=(id,clientId,day='2026-11-02',key=id)=>({id,client_id:clientId,manager_name:'Руднев',visit_date:day,physical_point_key:key,approved:true,review_status:'approved'});
@@ -29,7 +31,7 @@ test('only director receives dashboard or snapshot',()=>{
 test('renders the COMPLETE director screen, not just tabs (blank-screen regression)',()=>{
  const d=app('boss',[route('a','c1')],[client('c1')]);
  const html=d.dashboard.innerHTML;
- for(const section of ['class="rd-grid"','Покрытие клиентов','Краткий брифинг','class="rd-cal"','data-action="edit"','data-action="audit"','data-change="manager"','data-change="month"']){
+ for(const section of ['class="rd-grid"','Покрытие клиентов','Краткий брифинг','class="rd-cal"','Маршрут на месяц','data-action="audit"','data-change="manager"','data-change="month"']){
   assert.ok(html.includes(section),'Missing on rendered screen: '+section);
  }
  assert.ok(html.length>5000,'The dashboard markup was truncated to the toolbar');
@@ -54,14 +56,28 @@ test('detects physical-point limit by distinct point rather than legal-entity ro
  const s=app('boss',p,Array.from({length:16},(_,i)=>client('c'+i))).api.snapshot();
  assert.equal(s.over,1);assert.equal(s.days['2026-11-02'].count,16);
 });
-test('week period is an actual date filter, while month remains the planning month',()=>{
+test('monthly planner exposes the selected day editor for office and field planning',()=>{
  const p=[route('a','a','2026-11-02'),route('b','b','2026-11-23')];
  const ctx=app('boss',p,[client('a'),client('b')]);
  assert.equal(ctx.api.snapshot().percent,100);
- ctx.click('period',{period:'1'});
- const s=ctx.api.snapshot();
- assert.equal(s.r.from,'2026-11-02');assert.equal(s.r.to,'2026-11-08');
- assert.equal(s.percent,50);
+ assert.doesNotMatch(ctx.dashboard.innerHTML,/data-action="period"/);
+ ctx.change('manager','Руднев');
+ ctx.click('day',{date:'2026-11-23'});
+ assert.match(ctx.dashboard.innerHTML,/Отметить офисный день/);
+ assert.match(ctx.dashboard.innerHTML,/data-action="edit-day"/);
+ ctx.click('edit-day',{date:'2026-11-23'});
+ assert.deepEqual(ctx.opened,[['2026-11-23','Руднев']]);
+ ctx.click('next');
+ assert.equal(ctx.api.snapshot().r.from,'2026-12-01');
+ assert.equal(ctx.api.snapshot().r.to,'2026-12-31');
+});
+
+test('an empty past day offers office confirmation without reopening historical routes',()=>{
+ const ctx=app('boss');
+ ctx.change('manager','Руднев');
+ ctx.click('day',{date:'2026-11-18'});
+ assert.match(ctx.dashboard.innerHTML,/data-action="office-day" data-date="2026-11-18"/);
+ assert.doesNotMatch(ctx.dashboard.innerHTML,/data-action="edit-day"/);
 });
 
 test('all-managers dashboard keeps independent daily capacity and office-day counts',()=>{

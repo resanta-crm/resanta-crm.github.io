@@ -24,3 +24,6 @@
 .crm-shelf-count .visit-sku-row select { display: block; min-height: 42px; }
 .crm-shelf-count [data-shelf-group] > summary { cursor: pointer; padding: 8px 0; font-weight: 650; }
 .crm-shelf-count .shelf-group-items { display: grid; gap: 8px; }
+.crm-shelf-count .shelf-catalog-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 0 10px; }
+.crm-shelf-count .shelf-catalog-filters select { min-height: 40px; width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card,#fff); color: var(--text); font: inherit; }
+.crm-shelf-count [data-shelf-count] { margin-top: 0; }

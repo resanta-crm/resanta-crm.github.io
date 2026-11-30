@@ -297,10 +297,10 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  const otherClient={id:'large',name:'Руд Буд ЧТУП',role_type:'AAA',client_status:'Рабочий',manager_name:'Руднев'};
  const smallRoute={id:rid,client_id:cid,manager_name:'Руднев',approved:true,address:'Два адреса',visit_date:'2026-11-26'};
  const largeRoute={...smallRoute,id:'large-route',client_id:otherClient.id};
- const products=[{sku:'67/2/21',product:'Тепловентилятор',last_month:'2026-11-01'},
-  {sku:'75/6/1',product:'Шлифмашина',last_month:'2026-10-01'},
-  {sku:'63/6/1',product:'Стабилизатор',last_month:'2026-11-01'},
-  {sku:'63/6/63',product:'Стабилизатор',last_month:'2026-11-01'}];
+ const products=[{sku:'67/2/21',product:'Тепловентилятор',category:'Климатическое оборудование',subgroup:'Тепловентиляторы',last_month:'2026-11-01'},
+  {sku:'75/6/1',product:'Шлифмашина',category:'Инструмент',subgroup:'Шлифмашины',last_month:'2026-10-01'},
+  {sku:'63/6/1',product:'Стабилизатор',category:'Стабилизаторы, ЛАТРы',subgroup:'Стабилизаторы',last_month:'2026-11-01'},
+  {sku:'63/6/63',product:'Стабилизатор',category:'Стабилизаторы, ЛАТРы',subgroup:'Стабилизаторы',last_month:'2026-11-01'}];
  let now=0,releaseCount=0, saveAttempts=0;
  class Recorder {
   static isTypeSupported(){return true;}
@@ -364,9 +364,17 @@ test('manager reuses shelf count from Tasks and route Visit, parses voice and sa
  window.openQuickVisit(cid,smallRoute.visit_date,rid);
  await wait();
  const visit=document.getElementById('qv-shelf-count');
- assert.equal(visit.querySelector('[data-shelf-line="shelf_qty"]').value,'2');
- assert.deepEqual(Array.from(visit.querySelector('select').options,option=>option.textContent),
+ assert.equal(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="shelf_qty"]').value,'2');
+ assert.deepEqual(Array.from(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="status"]').options,option=>option.textContent),
   ['Выберите итог','Есть на ТТ','Брали под заказ','Неликвид','Отгрузили','Нет на складе','Нет в ТТ']);
+ const groups=visit.querySelector('[data-shelf-category]');
+ groups.querySelector('option[value="Климатическое оборудование"]').selected=true;
+ groups.dispatchEvent(new window.Event('change',{bubbles:true}));
+ assert.deepEqual(Array.from(visit.querySelector('[data-shelf-subgroup]').options,o=>o.textContent),['Все подгруппы','Тепловентиляторы']);
+ assert.equal(visit.querySelector('[data-sku="75/6/1"]'),null);
+ groups.querySelector('option[value=""]').selected=true;
+ groups.dispatchEvent(new window.Event('change',{bubbles:true}));
+ assert.equal(visit.querySelector('[data-sku="67/2/21"] [data-shelf-line="status"]').value,'in_stock');
  const transcript=visit.querySelector('[data-shelf-text]');
  transcript.value='67/2/21 — 3 штуки, запас 1';
  transcript.dispatchEvent(new window.Event('input',{bubbles:true}));

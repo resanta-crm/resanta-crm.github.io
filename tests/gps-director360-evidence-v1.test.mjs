@@ -89,25 +89,16 @@ test('hidden tab has no background GPS processing or AI calls',async()=>{
  const f=fixture({visible:false});
  assert.equal(f.api.open(),false);assert.equal(f.calls.length,0);
 });
-test('source-based KPIs and six-week manager chart load without writing GPS or decisions',async()=>{
+test('director summary keeps the four primary indicators and hides explanations under stars',async()=>{
  const f=fixture();await f.api.open();
  const html=f.html();
- assert.ok(html.includes('GPS · Директорский обзор'));
- for(const x of ['Плановых ТТ','Визитов по отчётам','GPS подтверждено','Неопознанные стоянки','Руднев','66','64','143','145']){
-  assert.ok(html.includes(x),'Missing '+x)
+ for(const item of ['Плановых ТТ','Визитов по отчётам','На разбор руководителю','Нет координат ТТ','Руднев','Менеджеры · детализация по нажатию']){
+  assert.ok(html.includes(item),'Missing '+item);
  }
- assert.match(html,/Динамика по менеджерам/);
- assert.match(html,/Коротко за период/);
- assert.match(html,/Менеджеры · детализация по нажатию/);
+ assert.equal((html.match(/<details class="g-help">/g)||[]).length,4);
+ assert.match(html,/18:10 и 20:00/);
+ assert.doesNotMatch(html,/Динамика по менеджерам|Коротко за период|GPS подтверждено|Зона внимания|Причины проблем/);
  assert.deepEqual(f.calls.map(c=>c.name),['gps_director360_evidence_v20261109','gps_director360_decisions_v20261109']);
-});
-test('chart switches among visit reports, independent GPS and problems',async()=>{
- const f=fixture();await f.api.open();
- f.click('[data-g360-metric]',{g360Metric:'gps_confirmed'});
- assert.match(f.html(),/aria-pressed="true">GPS<\/button>/);
- f.click('[data-g360-metric]',{g360Metric:'issues'});
- assert.match(f.html(),/aria-pressed="true">Отклонения<\/button>/);
- assert.equal(f.calls.length,2,'UI filters do not cause automatic backend refresh');
 });
 test('GPS director date and manager controls auto-refresh and preserve newest selection',async()=>{
  const f=fixture();await f.api.open();
