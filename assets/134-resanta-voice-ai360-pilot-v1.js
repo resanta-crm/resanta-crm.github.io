@@ -240,7 +240,7 @@
     if(window.crmAI360ActionHandleV1?.(query,{answer,textStatus}))return;
     // Evidence-only GPS punctuality opens the existing GPS control, not a new CRM section.
     if(window.crmGPSFirstTTv1?.voiceHandle(query,{answer,textStatus}))return;
-    if(window.crmAI360NavigateV1?.(query,{answer}))return;
+    if(window.crmAI360NavigateV1?.(input,{answer,textStatus,authorized:()=>allowed()&&root?.hidden===false}))return;
     if(window.crmLprV1?.voice(query,{answer}))return;
     if(/^(?:(?:лера|ресанта)\s+)?(?:остановись|останови\s+(?:речь|озвучку)|хватит\s+говорить|замолчи)$/.test(query)){
       window.crmResantaVoiceStopV3?.();
@@ -550,7 +550,7 @@
       <div class="rva-history" role="log" aria-live="polite"></div>
       <div class="rva-control">
         <div class="rva-q"><input class="rva-input" type="text" maxlength="2400" placeholder="Разговаривай с Лерой свободно — любой вопрос или поручение…" aria-label="Вопрос помощнику"><button class="rva-btn primary rva-send" type="button" aria-label="Отправить">➤</button></div>
-        <div class="rva-actions"><button class="rva-btn primary rva-mic" type="button">🎤 Спросить</button><button class="rva-btn rva-wake" type="button" aria-pressed="false">◉ «Привет, Ресанта»</button></div>
+        <div class="rva-actions"><button class="rva-btn primary rva-mic" type="button">🎤 Спросить</button><button class="rva-btn rva-wake" type="button" aria-pressed="false">◉ «Привет, Ресанта»</button><button class="rva-btn rva-commands" type="button">Команды CRM</button></div>
         <div class="rva-actions"><button class="rva-btn rva-pause-audio" type="button" aria-pressed="false">⏸ Пауза</button><button class="rva-btn rva-stop-audio" type="button">■ Стоп</button></div>
         <div class="rva-feedback" role="dialog" aria-modal="true" aria-label="Отметить ошибку" hidden>
           <strong>Отметить ошибку в ответе</strong>
@@ -644,6 +644,9 @@
     });
     const submit=()=>{const q=field.value.trim(); if(!q)return;field.value=''; handleCommand(q);};
     root.querySelector('.rva-send').addEventListener('click',submit);
+    root.querySelector('.rva-commands')?.addEventListener('click',()=>{
+      if(allowed()&&!root.hidden)window.crmAI360NavigateV1?.('Команды CRM',{answer,textStatus});
+    });
     field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submit();}});
     // Avoid unsolicited transcript lines at panel mount.
     updateButtons();

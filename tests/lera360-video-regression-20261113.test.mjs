@@ -92,6 +92,165 @@ test('real protected CRM page opens on Mac without Android gate',()=>{
  assert.equal(current,'markdown');
  assert.equal(root.crmAI360NavigateV1('Покажи аналитику по падению оборота',{answer:s=>out.push(s)}),false);
 });
+function commandFixture(role='boss'){
+ const nodes=new Map(),observers=new Set(),answers=[],opened=[],inputEvents=[];
+ let page='',owner='operator';
+ const controls=new Map();
+ const makeNode=(selector,props={})=>({
+  style:{},querySelectorAll:s=>controls.get(selector)?.get(s)||[],...props
+ });
+ const document={body:makeNode('body'),getElementById:id=>nodes.get(id),querySelectorAll:s=>controls.get('document')?.get(s)||[]};
+ const window={
+  crmAI360GreetingV1:()=>({id:owner}),
+  currentUser:{id:owner},currentProfile:{id:owner,role},
+  __resantaLeraDialogueV2:true,__crmNavEpoch:0,Event,
+  MutationObserver:class{
+   constructor(callback){this.callback=callback;}
+   observe(){observers.add(this.callback);}
+   disconnect(){observers.delete(this.callback);}
+  },
+  setTimeout:()=>1,clearTimeout:()=>{}
+ };
+ vm.runInNewContext(nav,{window,document});
+ return {
+  window,answers,opened,inputEvents,
+  addPage(id,{hidden=false}={}){
+   nodes.set('page-'+id,makeNode(id,{classList:{contains:c=>c==='active'&&page===id}}));
+   nodes.set('nav-'+id,makeNode('nav-'+id,{hidden,click(){
+    opened.push(id);page=id;window.__crmNavEpoch++;
+   }}));
+  },
+  addControl(scope,selector,props={}){
+   if(!controls.has(scope))controls.set(scope,new Map());
+   const node=makeNode(selector,{value:'',dispatchEvent:event=>inputEvents.push(event.type),...props});
+   const container=controls.get(scope);
+   container.set(selector,[...container.get(selector)||[],node]);
+   return node;
+  },
+  submit(text){return window.crmAI360NavigateV1(text,{answer:msg=>answers.push(msg)});},
+  deliver(){[...observers].forEach(callback=>callback());},
+  switchAccount(){owner='another';window.currentUser={id:owner};window.currentProfile={id:owner,role};}
+ };
+}
+
+test('local commands open the same sections as CRM navigation',()=>{
+ const f=commandFixture();
+ for(const [command,page,title] of [
+  ['Лера, открой поступления','payments','Поступления'],
+  ['Открой склад','warehouse-control','Склад'],
+  ['Перейди в Триовист','triovist','Триовист'],
+  ['Открой падающих клиентов','falling','Падающие клиенты'],
+  ['Открой безналичную оплату','payment-registry','Безналичная оплата'],
+  ['Открой ГПС-контроль','gps-control','GPS-контроль']
+ ]){
+  f.addPage(page);
+  assert.equal(f.submit(command),true);
+  assert.equal(f.opened.at(-1),page);
+  assert.equal(f.answers.at(-1),'Открыла раздел «'+title+'».');
+ }
+ assert.equal(f.submit('Покажи продажи за ноябрь'),false);
+ assert.equal(f.submit('Какая погода в Витебске?'),false);
+});
+
+test('article command selects the native sales tab and reads with normalized SKU',()=>{
+ const f=commandFixture();
+ f.addPage('sales');
+ let selected=false,searches=0;
+ f.addControl('sales','[data-branch-view="products"]',{
+  click:()=>{selected=true;},getAttribute:key=>key==='aria-pressed'?String(selected):null
+ });
+ const field=f.addControl('sales','[data-nom-search]');
+ f.addControl('sales','.s360-nom-filters button[type="submit"]',{click:()=>searches++});
+ assert.equal(f.submit('Лера: найди артикул 67 дробь 3 дробь 16'),true);
+ assert.equal(selected,true);
+ assert.equal(field.value,'67/3/16');
+ assert.equal(searches,1);
+ assert.match(f.answers[0],/67\/3\/16/);
+});
+
+test('client search prefers the visible registry and preserves the name',()=>{
+ const f=commandFixture();
+ f.addPage('clients');
+ const hidden=f.addControl('clients','#uc-search, #client-search',{parentElement:{hidden:true}});
+ const visible=f.addControl('clients','#uc-search, #client-search');
+ f.submit('Найди клиента ООО Всё для дома');
+ assert.equal(visible.value,'ООО Всё для дома');
+ assert.equal(hidden.value,'');
+ assert.deepEqual(f.inputEvents,['input']);
+});
+
+test('staff sees available commands and cannot navigate to route approval or finance',()=>{
+ const f=commandFixture('manager');
+ f.addPage('tasks');
+ f.addPage('my-routes');
+ f.addPage('routes-boss',{hidden:true});
+ f.addPage('budgets',{hidden:true});
+ f.submit('Команды CRM');
+ assert.match(f.answers.at(-1),/Сверку полки|сверку полки/);
+ assert.doesNotMatch(f.answers.at(-1),/Бюджеты|Поставь Шкурану/);
+ f.submit('Утверди маршрут');
+ assert.match(f.answers.at(-1),/недоступен/);
+ f.submit('Открой согласование маршрутов');
+ assert.match(f.answers.at(-1),/недоступен/);
+ f.submit('Открой бюджеты');
+ assert.match(f.answers.at(-1),/недоступен/);
+ assert.deepEqual(f.opened,[]);
+ f.submit('Открой маршруты');
+ assert.deepEqual(f.opened,['my-routes']);
+});
+
+test('payment command fills an empty form without submitting or modifying a draft',()=>{
+ const f=commandFixture();
+ f.addPage('payment-registry');
+ const description=f.addControl('payment-registry','#pr-desc');
+ const amount=f.addControl('payment-registry','#pr-amount');
+ assert.equal(f.submit('Подготовь платёж: ИП Ермашкевич на 320,15 BYN'),true);
+ assert.equal(description.value,'ИП Ермашкевич');
+ assert.equal(amount.value,'320.15');
+ assert.deepEqual(f.inputEvents,['input','input']);
+ amount.value='';
+ f.submit('Подготовь платёж: ООО Тест на 15,21 BYN');
+ assert.equal(description.value,'ИП Ермашкевич');
+ assert.equal(amount.value,'');
+ assert.deepEqual(f.inputEvents,['input','input']);
+ assert.deepEqual(f.opened,['payment-registry']);
+});
+
+test('promotion voice tab confirms only when the selected view has loaded',()=>{
+ const f=commandFixture();
+ f.addPage('promotions');
+ const target=f.addControl('promotions','#promotions360-root',{dataset:{p360Mode:'active'}});
+ let requested='';
+ f.window.RESANTA_PROMOTIONS360_V1={enabled:true,openMode:mode=>{requested=mode;return true;}};
+ f.submit('Открой акции на согласовании');
+ assert.equal(requested,'pending');
+ assert.equal(f.answers.length,0);
+ target.dataset.p360Mode='pending';
+ f.deliver();
+ assert.match(f.answers[0],/Акции на согласовании/);
+});
+
+test('late native tab never opens after another command or an account switch',()=>{
+ const f=commandFixture();
+ f.addPage('tasks');
+ f.addPage('sales');
+ f.submit('Открой сверку полки');
+ assert.deepEqual(f.answers,[]);
+ let actions=0;
+ f.addControl('tasks','[data-tr="view"][data-value="shelf"]',{click:()=>actions++});
+ f.submit('Покажи продажи за ноябрь');
+ f.deliver();
+ assert.equal(actions,0);
+ const g=commandFixture();
+ g.addPage('tasks');
+ g.submit('Открой сверку полки');
+ g.switchAccount();
+ g.addControl('tasks','[data-tr="view"][data-value="shelf"]',{click:()=>actions++});
+ g.deliver();
+ assert.equal(actions,0);
+ assert.equal(g.answers.length,0);
+});
+
 test('confirmed actions are not free-form writes or fake meeting status',()=>{
  assert.match(actions,/да создай/);
  assert.match(actions,/created_meeting/);

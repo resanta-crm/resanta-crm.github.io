@@ -311,7 +311,7 @@ function submit(){
    show(address?'Да, '+address+', слушаю.':'Да, слушаю.');return;
  }
  if(root.crmAI360ActionHandleV1?.(question,{show,setStatus,authorized:panelVisible}))return;
- if(root.crmAI360NavigateV1?.(question,{show,setStatus}))return;
+ if(root.crmAI360NavigateV1?.(question,{show,setStatus,authorized:panelVisible}))return;
  if(root.__resantaLeraDialogueV2===true&&root.crmAI360BranchUnifiedHandleV1?.(question,{show,setStatus,authorized:panelVisible}))return;
  // Voice task commands are handled before ordinary read-only analytic questions.
  if(root.crmAI360BranchTaskHandleV1?.(question))return;
@@ -380,6 +380,11 @@ function buildPanel(){
   voiceSwitch.textContent=useDasha?'Голос: Даша':'Голос: Лера';
  });
  actions.append(mic,wake,mute,voiceSwitch);
+ const commands=document.createElement('button');commands.type='button';commands.textContent='Команды CRM';
+ commands.addEventListener('click',()=>{
+  if(panelVisible())root.crmAI360NavigateV1?.('Команды CRM',{show,setStatus,authorized:panelVisible});
+ });
+ actions.append(commands);
  status=document.createElement('div');status.style.cssText='font-size:11px;color:#54708e;';
  status.setAttribute('role','status');status.textContent='Только чтение · готова к вопросу';
  log=document.createElement('div');log.className='rsa-branch-log';log.setAttribute('role','log');
