@@ -52,7 +52,7 @@ Deno.serve(async(req:Request)=>{
  }
  if(!scheduled&&(!access?.approver||b.action!=='health'))return json(req,{error:'FORBIDDEN'},403);
  if(b.action==='providers'&&scheduled)return json(req,{ok:true,openai:await checkOpenAIModels(),
-  yandex_configured:!!Deno.env.get('YANDEX_SPEECHKIT_API_KEY')&&!!Deno.env.get('YANDEX_CLOUD_FOLDER_ID')});
+  yandex_configured:!!Deno.env.get('YANDEX_SPEECHKIT_API_KEY')});
  if(b.action==='health'&&b.test_notification===true&&!(await leraTelegramEnabled(svc))){
   return json(req,{ok:true,notification_test:'disabled',ai_configured:!!Deno.env.get('OPENAI_API_KEY')});
  }

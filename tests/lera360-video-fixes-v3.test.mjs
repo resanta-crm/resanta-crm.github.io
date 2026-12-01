@@ -62,16 +62,24 @@ test('Petrovich alias resolves only inside the authorized directory',()=>{
  assert.equal(directoryAlias('Петровичем',[person]),person);assert.equal(directoryAlias('Петрович',[]),null);
  assert.equal(canonicalMeetingClient('21vek triovist'),'Триовист');
 });
-function bindingSvc(binding={chat_id:123}){return {from:()=>{const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({data:binding})};return q;}};}
-test('reminder preparation asks for missing binding/date and only signs an owned draft',async()=>{
+function bindingSvc(binding={chat_id:123},telegram=true){
+ return {from:table=>{const q={select:()=>q,eq:()=>q,maybeSingle:async()=>({
+  data:table==='crm_telegram_runtime'?{value:{enabled:telegram}}:binding})};return q;}};
+}
+test('reminder asks for a future date and can prepare an owned CRM draft without Telegram',async()=>{
  const args={svc:bindingSvc(),actor:{id:'owner'},model:{title:'Ехать домой',due_date:'2026-11-14',due_time:'16:00'},startsAt:'2026-11-14T13:00:00.000Z',proof:async draft=>{assert.equal(draft.owner_id,'owner');return {token:'signed',expires_at:'future'};}};
- assert.equal((await reminderDraft({...args,startsAt:null})).mode,'needs_details');assert.equal((await reminderDraft({...args,svc:bindingSvc(null)})).mode,'needs_details');
+ assert.equal((await reminderDraft({...args,startsAt:null})).mode,'needs_details');
+ const unbound=await reminderDraft({...args,svc:bindingSvc(null)});
+ assert.equal(unbound.mode,'prepared');assert.equal(unbound.draft.channel,'crm');
+ const muted=await reminderDraft({...args,svc:bindingSvc({chat_id:123},false)});
+ assert.equal(muted.mode,'prepared');assert.equal(muted.draft.channel,'crm');
  const result=await reminderDraft(args);assert.equal(result.mode,'prepared');assert.equal(result.requires_confirmation,true);assert.equal(result.created,0);assert.equal(result.draft.action,'reminder');
 });
 test('reminder commit rejects forged ownership and verifies the database insert',async()=>{
  const draft={owner_id:'owner',channel:'telegram',title:'Ехать домой',details:'',due_date:'2026-11-14',due_time:'16:00',due_at:'2026-11-14T13:00:00Z'};
  const args={svc:bindingSvc(),actor:{id:'owner'},draft,validMoment:()=>draft.due_at,caller:{from:()=>({insert:()=>({select:()=>({single:async()=>({data:{id:'new-id',owner_id:'owner',status:'pending',due_at:draft.due_at}})})})})}};
  assert.equal((await commitReminder({...args,draft:{...draft,owner_id:'other'}})).error,'reminder_parameters_invalid');assert.equal((await commitReminder(args)).delivery_status,'pending');
+ assert.equal((await commitReminder({...args,svc:bindingSvc({chat_id:123},false)})).channel,'crm');
  args.caller={from:()=>({insert:()=>({select:()=>({single:async()=>({error:{code:'23505'}})})})})};assert.equal((await commitReminder(args)).mode,'already_exists');
 });
 test('delivery only sends to active private binding and records real Telegram acknowledgement',async()=>{
