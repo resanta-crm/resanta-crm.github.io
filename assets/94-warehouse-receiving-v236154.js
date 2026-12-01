@@ -21,8 +21,8 @@ function css(){
  const s=document.createElement('style');s.id='wr-v236154-css';s.textContent=`
 #wr-v236154 .wr-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px}
 #wr-v236154 .wr-card{background:#fff;border:1px solid var(--border);border-radius:11px;padding:14px;margin-bottom:12px}
-#wr-v236154 .wr-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:12px}
-#wr-v236154 .wr-kpis{display:grid;grid-template-columns:repeat(5,minmax(135px,1fr));gap:9px;margin-bottom:12px}
+#wr-v236154 .wr-grid{display:grid;grid-template-columns:minmax(178px,235px) minmax(0,1fr);gap:12px}
+#wr-v236154 .wr-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:12px}
 #wr-v236154 .wr-kpi{background:#fff;border:1px solid var(--border);border-radius:10px;padding:11px}
 #wr-v236154 .wr-kpi small{display:block;font-size:10px;color:var(--sub);font-weight:700;text-transform:uppercase}
 #wr-v236154 .wr-kpi b{display:block;font-size:20px;margin-top:4px}
@@ -40,7 +40,7 @@ function css(){
 #wr-v236154 .wr-tools input{flex:1;min-width:180px;padding:9px 10px;border:1px solid var(--border);border-radius:8px}
 #wr-v236154 .wr-filter.active{background:var(--ab);color:var(--at);border-color:#60A5FA}
 #wr-v236154 .wr-table{overflow:auto;border:1px solid var(--border);border-radius:10px;background:#fff}
-#wr-v236154 table{width:100%;border-collapse:collapse;min-width:850px}
+#wr-v236154 table{width:100%;border-collapse:collapse;min-width:690px}
 #wr-v236154 th{background:#F8FAFC;color:var(--sub);font-size:11px;text-align:left;padding:8px;border-bottom:1px solid var(--border);white-space:nowrap}
 #wr-v236154 td{font-size:12px;padding:8px;border-bottom:1px solid var(--border);vertical-align:top}
 #wr-v236154 tr:last-child td{border-bottom:0}
@@ -177,8 +177,14 @@ function renderSummary(){
  const body=rows.map(r=>{
   const diff=n(r.difference_qty),cls=diff<0?'bad':diff>0?'warn':'good';
   const state=!r.is_expected?'ЛИШНИЙ':diff<0?'НЕ ДОСТАЁТ':diff>0?'ПЕРЕБОР':'ГОТОВО';
-  return '<tr><td><b>'+esc(r.sku)+'</b><div class="wr-muted">'+esc(r.product||'')+'</div></td><td>'+qty(r.expected_qty)+'</td><td><b>'+qty(r.received_qty)+'</b></td><td class="'+cls+'">'+(diff>0?'+':'')+qty(diff)+'</td><td class="'+cls+'">'+state+'</td><td>'+esc(stamp(r.last_received_at))+'</td><td>'+esc(r.last_actor_name||r.last_actor_email||'—')+'<div class="wr-muted">'+esc(r.last_device_label||'')+'</div></td></tr>'
- }).join('')||'<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--sub)">Нет строк по фильтру.</td></tr>';
+  const device=r.last_device_label||'',actor=r.last_actor_name||r.last_actor_email||'';
+  const identity=device||actor, alias=device&&actor&&device!==actor?'<div class="wr-muted">'+esc(actor)+'</div>':'';
+  return '<tr><td><b>'+esc(r.sku)+'</b><div class="wr-muted">'+esc(r.product||'')+'</div></td>'+
+    '<td class="wr-actor">'+(r.last_received_at?'<strong>'+esc(identity||'Исполнитель не указан')+'</strong>'+alias+
+    '<div class="wr-muted">'+esc(stamp(r.last_received_at))+'</div>':'—')+'</td>'+
+    '<td>'+qty(r.expected_qty)+'</td><td><b>'+qty(r.received_qty)+'</b></td><td class="'+cls+'">'+(diff>0?'+':'')+
+    qty(diff)+'</td><td class="'+cls+'">'+state+'</td></tr>';
+ }).join('')||'<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--sub)">Нет строк по фильтру.</td></tr>';
  const can=!!access?.can_manage;
  const cov=coverage||{};
  const help=window.crmWorkspaceHelp;
@@ -186,6 +192,7 @@ function renderSummary(){
    ?'<div class="wr-alert amber crm-workspace-heading"><b>Без штрихкода · '+esc(cov.missing_barcode_sku)+' SKU</b>'+
      help('Приёмка без штрихкода','Введите артикул на ТСД. При необходимости привяжите новый штрихкод.')+'</div>'
    :'';
+ const starter=s.started_by_name||(s.started_by_email&&s.started_by_email===s.created_by_email?s.created_by_name:'')||s.started_by_email||'';
  const documentNote='<p>Дата документа · '+esc(date(s.document_date))+'<br>Загружен · '+esc(stamp(s.created_at))+'<br>'+esc(s.filename||'')+'</p>'+
   (covAlert?'':'<p>Для всех позиций УПД найдены штрихкоды.</p>');
  return '<div class="wr-head"><div class="crm-workspace-heading"><h3>Приёмка '+esc(s.document_no||'УПД')+'</h3><span class="tag '+(s.status==='active'?'tag-m':s.status==='draft'?'tag-v':'tag-gray')+'">'+esc(statusText(s.status))+'</span>'+
@@ -194,10 +201,11 @@ function renderSummary(){
    (can&&s.status==='draft'?'<button class="wr-btn primary" id="wr-start">▶ Начать приёмку</button>':'')+
    (can&&s.status==='active'?'<button class="wr-btn primary" id="wr-finish">✓ Завершить</button><button class="wr-btn danger" id="wr-cancel">✕ Отменить</button>':'')+
    (can&&s.status==='draft'?'<button class="wr-btn danger" id="wr-cancel">✕ Отменить</button>':'')+'</div></div>'+
+   (s.started_at?'<p class="wr-muted">Приёмку начал <b>'+esc(starter||'исполнитель не указан')+'</b> · '+esc(stamp(s.started_at))+'</p>':'')+
    covAlert+
    '<div class="wr-kpis">'+kpi('По УПД, SKU',s.expected_sku_count)+kpi('По УПД, шт.',qty(s.expected_qty))+kpi('Принято, шт.',qty(k.received_qty))+kpi('Недостача',String(k.short_sku_count||0)+' SKU')+kpi('Лишнее / перебор',String(k.extra_sku_count||0)+' SKU')+'</div>'+
-   '<div class="wr-card"><div class="wr-tools"><button class="wr-btn wr-filter" data-mode="all">Все</button><button class="wr-btn wr-filter" data-mode="short">Недостача</button><button class="wr-btn wr-filter" data-mode="complete">Принято</button><button class="wr-btn wr-filter" data-mode="extra">Лишнее</button><button class="wr-btn wr-filter" data-mode="untouched">Не начинали</button><input id="wr-search" placeholder="Артикул или товар" value="'+esc(search)+'"><button class="wr-btn" id="wr-find">Найти</button></div>'+
-   '<div class="wr-table"><table><thead><tr><th>Артикул / товар</th><th>По УПД</th><th>Принято</th><th>Разница</th><th>Статус</th><th>Последний скан</th><th>Кто / ТСД</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
+   '<div class="wr-card"><div class="wr-tools"><button class="wr-btn wr-filter" data-mode="all">Все</button><button class="wr-btn wr-filter" data-mode="short">Недостача</button><button class="wr-btn wr-filter" data-mode="complete">Принято</button><button class="wr-btn wr-filter" data-mode="extra">Лишнее</button><button class="wr-btn wr-filter" data-mode="untouched">Без сканов</button><input id="wr-search" placeholder="Артикул или товар" value="'+esc(search)+'"><button class="wr-btn" id="wr-find">Найти</button></div>'+
+   '<div class="wr-table"><table><thead><tr><th>Артикул / товар</th><th>Кто сканировал</th><th>По УПД</th><th>Принято</th><th>Разница</th><th>Статус</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
    '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px"><span class="wr-muted">Показано '+rows.length+' из '+String(summary.total||0)+'</span><div><button class="wr-btn" id="wr-prev" '+(offset<=0?'disabled':'')+'>←</button> <button class="wr-btn" id="wr-next" '+(offset+limit>=n(summary.total)?'disabled':'')+'>→</button></div></div></div>'+
    '<div class="wr-card crm-workspace-heading"><a class="wr-btn primary" href="./receiving.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Открыть ТСД · Приёмка</a>'+
    help('Как работают ТСД','<p>В терминалах видны план по УПД и общий факт приёмки. Повторный скан сверх плана отмечается как перебор.</p><p>Доступ у Александра Паюшина, vitebsk@resanta.ru и sidarovich_kn@resanta.ru.</p>')+'</div>';
