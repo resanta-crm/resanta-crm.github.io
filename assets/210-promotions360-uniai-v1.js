@@ -284,6 +284,7 @@ function draw(){
  if(state.enabled===false){legacy();return}
  const page=view();page?.classList.add('p360-active');root.hidden=false;
  const d=state.data;if(!d){root.innerHTML='<div class="p360-panel">Загружаю сводку акций с сервера…</div>';return}
+ root.dataset.p360Mode=state.mode;
  const selected=rows(d.rows).find(x=>x.id===state.selected), overview=managerRows();
  root.innerHTML='<header class="p360-top"><div><h2>Акции</h2><div class="p360-muted">'+esc(modes.find(([mode])=>mode===state.mode)?.[1]||'Акции')+' · '+fmtDate(d.as_of)+'</div></div>'+
  '<div class="p360-actions"><button class="p360-btn" data-p360-refresh>Обновить</button><button class="p360-btn" data-p360-pending>На согласовании</button><button class="p360-btn" data-p360-budgets>Бюджеты</button>'+
@@ -328,7 +329,7 @@ async function refresh(){
  if(state.loading)return;
  const root=prepare();if(!root)return;
  state.loading=true;const mode=state.mode;
- if(!state.loaded)root.innerHTML='<div class="p360-panel">Загружаю «Акции»…</div>';
+ if(!state.loaded){delete root.dataset.p360Mode;root.innerHTML='<div class="p360-panel">Загружаю «Акции»…</div>';}
  try{
   const data=await rpc('crm_promotions360_overview_v1',{p_mode:mode});
   if(mode!==state.mode)return;
@@ -345,6 +346,13 @@ function render(){
  if(state.showLegacy||state.enabled===false)return false;
  if(!state.loading)refresh();else if(state.loaded)draw();
  return true
+}
+function openMode(mode){
+ if(!isActive()||state.showLegacy||state.enabled!==true||!modes.some(([key])=>key===mode))return false;
+ if(state.mode===mode&&state.loaded&&!state.selected)return true;
+ state.mode=mode;state.selected=null;state.loaded=false;
+ void refresh();
+ return true;
 }
 async function photoViewer(id){
  const row=rows(state.photos).find(x=>x.id===id);if(!row)return;
@@ -372,7 +380,7 @@ document.addEventListener('click',e=>{
  const target=e.target.closest?.('[data-p360-detail]');if(target){selectPromo(target.dataset.p360Detail);return}
  if(e.target.closest?.('[data-p360-refresh]')){refresh();return}
  if(e.target.closest?.('[data-p360-legacy-recovery]')){legacy();return}
- if(e.target.closest?.('[data-p360-pending]')){state.mode='pending';state.selected=null;state.loaded=false;refresh();return}
+ if(e.target.closest?.('[data-p360-pending]')){openMode('pending');return}
  if(e.target.closest?.('[data-p360-create]')){if(typeof openPromotionEditor==='function')openPromotionEditor();else alert('Форма создания акции недоступна');return}
  if(e.target.closest?.('[data-p360-budgets]')){if(typeof goPage==='function')goPage('budgets','Бюджеты');return}
  const operate=e.target.closest?.('[data-p360-operate]');if(operate){if(typeof openPromotionDetail==='function')openPromotionDetail(operate.dataset.p360Operate);else alert('Карточка согласований недоступна');return}
@@ -397,6 +405,6 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
  holder.focus();holder.setSelectionRange(start,start)} }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();el('p360-lightbox')?.remove();}});
-window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,bindSalesHelp,
+window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,openMode,bindSalesHelp,
  earlyShipments,effectiveness,promotionItems,formatMonths,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
 })();

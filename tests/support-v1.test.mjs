@@ -16,3 +16,42 @@ test('module leaves business navigation and data alone',()=>{const s=fs.readFile
 
 test('opening a changed ticket synchronizes its list status',async()=>{const ticket={id:'t1',number:1,status:'new',reporter_id:'employee',reporter_name:'Tester',description:'Test ticket',created_at:new Date().toISOString()};const f=fixture({from:table=>{let single=false;const chain=new Proxy({},{get:(o,k)=>k==='then'?resolve=>resolve({data:table==='crm_support_tickets_v1'?(single?{...ticket,status:'closed'}:[ticket]):[],count:1}):(...args)=>{if(k==='single')single=true;return chain}});return chain}});await flush();await f.ctx.crmSupportV1.open();const row=f.document.querySelector('[data-ticket]');assert.equal(row.querySelector('.sp-badge').textContent,'Принято');await row.onclick();assert.equal(row.querySelector('.sp-badge').textContent,'Подтверждено')});
 test('attachment transport is a Blob for Supabase functions.invoke',()=>{const s=fs.readFileSync('supabase/functions/crm-support-worker-v1/index.ts','utf8');assert.match(s,/new Response\(blob,\{headers:.*'Content-Type':'application\/octet-stream'/)});
+
+test('Lera opens the visible ticket by exact number without taking it into work',async()=>{
+ const ticket={
+  id:'ticket-11',number:11,status:'new',description:'Сверка остатков',
+  reporter_id:'employee',reporter_name:'Менеджер',created_at:new Date().toISOString()
+ };
+ const filters=[];
+ const f=fixture({from:table=>{
+  let single=false,exact=false;
+  const chain=new Proxy({},{get:(_,key)=>{
+   if(key==='then')return resolve=>resolve({data:table==='crm_support_tickets_v1'?
+    (single?ticket:exact?[ticket]:[]):[],count:exact?1:0});
+   return (...args)=>{
+    if(key==='single')single=true;
+    if(key==='eq'||key==='ilike'){
+     filters.push([table,key,...args]);
+     if(key==='eq'&&args[0]==='number'&&args[1]===11)exact=true;
+    }
+    return chain;
+   };
+  }});
+  return chain;
+ }});
+ await flush();
+ await f.ctx.crmSupportV1.open(true);
+ f.ctx.currentUser={id:'employee'};
+ f.ctx.crmAI360GreetingV1=()=>({id:'employee'});
+ vm.runInContext(fs.readFileSync('assets/221-lera360-voice-navigation-v1.js','utf8'),f.ctx);
+ const out=[];
+ assert.equal(f.ctx.crmAI360NavigateV1('Открой обращение № 11',{answer:message=>out.push(message)}),true);
+ await flush();
+ assert.equal(f.document.getElementById('sp-search').value,'№ 11');
+ assert.match(f.document.querySelector('#sp-detail h3').textContent,/Обращение № 11/);
+ assert.ok(filters.some(([table,method,column,value])=>
+  table==='crm_support_tickets_v1'&&method==='eq'&&column==='number'&&value===11));
+ assert.ok(filters.every(([,method])=>method!=='ilike'));
+ assert.deepEqual(f.calls.map(x=>x.args.p_action),['access']);
+ assert.match(out[0],/№ 11/);
+});
