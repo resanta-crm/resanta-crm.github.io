@@ -32,7 +32,9 @@ from visit_sku_fixture f cross join lateral (values
 ) c(task,client,route,targets);
 
 grant select on visit_sku_fixture to authenticated;
-select set_config('request.jwt.claims',json_build_object('sub',manager_id,'role','authenticated')::text,true) from visit_sku_fixture;
+select set_config('request.jwt.claims',json_build_object(
+  'sub',manager_id,'email',(select email from public.users where id=manager_id),'role','authenticated'
+)::text,true) from visit_sku_fixture;
 set local role authenticated;
 do $$
 declare
