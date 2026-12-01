@@ -136,7 +136,7 @@ export function normalizeAgentRequest(input,principal){
   level:['groups','subgroups','sku'].includes(raw.level)?raw.level:'',
   offset:Number.isSafeInteger(raw.offset)?Math.max(0,Math.min(200,raw.offset)):0,
   subject:['client','manager','network'].includes(raw.subject)?raw.subject:'',
-  domain:text(raw.domain,40)
+  domain:text(raw.domain,40),weather_city:text(raw.weather_city,40)
  };
  // Each existing backend reauthorizes all names, months, domains, entities and scopes.
  const payload=principal.tier==='network_director'
