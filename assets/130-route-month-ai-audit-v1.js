@@ -125,15 +125,14 @@ async function audit(context={}){
    routeMonth(ym),
    visitsReady?allVisits:read('visits','id,client_id,date,result',q=>q.lte('date',cutoff).not('is_duplicate','is',true)),
    read('tasks','id,client_id,source,title,done,review_status,manager_name,due_date',q=>scope(q).gte('due_date',ym+'-01').lt('due_date',next+'-01')),
-   db.rpc('crm_route_audit_sales_v1',{p_month:ym+'-01'}),
+   Promise.resolve(db.rpc('crm_route_audit_sales_v1',{p_month:ym+'-01'})).catch(error=>({error})),
    read('route_month_ai_reviews','id,audit_month,manager_name,item_key,kind,decision,director_note,basis',q=>scope(q).eq('audit_month',ym)),
    read('route_month_ai_reviews','id,client_id',q=>q.eq('decision','reject').not('client_id','is',null)),
    Promise.resolve(db.rpc('crm_pdz360_daily_v1',{p_manager:filter==='all'?null:filter,p_days:1})).catch(error=>({error})),
    planningMonth===ym?null:routeMonth(planningMonth)
   ]);
   if(!live())return;
-  if(salesResp.error)throw new Error('Расчёт выручки: '+salesResp.error.message);
-  const sales=new Map((salesResp.data||[]).map(s=>[String(s.client_id),s]));
+  const sales=new Map((Array.isArray(salesResp.data)?salesResp.data:[]).map(s=>[String(s.client_id),s]));
   const clients=typeof allClients!=='undefined'&&Array.isArray(allClients)?allClients:[];
   if(!clients.length)throw new Error('Список клиентов ещё не загружен. Обновите данные CRM и повторите.');
   state.reviews=new Map(reviews.map(x=>[[x.manager_name,x.kind,x.item_key].join('\u001f'),x]));
