@@ -84,3 +84,17 @@
 @media (max-width: 520px) {
   #page-warehouse-control #wc-v23620 .wc-overview-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+#page-warehouse-control #wc-v23620 .wse-tools input,
+#page-warehouse-control #wc-v23620 .wse-tools button {
+  min-height: 36px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+  background: var(--card); color: var(--text); font: inherit;
+}
+#page-warehouse-control #wc-v23620 .wse-tools .primary { color: var(--a); font-weight: 650; }
+#page-warehouse-control #wc-v23620 .wse { min-width: 0; }
+#page-warehouse-control #wc-v23620 .wse-sku { min-width: 0; overflow-wrap: anywhere; }
+#page-warehouse-control #wc-v23620 .wse th:first-child { width: 44%; }
+@media (max-width: 470px) {
+  #page-warehouse-control #wc-v23620 .wse th,
+  #page-warehouse-control #wc-v23620 .wse td { padding-inline: 5px; }
+  #page-warehouse-control #wc-v23620 .wse th:first-child { width: 38%; }
+}
