@@ -84,9 +84,10 @@
    const validity=data.periods.filter(x=>!x.complete).map(x=>'Период '+x.pos+' · нет полного среза 1С'+
     (x.missing?.length?' за '+x.missing.slice(0,4).join(', '):'')+'.').join(' ');
    const cols=state.view==='items'?'Товар':'Клиент';
-   report.innerHTML='<p class="s360-muted">Данные 1С · '+(data.include_triovist?'полевые продажи и Триовист':'полевые продажи')+
-    ' · штуки с учётом возвратов</p>'+
-    (validity?'<p class="s360-muted">'+esc(validity)+'</p>':'')+
+   const source='Данные 1С · '+(data.include_triovist?'полевые продажи и Триовист':'полевые продажи')+
+    ' · штуки с учётом возвратов'+(validity?'<p>'+esc(validity)+'</p>':'');
+   const groupCaption=row=>[row.category===state.category?'':row.category,row.subgroup===state.subgroup?'':row.subgroup].filter(Boolean).join(' · ');
+   report.innerHTML=(w.crmWorkspaceHelp?.('Как посчитаны продажи',source)||'<p class="s360-muted">'+source+'</p>')+
     '<div class="s360-compare-grid s360-nom-totals">'+
      [[first,summary.qty,summary.revenue],[second,summary.previous_qty,summary.previous_revenue]].map(([p,qty,by])=>
       '<div class="s360-compare-card"><span>Период '+esc(p.pos)+' · '+esc(date(p.from_date)+' — '+date(p.to_date))+
@@ -95,7 +96,7 @@
      '<thead><tr><th scope="col">'+cols+'</th><th scope="col">Период 1 · шт.</th><th scope="col">Период 1 · BYN</th>'+
       '<th scope="col">Период 2 · шт.</th><th scope="col">Период 2 · BYN</th></tr></thead><tbody>'+
       items.map((row,i)=>'<tr><td>'+(row.sku?button(row.sku+' · '+row.label,'report-sku','data-nom-index="'+i+'"')+
-       '<small class="s360-muted">'+esc(row.category+' · '+row.subgroup)+'</small>':'<b>'+esc(row.label)+'</b>')+'</td>'+
+       (groupCaption(row)?'<small class="s360-muted">'+esc(groupCaption(row))+'</small>':''):'<b>'+esc(row.label)+'</b>')+'</td>'+
        '<td>'+esc(units(row.qty))+'</td><td>'+esc(amounts(row.revenue))+'</td><td>'+esc(units(row.previous_qty))+
        '</td><td>'+esc(amounts(row.previous_revenue))+'</td></tr>').join('')+'</tbody></table></div>':
      '<p class="s360-muted">'+(validity?'Отгрузки по выбору пока недоступны.':'По этому выбору отгрузок за оба периода нет.')+'</p>')+

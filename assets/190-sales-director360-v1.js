@@ -8,6 +8,10 @@ if(w.RESANTA_SALES360_V1)return;
 const ID='sales360-root',CSS='sales360-css',PAGE='page-sales';
 const $=id=>d.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const help=(label,content,options)=>w.crmWorkspaceHelp?.(label,content,options)||'<small>'+content+'</small>';
+const periodDate=x=>String(x).split('-').reverse().join('.');
+const periodCaption=p=>periodDate(p.from_date)+' — '+periodDate(p.to_date);
+const moneyOrDash=value=>value==null?'—':money(value);
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 const fmt=v=>num(v).toLocaleString('ru-RU',{maximumFractionDigits:2});
 const money=v=>num(v).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
@@ -509,17 +513,16 @@ function planKpiCard(kpi){
   : 'Период 1 · план отгрузок';
  const status=kpi?.status==='loading'?'Загружаю план…':kpi?.status==='error'?'Не удалось загрузить план':
   'Для выбранного периода план не подтверждён';
- return '<div class="s360-tile"><small>Выполнение плана</small><strong>'+esc(value)+'</strong>'+(
-  known?'<em>'+esc(scope)+'</em><details class="s360-kpi-detail"><summary>План, факт и остаток</summary><p>'+
-   esc(plan.months.map(monthLabel).join(', '))+'<br>План '+esc(money(plan.total))+' · факт '+esc(money(plan.actual))+
-   ' · осталось '+esc(money(Math.max(0,plan.total-plan.actual)))+'</p></details>':
-  '<em>'+esc(status)+'</em>')+'</div>';
+ return '<div class="s360-tile"><div class="s360-kpi-heading"><small>Выполнение плана</small>'+
+  help('Основание расчёта',known?esc(scope+' · '+plan.months.map(monthLabel).join(', ')):esc(status))+'</div><strong>'+esc(value)+'</strong>'+
+  (known?'<dl class="s360-plan-values"><div><dt>План</dt><dd>'+esc(money(plan.total))+'</dd></div><div><dt>Факт</dt><dd>'+
+   esc(money(plan.actual))+'</dd></div><div><dt>Осталось</dt><dd>'+esc(money(Math.max(0,plan.total-plan.actual)))+'</dd></div></dl>':'')+'</div>';
 }
 function akbKpiCard(kpi){
  const known=kpi?.akb!==null&&kpi?.akb!==undefined;
  const description=known?'Уникальные клиенты с отгрузками · период 1':
   kpi?.status==='loading'?'Загружаю отгрузки…':kpi?.status==='error'?'Не удалось загрузить АКБ':'Нет подтверждённых данных';
- return kpiCard('АКБ',known?fmt(kpi.akb):'—',description);
+ return '<div class="s360-tile"><div class="s360-kpi-heading"><small>АКБ</small>'+help('Как считается АКБ',esc(description))+'</div><strong>'+esc(known?fmt(kpi.akb):'—')+'</strong></div>';
 }
 function monthDashboard(month,actor){
  const key=JSON.stringify([actor,month]),now=Date.now();
@@ -571,7 +574,7 @@ function periodKpis(comparison){
  const months=comparison.one?.complete?comparison.one.rows.map(row=>row.month):[];
  const manager=boss()?state.manager:managerMe(),actor=viewer();
  if(!months.length||manager!=='all'&&!fieldManagers.some(name=>kpiManagerKey(name)===kpiManagerKey(manager)))return null;
- const key=JSON.stringify([actor,manager,months]);
+ const key=JSON.stringify([actor,manager,months,comparison.one.selectedCount]);
  const hit=kpiPeriods.get(key);
  if(hit&&(hit.status==='loading'||Date.now()-hit.at<TTL))return hit;
  const loading={status:'loading'};
@@ -586,7 +589,9 @@ function periodKpis(comparison){
   }
   if(kpiPeriods.get(key)!==loading)return;
   if(responses.length!==months.length){kpiPeriods.delete(key);return;}
-  kpiPeriods.set(key,{...summarizePeriodKpis(months,responses,manager),at:Date.now()});
+  const result=summarizePeriodKpis(months,responses,manager);
+  if(comparison.one.selectedCount>months.length){result.selectedCount=comparison.one.selectedCount;result.akb=null;}
+  kpiPeriods.set(key,{...result,at:Date.now()});
   if(active()==='sales'&&viewer()===actor&&state.data)render();
  };
  read().catch(error=>{
@@ -966,8 +971,55 @@ function selectedProductHtml(client,annual){
  }).join('');
  return '<div class="s360-products"><h3>Группы → подгруппы → SKU · было / стало</h3>'+content+'</div>';
 }
+function branchProductDrill(products,firstValue,secondValue){
+ const groups=new Map();
+ for(const product of products){
+  if(!groups.has(product.category))groups.set(product.category,new Map());
+  const subgroups=groups.get(product.category);
+  if(!subgroups.has(product.subgroup))subgroups.set(product.subgroup,[]);
+  subgroups.get(product.subgroup).push(product);
+ }
+ const scopedTotals=items=>[firstValue,secondValue].map((total,i)=>total==null?'—':money(items.reduce((sum,row)=>
+  sum+num(i===0?row.current_revenue:row.previous_revenue),0))).map(esc).join(' / ');
+ return '<div class="s360-products"><div class="s360-head-actions"><h3>Товарные группы</h3>'+
+  help('Как открыть артикулы','Выберите группу и подгруппу. Суммы показаны в порядке выбранных периодов.')+'</div>'+
+  ([...groups].map(([group,subgroups])=>'<details class="s360-product-level"><summary><b>'+esc(group)+'</b><span>'+
+   scopedTotals([...subgroups.values()].flat())+'</span></summary>'+[...subgroups].map(([subgroup,items])=>
+    '<details class="s360-product-level"><summary><b>'+esc(subgroup)+'</b><span>'+scopedTotals(items)+'</span></summary>'+
+    items.map(row=>'<div class="s360-product-item"><div><b>'+esc(row.product)+'</b><small>'+esc(row.sku||'Артикул не указан')+'</small></div><div>'+
+     [1,2].map(pos=>{const amount=pos===1?row.current_revenue:row.previous_revenue,qty=pos===1?row.current_qty:row.previous_qty;
+      return '<span>Период '+pos+' · '+esc(moneyOrDash(amount))+(qty==null?'':' · '+esc(fmt(qty))+' шт.')+'</span>';
+     }).join('')+'</div></div>').join('')+'</details>').join('')+'</details>').join('')||
+   '<p class="s360-muted">'+(firstValue==null&&secondValue==null?'Пока нет подтверждённых срезов 1С.':'За подтверждённые периоды движения товара не было.')+'</p>')+'</div>';
+}
+function branchClientDetail(detail){
+ const client=detail.client,[first,second]=state.branchPeriods;
+ const firstValue=client.current_revenue,secondValue=client.previous_revenue;
+ const delta=firstValue!=null&&secondValue!=null?Number(firstValue)-Number(secondValue):null;
+ const sameSpan=first.full_months&&second.full_months&&Number(first.months)===Number(second.months);
+ const growth=delta!==null&&sameSpan&&Number(secondValue)>0?fmt(delta/Number(secondValue)*100)+'%':'—';
+ const difference=delta===null?'—':(delta>0?'+':'')+money(delta);
+ const totals='<div class="s360-compare-grid s360-client-periods">'+[[first,firstValue],[second,secondValue]].map(([p,value],i)=>
+  '<div class="s360-compare-card"><span>Период '+(i+1)+' · '+esc(periodCaption(p))+'</span><strong>'+esc(moneyOrDash(value))+'</strong></div>').join('')+
+  '<div class="s360-compare-card"><span>Разница</span><strong>'+esc(difference)+'</strong><span>'+esc(growth)+'</span></div></div>';
+ const lists=[1,2].map(pos=>detail.months.filter(row=>row.pos===pos));
+ const table='<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table"><thead><tr><th>Период 1</th><th>Период 2</th></tr></thead><tbody>'+
+  Array.from({length:Math.max(...lists.map(list=>list.length))},(_,i)=>'<tr>'+lists.map(list=>{
+   const row=list[i];
+   return row?'<td><b>'+esc(monthLabel(row.month))+'</b><strong>'+esc(moneyOrDash(row.amount))+'</strong></td>':'<td>—</td>';
+  }).join('')+'</tr>').join('')+'</tbody></table></div>';
+ const tabs=[['overview','Обзор'],['months','По месяцам'],['products','Группы и SKU']];
+ return '<div class="s360-client-detail"><div class="s360-head-actions"><div><h3>'+esc(client.client_name)+'</h3>'+
+  '<div class="s360-muted">'+esc(client.manager_name||'Ответственный не определён')+'</div></div><div class="s360-tabs">'+
+  (client.client_id?'<button type="button" class="s360-btn" data-s360-client-card="'+esc(client.client_id)+'">Карточка CRM</button>':'')+
+  '<button type="button" class="s360-btn" data-s360-client-close>К списку клиентов</button></div></div>'+
+  '<div class="s360-tabs s360-client-tabs" role="tablist" aria-label="Разделы клиента">'+tabs.map(([key,label])=>
+   '<button type="button" role="tab" aria-selected="'+(state.clientTab===key)+'" class="s360-btn'+(state.clientTab===key?' active':'')+'" data-s360-client-tab="'+key+'">'+label+'</button>').join('')+'</div>'+
+  '<div role="tabpanel">'+totals+(state.clientTab==='products'?branchProductDrill(detail.products,firstValue,secondValue):state.clientTab==='months'?table:'')+'</div></div>';
+}
 function clientDetailHtml(detail){
  if(!detail?.client)return'';
+ if(state.clientData?.version==='sales.client.periods.1')return branchClientDetail(detail);
  const c=detail.client,rows=arr(detail.months),cats=arr(detail.categories),yr=state.year,prev=yr-1;
  const chosen=selectedSalesPeriods(state.data),clientSource={year:yr,previous_year:prev,months:rows};
  const first=selectedMonths(clientSource,chosen.p1.from,chosen.p1.to,'current');
@@ -976,7 +1028,7 @@ function clientDetailHtml(detail){
  const secondSupported=Number(chosen.p2.from.slice(0,4))===(secondSide==='current'?yr:prev);
  const ready=!!(first?.complete&&second?.complete&&secondSupported&&first.closed&&second.closed&&first.rows.length===second.rows.length&&second.total>0);
  const delta=first&&secondSupported&&second?first.total-second.total:null;
- const tabs=[['overview','Обзор'],['months','По месяцам'],['products','Группы и SKU'],['tasks','Задачи']];
+ const tabs=[['overview','Обзор'],['months','По месяцам'],['products','Группы и SKU']];
  const tabbar='<div class="s360-tabs s360-client-tabs" role="tablist" aria-label="Разделы клиента">'+tabs.map(([key,label])=>
   '<button type="button" role="tab" aria-selected="'+(state.clientTab===key)+'" class="s360-btn'+(state.clientTab===key?' active':'')+'" data-s360-client-tab="'+key+'">'+label+'</button>').join('')+'</div>';
  const pairs=(first?.rows||[]).map((row,i)=>({row,other:second?.rows?.[i]})).filter(x=>x.other);
@@ -1011,17 +1063,15 @@ function clientDetailHtml(detail){
  const products=(annualProducts?'<div id="s360-client-product-container" aria-live="polite">'+clientProductsHtml(detail)+'</div>':selectedProductHtml(c,clientSource))+
   '<details class="s360-annual-detail"><summary>Другие данные клиента</summary><div id="s360-client-recovery-container" aria-live="polite">'+clientRecoveryHtml()+'</div>'+
   (annualProducts?'':'<div id="s360-client-product-container" aria-live="polite">'+clientProductsHtml(detail)+'</div>')+'</details>';
- const tasks='<div class="s360-head-actions"><p>Задачи и история клиента открываются в действующей карточке CRM.</p>'+
-  (c.client_id?'<button type="button" class="s360-btn primary" data-s360-client-card="'+esc(c.client_id)+'">Открыть карточку CRM</button>':'<span class="s360-muted">Точная карточка клиента не определена.</span>')+'</div>';
  return '<div class="s360-client-detail"><div class="s360-head-actions"><div><h3>'+esc(c.client_name)+'</h3>'+
   '<div class="s360-muted">Ответственный: '+esc(c.manager_name||'не определён')+'</div></div>'+
   '<div class="s360-tabs">'+(c.client_id?'<button type="button" class="s360-btn" data-s360-client-card="'+esc(c.client_id)+'">Карточка CRM</button>':'')+
   '<button type="button" class="s360-btn" data-s360-client-close>К списку клиентов</button></div></div>'+
   tabbar+
-  '<div role="tabpanel">'+({overview,months:monthly,products,tasks}[state.clientTab]||overview)+'</div></div>';
+  '<div role="tabpanel">'+({overview,months:monthly,products}[state.clientTab]||overview)+'</div></div>';
 }
 function clientsPanel(d,scopeLabel){
- const preview=arr(d.top_clients).slice(0,7);
+ const preview=arr(d?.top_clients).slice(0,7);
  if(state.clientKey){
   const detail=state.clientData?.detail;
   return '<div class="s360-panel s360-client-full" id="s360-clients"><div id="s360-client-detail-anchor">'+
@@ -1038,6 +1088,9 @@ function clientsPanel(d,scopeLabel){
  }
  const result=state.clientData||{},rows=arr(result.items),total=num(result.total),pages=Math.max(1,Math.ceil(total/20)),page=Math.floor(state.clientOffset/20)+1;
  const list=rows.map(x=>{
+  if(result.version==='sales.client.periods.1')return '<button type="button" class="s360-client-item" data-s360-client-key="'+esc(x.client_key)+'">'+
+   '<span><b>'+esc(x.client_name)+'</b><small class="s360-muted">'+esc(x.manager_name||'')+'</small></span>'+
+   '<span class="s360-client-item-amount"><b>'+esc(moneyOrDash(x.current_revenue))+'</b><small>'+esc(moneyOrDash(x.previous_revenue))+'</small></span></button>';
   const history=verifiedClientHistory(x,d),periods=selectedSalesPeriods(d);
   const supported=!!history&&[d.year,d.previous_year].includes(Number(periods.p2.from.slice(0,4)));
   const current=supported?historyPeriod(history,periods.p1.from,periods.p1.to).reduce((s,r)=>s+num(r.revenue),0):num(x.current_revenue);
@@ -1056,23 +1109,25 @@ function clientsPanel(d,scopeLabel){
  const paginator=(total>0?'<div class="s360-head-actions" style="margin-top:12px"><span class="s360-muted">Найдено '+total+' · страница '+page+' из '+pages+'</span>'+
  '<div class="s360-tabs"><button type="button" class="s360-btn" data-s360-client-page="-1"'+(page===1?' disabled':'')+'>←</button>'+
  '<button type="button" class="s360-btn" data-s360-client-page="1"'+(page>=pages?' disabled':'')+'>→</button></div></div>':'');
- return '<div class="s360-panel" id="s360-clients"><div class="s360-head-actions"><h3>Клиенты</h3><span class="s360-badge">'+esc(scopeLabel||selectedSalesPeriods(d).p1.from+' — '+selectedSalesPeriods(d).p1.to)+'</span></div>'+
+ return '<div class="s360-panel" id="s360-clients"><div class="s360-head-actions"><h3>Клиенты</h3><span class="s360-badge">'+(scopeLabel?esc(scopeLabel):esc(selectedSalesPeriods(d).p1.from+' — '+selectedSalesPeriods(d).p1.to))+'</span></div>'+
  '<div class="s360-client-list-full" id="s360-client-left">'+search+
  (state.clientError?'<div class="s360-warn" role="alert">'+esc(state.clientError)+' <button type="button" class="s360-btn" data-s360-client-find>Повторить</button></div>':
  state.clientLoading?'<div class="s360-loading" role="status">Загружаю клиентов из 1С…</div>':
  '<div class="s360-client-list">'+(list||(state.clientData?'<div class="s360-muted">По запросу клиентов нет.</div>':''))+'</div>')+
  paginator+'</div></div>';
 }
+function refreshBranchClients(){
+ const details=$('s360-field-details');
+ if(state.branchPeriods&&details?.open&&!details.hidden&&!state.clientLoading&&!state.clientData&&!state.clientError)void loadClients();
+}
 function applyBranchPeriods(periods){
- const key=p=>JSON.stringify(p?.map(x=>[x.from_date,x.to_date])||null);
- if(key(state.branchPeriods)===key(periods))return;
  state.branchPeriods=periods;
- const first=periods[0],year=Number(first.to_date.slice(0,4));
- if(year&&year!==state.year){
-  state.year=year;state.selectedMonth='';clearClientState();resetDrill('global');invalidateDrillCache();
-  void load(false);return;
+ const key=JSON.stringify([viewer(),state.manager,periods.map(x=>[x.from_date,x.to_date,x.field_months])]);
+ if(state.branchPeriodKey!==key){
+  state.branchPeriodKey=key;clientVersion++;state.clientLoading=false;state.clientData=null;state.clientError='';state.clientOffset=0;
  }
  render();
+ refreshBranchClients();
 }
 function renderSalesBody(root,body){
  const branch=w.RESANTA_BRANCH_SALES_PERIODS_V1;
@@ -1081,13 +1136,14 @@ function renderSalesBody(root,body){
   root.innerHTML=headerHtml(state.data)+
    '<div class="s360-panel"><div id="s360-branch-manager" class="s360-filters"></div><div id="s360-branch-periods"></div></div>'+
    '<details id="s360-field-details" class="s360-panel"><summary>АКБ, план и клиенты</summary><div id="s360-field-body"></div></details>';
+  $('s360-field-details')?.addEventListener('toggle',()=>{if($('s360-field-details')?.open){render();refreshBranchClients();}});
  }
  const options=$('s360-branch-manager'),markup=showSelectorOptions(state.data);
  if(options.dataset.markup!==markup){options.dataset.markup=markup;options.innerHTML=markup;}
  $('s360-field-details').hidden=state.branchView==='products';
  $('s360-field-body').innerHTML=body;
  branch.mount($('s360-branch-periods'),{actor:viewer(),manager:boss()&&state.manager!=='all'?state.manager:null,db:dbx(),
-  onPeriods:applyBranchPeriods,onView:view=>{state.branchView=view;$('s360-field-details').hidden=view==='products';}});
+  onPeriods:applyBranchPeriods,onView:view=>{state.branchView=view;$('s360-field-details').hidden=view==='products';refreshBranchClients();}});
 }
 function render(){
  const root=mount();if(!root)return;
@@ -1095,6 +1151,16 @@ function render(){
   root.innerHTML='<div class="s360-panel s360-head-actions"'+(state.fallbackReason?' role="alert"':'')+'><div><h2>Исходные отчёты продаж</h2>'+
    (state.fallbackReason?'<p class="s360-muted">Годовая аналитика сейчас не ответила. Показан действующий отчёт продаж.</p>':'')+'</div>'+
    '<button type="button" class="s360-btn primary" data-s360-legacy>Вернуться к продажам</button></div>';
+  return;
+ }
+ if(w.RESANTA_BRANCH_SALES_PERIODS_V1){
+  const first=state.branchPeriods?.[0],rows=first?.field_months||[];
+  const eligible=rows.filter(row=>row.complete);
+  const kpi=$('s360-field-details')?.open&&state.branchView==='overview'
+   ?periodKpis({one:{complete:eligible.length>0,rows:eligible,selectedCount:rows.length}}):null;
+  const clients=first?clientsPanel(null,periodCaption(first)):'';
+  renderSalesBody(root,'<div class="s360-kpis">'+akbKpiCard(kpi)+planKpiCard(kpi)+'</div>'+clients);
+  if(state.clientsOpen&&$('s360-client-left'))$('s360-client-left').scrollTop=state.clientListScroll;
   return;
  }
  if(!state.data){
@@ -1105,14 +1171,6 @@ function render(){
  }
  const focus=focusedMonth(state.data);if(focus)state.selectedMonth=focus.month;
  const d=state.data;
- if(w.RESANTA_BRANCH_SALES_PERIODS_V1){
-  const rows=state.branchPeriods?.[0]?.field_months||[];
-  const kpi=periodKpis({one:{complete:rows.length>0&&rows.every(row=>row.complete),rows}});
-  const clients=clientsPanel(d,'Клиенты · '+d.year+' год');
-  renderSalesBody(root,'<div class="s360-kpis">'+akbKpiCard(kpi)+planKpiCard(kpi)+'</div>'+clients);
-  if(state.clientsOpen&&$('s360-client-left'))$('s360-client-left').scrollTop=state.clientListScroll;
-  return;
- }
  ensureSelectedSources(d);
  const chosen=selectedComparison(d),kpi=periodKpis(chosen);
  const comparison=chosen.pct===null?'—':(chosen.pct>0?'+':'')+chosen.pct.toFixed(1).replace('.',',')+'%';
@@ -1195,7 +1253,7 @@ function onChange(e){
  }
  if(k==='manager'){
   if(!boss())return;
-  state.manager=v;state.comparisonData=null;state.comparisonError='';
+  state.manager=v;state.comparisonData=null;state.comparisonError='';state.branchPeriods=null;state.branchPeriodKey='';
   state.category='all';state.expanded=false;clearClientState();resetDrill('global');invalidateDrillCache();load(false);
  }
  if(k==='month'){
@@ -1224,7 +1282,7 @@ function onClick(e){
  if(a.s360MonthAction!==undefined){monthlyAction(a.s360MonthAction,t);return;}
  if(a.s360ClientMonth!==undefined){state.clientFocusMonth=a.s360ClientMonth;render();return;}
  if(a.s360ClientTab!==undefined){
-  if(['overview','months','products','tasks'].includes(a.s360ClientTab)){state.clientTab=a.s360ClientTab;render()}
+  if(['overview','months','products'].includes(a.s360ClientTab)){state.clientTab=a.s360ClientTab;render()}
   return;
  }
  if(a.s360Refresh!==undefined){kpiMonths.clear();kpiPeriods.clear();state.comparisonData=null;state.comparisonError='';clearClientState();recoveryCache.clear();resetDrill('global');invalidateDrillCache();load(true);return}
@@ -1310,6 +1368,13 @@ async function load(force=false){
  if($(PAGE)?.classList?.contains?.('crm290-sales-entry-open')||(state.legacy&&!force))return;
  const root=mount();if(!root||active()!=='sales')return;
  if(boss()&&!state.manager)state.manager='all';
+ if(w.RESANTA_BRANCH_SALES_PERIODS_V1){
+  if(state.branchActor!==viewer()){
+   state.branchActor=viewer();state.branchPeriodKey='';state.branchPeriods=null;state.branchView='overview';
+   state.manager=boss()?'all':managerMe();state.clientSearch='';clearClientState();
+  }
+  render();return;
+ }
  const key=[viewer(),state.year,boss()?state.manager:managerMe()].join('|');
  if(!force&&annualLoadingKey===key)return;
  if(salesScope!==key){salesScope=key;comparisonKey='';state.comparisonData=null;}
@@ -1338,25 +1403,30 @@ async function load(force=false){
  }finally{if(serial===requestVersion){annualLoadingKey='';state.loading=false;render();if(state.clientsOpen&&state.data&&!state.clientData)loadClients()}}
 }
 async function loadClients(){
- if(!state.clientsOpen||!state.data||active()!=='sales')return;
- const serial=++clientVersion;
+ const branch=state.branchPeriods;
+ if(!state.clientsOpen||(!branch&&!state.data)||active()!=='sales')return;
+ const serial=++clientVersion,actor=viewer();
  state.clientError='';state.clientLoading=true;render();
  try{
   const database=dbx();if(!database?.rpc)throw Error('Источник Supabase недоступен');
-  const {data,error}=await database.rpc('crm_sales360_clients_v2',{
+  const {data,error}=await (branch?database.rpc('crm_sales_client_periods_v1',{
+   p_from:branch[0].from_date,p_to:branch[0].to_date,p_previous_from:branch[1].from_date,p_previous_to:branch[1].to_date,
+   p_manager:boss()&&state.manager!=='all'?state.manager:null,p_client_key:state.clientKey||null,
+   p_search:state.clientSearch.trim().slice(0,120),p_offset:state.clientOffset
+  }):database.rpc('crm_sales360_clients_v2',{
    p_year:state.year,
    p_manager:boss()&&state.manager!=='all'?state.manager:null,
    p_exclude_triovist:false,
    p_search:state.clientSearch.trim().slice(0,120),
    p_limit:20,p_offset:state.clientOffset,p_client_key:state.clientKey||null
-  });
+  }));
   if(error)throw error;
-  if(serial!==clientVersion||active()!=='sales')return;
-  if(!data||!Array.isArray(data.items))throw Error('Неполный ответ сервера по клиентам');
+  if(serial!==clientVersion||actor!==viewer()||active()!=='sales')return;
+  if(!data||!Array.isArray(data.items)||branch&&data.version!=='sales.client.periods.1')throw Error('Неполный ответ сервера по клиентам');
   state.clientData=data;
  }catch(err){
-  if(serial===clientVersion){state.clientError=state.clientKey?'Не удалось открыть клиента.':'Не удалось загрузить список клиентов.';state.clientData=null;console.warn('Sales360 client scoped RPC',err)}
- }finally{if(serial===clientVersion){state.clientLoading=false;render();if(state.clientData?.detail){loadClientRecovery();focusSelectedClient();}}}
+  if(serial===clientVersion&&actor===viewer()){state.clientError=state.clientKey?'Не удалось открыть клиента.':'Не удалось загрузить список клиентов.';state.clientData=null;console.warn('Sales360 client scoped RPC',err)}
+ }finally{if(serial===clientVersion&&actor===viewer()){state.clientLoading=false;render();if(state.clientData?.detail){if(!branch)loadClientRecovery();focusSelectedClient();}}}
 }
 function recoveryArgs(clientKey){
  return {

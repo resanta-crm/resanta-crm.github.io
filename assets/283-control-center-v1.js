@@ -152,16 +152,18 @@ function load(force=false){
 function slotMessage(name){const s=slots()[name];return s?.error?'Данные недоступны · повторите загрузку':s?.loading?'Загружаю данные…':'Данные пока не загружены';}
 function actionId(label,page,extra={}){const key=encodeURIComponent(JSON.stringify([page,label,extra.client||'',extra.filter||'',extra.scroll||'',extra.review||'',extra.promotion||'']));actions.set(key,{page,...extra});return key;}
 function action(label,page,extra={}){return '<button type="button" class="cc-btn" data-cc-action="'+actionId(label,page,extra)+'">'+esc(label)+'</button>';}
+const help=(label,content)=>w.crmWorkspaceHelp?.(label,esc(content))||'<small>'+esc(content)+'</small>';
 function card(label,value,note,page){return '<button type="button" class="cc-stat" data-cc-action="'+actionId(label,page,page==='tasks'?{filter:'overdue'}:{})+'"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></button>';}
 function planCard(amount,plan,ready){
  const calculated=n(amount)!==null&&n(plan)>0,remaining=calculated?Math.max(0,plan-amount):null,over=calculated?Math.max(0,amount-plan):null;
- const value=ready?pct(amount,plan):'—',note=!ready?'Неполные данные · итог не рассчитан':!n(plan)?'План задан не для всех строк':n(amount)===null?'Факт не подтверждён':over>0?'Сверх плана '+money(over):'';
- return '<button type="button" class="cc-stat cc-plan" data-cc-action="'+actionId('Продажи · план / факт','sales')+'"><span>Выполнение плана</span><strong class="cc-plan-percent'+(calculated?'':' cc-plan-unknown')+'">'+esc(value)+'</strong>'+(note?'<small>'+esc(note)+'</small>':'')+'</button>'+
+ const note=!ready?'Неполные данные · итог не рассчитан':!n(plan)?'План задан не для всех строк':n(amount)===null?'Факт за выбранный месяц пока не подтверждён':over>0?'Сверх плана '+money(over):'';
+ return '<div class="cc-plan-card"><button type="button" class="cc-stat cc-plan" data-cc-action="'+actionId('Продажи · план / факт','sales')+'"><span>Выполнение плана</span><strong class="cc-plan-percent'+(calculated?'':' cc-plan-unknown')+'">'+esc(calculated?pct(amount,plan):'—')+'</strong></button>'+
+ (note?help('Как рассчитано выполнение плана',note):'')+'</div>'+
  card('Факт продаж',money(amount),'BYN','sales')+card('План продаж',money(plan),'BYN','sales')+card('Осталось до плана',money(remaining),'BYN','sales');
 }
 function homeHelp(data){
  const route=routeBlock(data).match(/<details>([\s\S]*?)<\/details>/)?.[1]?.replace(/<summary>[\s\S]*?<\/summary>/,'')||'';
- return '<details class="cc-home-help" id="cc-home-help"><summary title="Методика, периоды и источники · нажмите или Enter" aria-label="Справка по Главной"><span aria-hidden="true">?</span> Справка</summary><div class="cc-help-content"><h3>План и факт</h3><p>Выполнение — факт / положительный план × 100%. Осталось — максимум из разницы плана и факта и нуля. Сверх плана показано отдельно. При отсутствии факта или плана итог не подменяется нулём.</p><p>Продажи относятся к выбранному месяцу. Годовой итог и столбцы сравнивают только одинаковые завершённые месяцы двух лет. Текущий ноябрь показан отдельно: его процент к полному ноябрю 2025 справочный до закрытия месяца. Проценты менеджеров считаются от их плана, а в годовой подробной таблице — от того же месяца 2025. План, факт и остаток менеджера доступны при наведении на полосу и в разделе «Продажи». ПДЗ — к дате своего отчёта, маршруты — к текущей неделе до сегодняшней даты. Дневной план не рассчитывается.</p><h3>Дополнительные проверки</h3><p>По кнопке отдельно проверяются ВИП, акции, частично выполненные задачи и качество данных. Если проверка источника или истории продаж неполная, отсутствие замечаний не подтверждено. Конкретные клиенты с продажами без ответственного показываются лишь при подтверждённой истории и ведут в карточку клиента. Результат ВИП относится к последнему закрытому месяцу.</p>'+checksBlock()+'<h3>Прямые входы</h3>'+action('Открыть KPI','managers')+' <button type="button" class="cc-link" data-cc-legacy>Исходная сводка и подробные списки</button><h3>Маршруты</h3>'+route+'<p class="cc-muted">Источник задач: '+(data.tasksReady?'прочитан':'не подтверждён')+'. Источник маршрутов: '+(data.routesReady?'прочитан':'не подтверждён')+'. Неполные источники не доказывают отсутствие проблем.</p>'+sourceNotes()+'</div></details>';
+ return '<details class="cc-home-help" id="cc-home-help"><summary title="Методика, периоды и источники · нажмите или Enter" aria-label="Справка по Главной"><span aria-hidden="true">?</span> Справка</summary><div class="cc-help-content"><h3>План и факт</h3><p>Выполнение — факт / положительный план × 100%. Осталось — максимум из разницы плана и факта и нуля. Сверх плана показано отдельно. При отсутствии факта или плана итог не подменяется нулём.</p><p>Продажи относятся к выбранному месяцу. Годовой итог и столбцы сравнивают только одинаковые завершённые месяцы двух лет. Текущий месяц показан отдельно. Его процент к полному месяцу прошлого года справочный до закрытия периода. Проценты менеджеров считаются от их плана, а в годовой подробной таблице — от того же месяца 2025. План, факт и остаток менеджера доступны при наведении на полосу и в разделе «Продажи». ПДЗ — к дате своего отчёта, маршруты — к текущей неделе до сегодняшней даты. Дневной план не рассчитывается.</p><h3>Дополнительные проверки</h3><p>По кнопке отдельно проверяются ВИП, акции, частично выполненные задачи и качество данных. Если проверка источника или истории продаж неполная, отсутствие замечаний не подтверждено. Конкретные клиенты с продажами без ответственного показываются лишь при подтверждённой истории и ведут в карточку клиента. Результат ВИП относится к последнему закрытому месяцу.</p>'+checksBlock()+'<h3>Прямые входы</h3>'+action('Открыть KPI','managers')+' <button type="button" class="cc-link" data-cc-legacy>Исходная сводка и подробные списки</button><h3>Маршруты</h3>'+route+'<p class="cc-muted">Источник задач: '+(data.tasksReady?'прочитан':'не подтверждён')+'. Источник маршрутов: '+(data.routesReady?'прочитан':'не подтверждён')+'. Неполные источники не доказывают отсутствие проблем.</p>'+sourceNotes()+'</div></details>';
 }
 function toggleHomeHelp(help){
  const pinned=help.dataset.pinned==='true';help.dataset.pinned=String(!pinned);help.dataset.suppressPreview=String(pinned);help.open=!pinned;
@@ -204,9 +206,9 @@ function routeBlock(data){
  '<div class="cc-route-metrics"><div><span>Подтверждено</span><strong>'+esc(ok?done:'—')+'</strong></div><div><span>Пропущено</span><strong>'+esc(ok?missed.length:'—')+'</strong></div><div><span>Проверить GPS</span><strong>'+esc(ok?gps.length:'—')+'</strong></div></div>'+
  '<div class="cc-between"><span>По плану до сегодня</span><strong>'+esc(ok?done+' / '+total:'— / —')+'</strong></div>'+
  (ok&&total>0?'<div class="cc-track" role="progressbar" aria-label="Выполнение маршрутов" aria-valuemin="0" aria-valuemax="'+total+'" aria-valuenow="'+done+'"><i style="width:'+Math.min(100,done/total*100)+'%"></i></div>':'')+
- '<p class="cc-muted">'+esc(ok?(missed.length?('Ответственные: '+(managers.join(', ')||'смотрите маршрут')):'Нарушений по наступившим датам не подтверждено.'):coreMessage(['visits','routes','absences']))+'</p>'+
+ (!ok||missed.length?'<p class="cc-muted">'+esc(ok?'Ответственные · '+(managers.join(', ')||'смотрите маршрут'):coreMessage(['visits','routes','absences']))+'</p>':'')+
  (missed.length?'<div class="cc-route-points">'+missed.slice(0,3).map(x=>{let matches=[];try{matches=allClients.filter(c=>c.name===x.client_name)}catch(_){}const id=x.client_id||(matches.length===1?matches[0].id:null);return '<div><span><strong>'+esc(x.client_name||'Торговая точка')+'</strong> · '+esc(x.manager_name||'Ответственный не указан')+' · '+esc(dateLabel(x.visit_date))+'</span>'+(id?action('Открыть точку','clients',{client:id}):action('Открыть маршрут',boss()?'routes-boss':'my-routes'))+'</div>';}).join('')+'</div>':'')+
- '<div class="cc-panel-head cc-lower">'+action('Открыть маршруты',boss()?'routes-boss':'my-routes')+(ok?'<span class="cc-muted">'+Math.max(0,total-done)+' точек требуют проверки · Внеплановых за неделю: '+r.offRouteWeek.length+'</span>':'')+'</div>'+
+ '<div class="cc-panel-head cc-lower">'+action('Открыть маршруты',boss()?'routes-boss':'my-routes')+(ok?help('Подробности проверки маршрутов',Math.max(0,total-done)+' точек требуют проверки. Внеплановых за неделю · '+r.offRouteWeek.length):'')+'</div>'+
  '<details><summary>Как считается · дополнительные сведения</summary><p class="cc-muted">Согласованные точки текущей недели до сегодняшней даты. Подтверждение — по действующим связям визитов с маршрутами. Отпуска и больничные учитываются по действующему регламенту.</p>'+(ok?'<p class="cc-muted">Отмечено «Был» без подтверждения за неделю: '+r.markedOnlyWeek.length+'. Исторических пропусков с '+esc(typeof ROUTE_CONTROL_START_LABEL!=='undefined'?ROUTE_CONTROL_START_LABEL:'начала контроля')+': '+r.overdue.length+'.</p>':'')+'</details></section>';
 }
 function problems(data,rows,pdz){
@@ -214,8 +216,7 @@ function problems(data,rows,pdz){
  arr(pdz?.rows).filter(x=>n(x.overdue)>0).slice(0,2).forEach(x=>list.push({title:'Проверить погашение: '+x.client_name,note:[x.manager_name,dateLabel(pdz.report_date),x.days_overdue+' дней просрочки'].join(' · '),amount:money(x.overdue),page:'debt',client:x.client_id}));
  const tri=rows.find(x=>x.kind==='triovist');
  if(tri){
-  if(tri.actual===null)list.push({title:'Триовист: нет продаж за выбранный месяц',note:'План '+money(tri.plan)+' · требуется проверить импорт в исходном разделе',amount:'Нет факта',page:'triovist'});
-  else if(!tri.plan)list.push({title:'Триовист: план месяца не задан',note:'Факт '+money(tri.actual)+' · проверьте сохранённые планы',amount:'Без плана',page:'triovist'});
+  if(tri.actual!==null&&!tri.plan)list.push({title:'Триовист: план месяца не задан',note:'Факт '+money(tri.actual)+' · проверьте сохранённые планы',amount:'Без плана',page:'triovist'});
  // A monthly target below 100% before month end is not evidence of a missed target.
  }
  const overdue=overdueTasks(data);
@@ -239,9 +240,10 @@ function paint(root,html){
 function refreshNotice(){
  const stale=Object.keys(slots()).filter(k=>slots()[k].data&&(slots()[k].loading||slots()[k].error||Date.now()-slots()[k].at>=TTL));
  const errors=Object.keys(slots()).filter(k=>slots()[k].error);
+ const taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
  const names={sales:'Продажи',triovist:'Триовист',pdz:'ПДЗ',receipts:'Поступления'};
- if(!stale.length&&!errors.length&&!state.coreTimedOut)return '';
- return '<div class="cc-panel cc-refresh-note" role="status">'+(stale.length?'<span>Показаны последние данные'+(errors.length?'. Обновить не удалось.':'. Обновляю…')+'</span>':'')+(errors.length||state.coreTimedOut?'<span>'+esc(errors.map(k=>names[k]).concat(state.coreTimedOut?['Задачи и маршруты']:[]).join(', '))+': источник временно недоступен. </span><button type="button" class="cc-btn" data-cc-refresh>Повторить загрузку</button>':'')+'</div>';
+ if(!stale.length&&!errors.length&&!state.coreTimedOut&&!taskError)return '';
+ return '<div class="cc-panel cc-refresh-note" role="status">'+(stale.length?'<span>Показаны последние данные'+(errors.length?'. Обновить не удалось.':'. Обновляю…')+'</span>':'')+(errors.length||state.coreTimedOut||taskError?'<span>'+esc(errors.map(k=>names[k]).concat(state.coreTimedOut?['Задачи и маршруты']:taskError?['Задачи']:[]).join(', '))+': источник временно недоступен. </span><button type="button" class="cc-btn" data-cc-refresh>Повторить загрузку</button>':'')+'</div>';
 }
 function render(){
  if(!active())return;resetActor();const root=mount();if(!root)return;
@@ -255,8 +257,8 @@ function render(){
  const coverage=triAllowed()?'Команда Витебска и Триовист':boss()?'Команда Витебска · в пределах ваших прав':'Мои результаты · '+profile().name;
  const dates=Array.from({length:12},(_,i)=>{const dt=new Date(monthNow()+'-01T12:00:00');dt.setMonth(dt.getMonth()-i);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');});
  const metrics=planCard(amount,plan,allSalesReady);
- const overdue=overdueTasks(data),triRow=rows.find(x=>x.kind==='triovist');
- const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Рабочие задачи на '+dateLabel(day()):coreMessage(['tasks','absences']),'tasks')+
+ const overdue=overdueTasks(data),triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
+ const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Рабочие задачи на '+dateLabel(day()):taskError||coreMessage(['tasks','absences']),'tasks')+
   card('Поступления · '+monthLabel(state.month),compact(receipt?.amount),receipt?(receipt.count?'BYN · последний документ '+dateLabel(String(receipt.latest).slice(0,10)):'За выбранный месяц документов нет'):slotMessage('receipts'),'payments')+
   card('Просроченная задолженность',compact(pdz?.report_date?pdz.metrics?.amount:null),pdz?.report_date?'BYN · отчёт '+dateLabel(pdz.report_date):pdz?.no_data?'Отчётов ПДЗ пока нет':slotMessage('pdz'),'debt');
  const tierDetails=triRow&&triRow.actual!==null&&n(triRow.plan)>0
@@ -271,7 +273,7 @@ function render(){
  const html='<header class="cc-head"><div><div class="cc-kicker">Обзор работы</div><h2>Центр управления</h2><p class="cc-muted">'+esc(coverage)+'</p></div><div class="cc-controls"><label for="cc-month">Продажи<select id="cc-month" data-cc-month>'+dates.map(m=>'<option value="'+m+'"'+(m===state.month?' selected':'')+'>'+esc(monthLabel(m))+'</option>').join('')+'</select></label><button class="cc-btn" type="button" data-cc-refresh>Обновить</button></div></header>'+
  '<div class="cc-metrics">'+metrics+'</div>'+
  '<section class="cc-panel cc-year-panel"><div class="cc-panel-head"><h3>Продажи с начала года · '+state.month.slice(0,4)+' / '+(Number(state.month.slice(0,4))-1)+'</h3></div><div id="cc-year-chart" data-year="'+state.month.slice(0,4)+'"><p class="cc-muted">Загружаю годовую динамику…</p></div></section>'+
- '<section class="cc-panel cc-sales-plan"><div class="cc-panel-head"><h3>План и факт продаж</h3><span class="cc-muted">'+esc(monthLabel(state.month))+'</span></div>'+planChart(rows)+(kpi?.latest_sales_month&&state.month>kpi.latest_sales_month?'<p class="cc-muted">Продажи за выбранный месяц ещё не загружены.</p>':'')+(!allSalesReady?'<p class="cc-muted">Всего · неполные данные</p>':'')+tierDetails+action('Открыть продажи','sales')+'</section>'+
+ '<section class="cc-panel cc-sales-plan"><div class="cc-panel-head"><h3>План и факт продаж</h3><span class="cc-muted">'+esc(monthLabel(state.month))+'</span></div>'+planChart(rows)+(kpi?.latest_sales_month&&state.month>kpi.latest_sales_month?help('Отчёт 1С','Продажи за выбранный месяц ещё не загружены.'):'')+(!allSalesReady?'<p class="cc-muted">Всего · неполные данные</p>':'')+tierDetails+action('Открыть продажи','sales')+'</section>'+
  '<div class="cc-metrics cc-work-metrics">'+workMetrics+'</div>'+
  '<section class="cc-panel" id="cc-issues"><div class="cc-panel-head"><h3>Требует решения</h3><span class="cc-muted">'+issues.length+' подтверждённых вопросов</span></div>'+issuesHTML+'</section>'+
  routeBlock(data).replace('class="cc-panel"','class="cc-panel cc-route-panel"')+
@@ -288,7 +290,7 @@ function mount(){
 function onClick(e){
  const helpSummary=e.target.closest?.('#cc-home-help > summary');if(helpSummary?.tagName==='SUMMARY'&&active()){e.preventDefault();toggleHomeHelp(helpSummary.parentElement);return;}
  const b=e.target.closest?.('button');if(!b||!active())return;
- if(b.hasAttribute('data-cc-refresh')){void w.RESANTA_TASKS_ROUTE_V4?.refresh?.();load(true);return;}
+ if(b.hasAttribute('data-cc-refresh')){w.RESANTA_TASKS_ROUTE_V4?.ensure?.(true);load(true);return;}
  if(b.hasAttribute('data-cc-checks')){void loadChecks();return;}
  if(b.hasAttribute('data-cc-more')){const key=b.dataset.ccMore;if(!['vip','promotions','tasks','clients','noMaster'].includes(key))return;checks.limits=checks.limits||{};checks.limits[key]=(checks.limits[key]||10)+10;scheduleRender();return;}
  if(b.hasAttribute('data-cc-legacy')){state.legacy=!state.legacy;painted.clear();if(state.legacy)legacyBuild?.();render();return;}

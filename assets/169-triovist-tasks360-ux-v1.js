@@ -66,7 +66,7 @@ function stat(key,label,n,sub){
 function managerSummary(tasks,who,name){
  const mine=tasks.filter(t=>String(t.dataset.manager||'').toLowerCase()===who),total=mine.length;
  const done=mine.filter(t=>t.dataset.status==='verified').length;
- return '<div class="tm360-manager"><b>'+escapeHtml(name)+'</b><p><strong>'+q(total)+'</strong> рабочих задач · подтверждено '+q(done)+'</p>'+
+ return '<div class="tm360-manager"><b>'+escapeHtml(name)+'</b><p><strong>'+q(total)+'</strong> задач · подтверждено '+q(done)+'</p>'+
  (isManager()?'':'<button type="button" data-tm360-filter="total" data-tm360-owner="'+escapeHtml(who)+'">Показать задачи менеджера</button>')+'</div>';
 }
 function disableLegacyGenerator(){
@@ -117,7 +117,7 @@ function enhance(){
     if(manager)manager.value=queue.dataset.tm360Owner||'all';
     if(search)search.value='';
     if(status){
-     status.value=queue.dataset.tm360Filter==='total'?'work':'bucket:'+queue.dataset.tm360Filter;
+     status.value=queue.dataset.tm360Filter==='total'?'all':'bucket:'+queue.dataset.tm360Filter;
      status.dispatchEvent(new Event('change',{bubbles:true}));
     }
     openWorkList(r);

@@ -17,7 +17,7 @@ test('OSM and Yandex route viewers contain valid JS after fix',()=>{
 for(const [label,html] of [['OpenStreetMap',OSM],['Yandex',YANDEX]]){
  test(label+': unverified coordinates are not a claim that the manager was absent',()=>{
   assert.match(html,/Геозона ТТ не выверена/);
-  assert.match(html,/Трек может существовать/);
+  assert.match(html,label==='Yandex'?/Трек менеджера отображается по полученным GPS-данным/:/Трек может существовать/);
   assert.match(html,/const missing=plans\.filter/);
   assert.match(html,/coordWarning/);
  });

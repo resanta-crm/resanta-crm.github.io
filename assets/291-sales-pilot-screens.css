@@ -30,3 +30,5 @@
 #page-vip:has(#vip-date-range-v236434):not(.vip-exact-results) :is(#vip-list,#vip-empty,#vip-decliners-block){display:none!important}
 #page-vip #vip-range-host:empty{display:none}
 #page-falling.f360-installed > div:first-child > div:first-child:has(.page-title){display:none}
+
+#page-vip #vip-decliners-block{display:none!important}

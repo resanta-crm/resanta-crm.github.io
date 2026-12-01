@@ -10,8 +10,7 @@ const EXCLUDED=new Set(['cancelled','not_relevant']);
 const FINAL=new Set(['verified','partial','not_achieved','cancelled','not_relevant']);
 const WORKING=new Set(['new','accepted','in_progress','waiting_21vek']);
 const CHECKING=new Set(['awaiting_check','submitted']);
-const QUEUE_LABELS={work:'В работе (все этапы)',approval:'На согласовании',checking:'На проверке',late:'Просрочено'};
-const QUEUE_STATUSES=new Set(['pending_approval',...CHECKING,'overdue']);
+const CAN_CLOSE=new Set(['accepted','in_progress','waiting_21vek','awaiting_check','submitted','overdue']);
 const STATUS={pending_approval:'На согласовании',new:'Новая',accepted:'Принята',in_progress:'В работе',waiting_21vek:'Ожидает 21vek',awaiting_check:'Ожидает проверки',partial:'Частично выполнена',verified:'Выполнена и подтверждена',not_achieved:'Не выполнена',overdue:'Просрочена',cancelled:'Отменена / заменена',not_relevant:'Неактуальна'};
 let renderSeq=0,monthNotice=null;
 let selected='',busy=false,lastKey='',lastAt=0,lastPack=null,packFlight=null,packFlightKey='',extrasFlight=null,extrasKey='',privateLogic=null,privateLogicOpen=false;
@@ -37,6 +36,7 @@ function businessDate(){
  return ['year','month','day'].map(type=>parts.find(part=>part.type===type).value).join('-');
 }
 function taskBucket(task,today){
+ if(task.director_closed_at)return 'closed';
  const status=String(task.status||'');
  if(status==='pending_approval')return 'approval';
  if(CHECKING.has(status))return 'checking';
@@ -310,20 +310,22 @@ function taskStockHtml(items){
   +'</div></div>'
 }
 function resultBox(t){if(isBrainstormTask(t))return brainResultHtml(t);if(t.target_revenue==null&&t.result_revenue==null)return '<div class="tm51-result">Автопроверка результата ещё не выполнялась.</div>';const ratio=t.result_ratio==null?'—':num(t.result_ratio).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%',ctx=taskCtx(t),lp=ctx?.listing_progress||{},lt=Number(ctx?.listing_action_total||lp?.total||0),ld=Number(ctx?.listing_completed_count||lp?.completed||0),lu=Number(ctx?.listing_unknown_count||lp?.unknown||0),listing=lt?(' · листинг <b>'+ld+'/'+lt+'</b>'+(lu?' · без свежего снимка '+lu:'')):'',rule=lt?'<div class="tm51-note"><b>Полное выполнение:</b> денежная цель + все '+lt+' зафиксированных SKU по листингу. На закрытии месяца берётся последний снимок парсера в финальные 72 часа.</div>':'';return `<div class="tm51-result"><b>Автоматическая проверка:</b> старт ${money(t.baseline_revenue)} → факт <b>${money(t.result_revenue)}</b> → цель ${money(t.target_revenue)} · продажи <b>${ratio}</b>${listing}<div class="tm51-note">${esc(t.result_source||'Продажи 21vek')}${t.result_checked_at?' · проверено '+new Date(t.result_checked_at).toLocaleString('ru-RU'):''}</div>${rule}</div>`}
-function taskButtons(t){const s=String(t.status||''),past=getMonth()<curMonth(),out=[];if(isLeader()){if(s==='pending_approval'&&isPayushin())out.push(['approve','✅ Согласовать','primary']);if(isPayushin()&&isBrainstormTask(t)&&s==='awaiting_check')out.push(['verify_listing','✅ Проверить объём и листинг','primary']);if(past&&s!=='verified'&&s!=='cancelled'&&s!=='not_relevant')out.push(['not_relevant','Исключить как неактуальную','']);else if(!past&&!FINAL.has(s)){out.push(['not_relevant','Неактуальна','']);out.push(['cancel','Отменить',''])}}else if(!past&&String(t.manager_email||'').toLowerCase()===email()){if(s==='new')out.push(['accept','Принять','primary']);if(s==='accepted')out.push(['start','Начать','primary']);if(['in_progress','partial','overdue'].includes(s))out.push(['waiting_21vek','Ожидаю 21vek','']);if(['in_progress','waiting_21vek','partial','overdue'].includes(s))out.push(['submit_check','Отправить на проверку','primary']);if(!FINAL.has(s))out.push(['comment','Комментарий',''])}return out.map(x=>`<button class="${x[2]}" data-tm51-action="${x[0]}" data-task-id="${esc(t.id)}">${x[1]}</button>`).join('')}
+function taskButtons(t){if(t.director_closed_at)return '';const s=String(t.status||''),past=getMonth()<curMonth(),out=[];if(isLeader()){if(s==='pending_approval'&&isPayushin())out.push(['approve','✅ Согласовать','primary']);if(isPayushin()&&isBrainstormTask(t)&&s==='awaiting_check')out.push(['verify_listing','✅ Проверить объём и листинг','primary']);if(CAN_CLOSE.has(s))out.push(['close_task','Закрыть задачу',s==='awaiting_check'&&isBrainstormTask(t)?'':'primary']);
+ if(s==='pending_approval'||s==='new')out.push(['not_relevant','Исключить','']);}else if(!past&&String(t.manager_email||'').toLowerCase()===email()){if(s==='new')out.push(['accept','Принять','primary']);if(s==='accepted')out.push(['start','Начать','primary']);if(['in_progress','partial','overdue'].includes(s))out.push(['waiting_21vek','Ожидаю 21vek','']);if(['in_progress','waiting_21vek','partial','overdue'].includes(s))out.push(['submit_check','Отправить на проверку','primary']);if(!FINAL.has(s))out.push(['comment','Комментарий',''])}return out.map(x=>`<button class="${x[2]}" data-tm51-action="${x[0]}" data-task-id="${esc(t.id)}">${x[1]}</button>`).join('')}
 function taskHtml(t,today){
  const items=taskItems(t),s=String(t.status||''),bucket=taskBucket(t,today);
  const samples=taskCtx(t).listing_samples;
  const listingSkus=Array.isArray(samples)?samples.map(x=>x.sku):[];
- const hasListing=listingItems(items).length>0||Number(taskCtx(t)?.listing_problem_count||0)>0;return `<div class="tm51-task" data-manager="${esc(String(t.manager_email||'').toLowerCase())}" data-status="${esc(s)}" data-bucket="${bucket}" data-excluded="${EXCLUDED.has(s)?'1':'0'}" data-search="${esc([t.title,t.group_name,t.manager_name,t.task_text,...listingSkus,...items.flatMap(x=>[x.sku,x.product_name,x.listing_target])].join(' ').toLowerCase())}"><div class="tm51-task-head"><div><div class="tm51-title">${esc(t.title||'Задача')}</div><div class="tm51-pills"><span class="tm51-pill tm51-status-${esc(s)}">${esc(STATUS[s]||s)}</span><span class="tm51-pill">${esc(t.manager_name||managerName(t.manager_email))}</span><span class="tm51-pill">${esc(t.group_name||'Без группы')}</span>${hasListing?'<span class="tm51-pill" style="background:#dcfce7;color:#166534">📈 Листинг ↑</span>':''}<span class="tm51-pill${bucket==='late'?' tm51-status-overdue':''}">${bucket==='late'?'Срок истёк ':'до '}${dateLabel(t.due_date)}</span></div></div></div>${resultBox(t)}${taskListingHtml(t,items)}<details class="tm51-details"><summary style="cursor:pointer;font-weight:800">Подробности задачи и комментарии</summary><div style="margin-top:7px"><b>Что сделать:</b><br>${esc(t.task_text||'—').replace(/\n/g,'<br>')}</div>${t.expected_result?`<div style="margin-top:7px"><b>Ожидаемый результат:</b><br>${esc(t.expected_result)}</div>`:''}${t.result_summary?`<div style="margin-top:7px"><b>Последняя проверка:</b><br>${esc(t.result_summary)}</div>`:''}${t.manager_comment?`<div style="margin-top:7px"><b>Комментарий менеджера:</b><br>${esc(t.manager_comment)}</div>`:''}${t.leader_comment?`<div style="margin-top:7px"><b>Комментарий руководителя:</b><br>${esc(t.leader_comment)}</div>`:''}${items.length?`<div style="margin-top:7px"><b>Приоритетные SKU:</b> ${items.slice(0,12).map(x=>esc(x.sku||x.product_name||'—')).join(', ')}</div>`:''}${taskListingDetails(t,items)}${taskStockHtml(items)}</details><div class="tm51-actions" style="margin-top:8px">${taskButtons(t)}</div></div>`}
+ const hasListing=listingItems(items).length>0||Number(taskCtx(t)?.listing_problem_count||0)>0;return `<div class="tm51-task" data-manager="${esc(String(t.manager_email||'').toLowerCase())}" data-status="${esc(s)}" data-bucket="${bucket}" data-closed="${t.director_closed_at||s==='verified'||s==='not_achieved'||s==='partial'&&getMonth()<curMonth()?'1':'0'}" data-excluded="${EXCLUDED.has(s)?'1':'0'}" data-search="${esc([t.title,t.group_name,t.manager_name,t.task_text,...listingSkus,...items.flatMap(x=>[x.sku,x.product_name,x.listing_target])].join(' ').toLowerCase())}"><div class="tm51-task-head"><div><div class="tm51-title">${esc(t.title||'Задача')}</div><div class="tm51-pills"><span class="tm51-pill tm51-status-${esc(s)}">${esc(t.director_closed_at?'Закрыта руководителем':STATUS[s]||s)}</span><span class="tm51-pill">${esc(t.manager_name||managerName(t.manager_email))}</span><span class="tm51-pill">${esc(t.group_name||'Без группы')}</span>${hasListing?'<span class="tm51-pill" style="background:#dcfce7;color:#166534">📈 Листинг ↑</span>':''}<span class="tm51-pill${bucket==='late'?' tm51-status-overdue':''}">${t.director_closed_at?'Закрыта '+dateLabel(t.director_closed_at):`${bucket==='late'?'Срок истёк ':'до '}${dateLabel(t.due_date)}`}</span></div></div></div>${resultBox(t)}${taskListingHtml(t,items)}<details class="tm51-details"><summary style="cursor:pointer;font-weight:800">Подробности задачи и комментарии</summary><div style="margin-top:7px"><b>Что сделать:</b><br>${esc(t.task_text||'—').replace(/\n/g,'<br>')}</div>${t.expected_result?`<div style="margin-top:7px"><b>Ожидаемый результат:</b><br>${esc(t.expected_result)}</div>`:''}${t.result_summary?`<div style="margin-top:7px"><b>Последняя проверка:</b><br>${esc(t.result_summary)}</div>`:''}${t.manager_comment?`<div style="margin-top:7px"><b>Комментарий менеджера:</b><br>${esc(t.manager_comment)}</div>`:''}${t.leader_comment?`<div style="margin-top:7px"><b>Комментарий руководителя:</b><br>${esc(t.leader_comment)}</div>`:''}${items.length?`<div style="margin-top:7px"><b>Приоритетные SKU:</b> ${items.slice(0,12).map(x=>esc(x.sku||x.product_name||'—')).join(', ')}</div>`:''}${taskListingDetails(t,items)}${taskStockHtml(items)}</details><div class="tm51-actions" style="margin-top:8px">${taskButtons(t)}</div></div>`}
 function applyFilters(root){
  const manager=root.querySelector('#tm51-manager')?.value||'all';
  const status=root.querySelector('#tm51-status')?.value||'work';
  const search=String(root.querySelector('#tm51-search')?.value||'').trim().toLowerCase();
  let hasMatches=false;
  root.querySelectorAll('.tm51-task').forEach(row=>{
-  const statusOk=status==='all'||(status==='work'&&row.dataset.excluded!=='1')||
-   (status==='archive'&&row.dataset.excluded==='1')||status==='bucket:'+row.dataset.bucket||row.dataset.status===status;
+  const eligible=row.dataset.excluded!=='1';
+  const statusOk=(status==='all'&&eligible)||(status==='work'&&eligible&&row.dataset.closed!=='1')||
+   (status==='closed'&&row.dataset.closed==='1')||(status==='archive'&&!eligible)||status==='bucket:'+row.dataset.bucket;
   const visible=(manager==='all'||row.dataset.manager===manager)&&statusOk&&(!search||String(row.dataset.search||'').includes(search));
   row.style.display=visible?'block':'none';
   if(visible)hasMatches=true;
@@ -391,14 +393,13 @@ async function render(force=false){
  const past=m<curMonth();
  const close=isLeader()&&past?(pack.summary?.managers||[]).filter(row=>!row.closed&&num(row.open)===0):[];
  const today=businessDate();
- const states=[...new Set(visible.map(t=>String(t.status||'')).filter(Boolean))].sort();
  r.innerHTML=`<div class="tm51-top">
   <div class="tm51-heading"><h3>Задачи ИИ · ${esc(monthLabel(m))}</h3><span class="tm51-help"><button type="button" aria-label="Какие задачи видны за месяц" aria-describedby="tm51-visibility-tip">*</button><span id="tm51-visibility-tip" class="tm51-tip" role="tooltip">Руководитель видит задачи обоих менеджеров. Менеджер видит только свои задачи.</span></span></div>
   <div class="tm51-nav"><button data-tm51="prev" aria-label="Предыдущий месяц">‹</button><span class="tm51-month">${esc(monthLabel(m))}</span><button data-tm51="next" aria-label="Следующий месяц" ${m>=curMonth()?'disabled':''}>›</button><button data-tm51="now">Текущий месяц</button><button class="primary" data-tm51="refresh">Обновить задачи месяца</button></div>
  </div>
  <div class="tm51-month-feedback" role="status" aria-live="polite"></div>
  ${close.length?`<div class="tm51-actions">${close.map(row=>`<button type="button" data-tm51-close="${esc(row.manager_email)}">Закрыть месяц · ${esc(row.manager_name||managerName(row.manager_email))}</button>`).join('')}</div>`:''}
- <div class="tm51-filters">${isLeader()?`<select id="tm51-manager"><option value="all">Оба менеджера</option>${MANAGERS.map(x=>`<option value="${x}">${managerName(x)}</option>`).join('')}</select>`:'<div></div>'}<select id="tm51-status"><option value="work">Рабочие задачи</option><option value="all">Все статусы</option><option value="archive">Отменённые / неактуальные</option>${Object.entries(QUEUE_LABELS).map(([key,label])=>`<option value="bucket:${key}">${label}</option>`).join('')}${states.filter(x=>!EXCLUDED.has(x)&&!QUEUE_STATUSES.has(x)).map(x=>`<option value="${esc(x)}">${esc(STATUS[x]||x)}</option>`).join('')}</select>
+ <div class="tm51-filters">${isLeader()?`<select id="tm51-manager"><option value="all">Оба менеджера</option>${MANAGERS.map(x=>`<option value="${x}">${managerName(x)}</option>`).join('')}</select>`:'<div></div>'}<select id="tm51-status" aria-label="Состояние задачи"><option value="work">Рабочие задачи</option><option value="closed">Закрытые</option><option value="archive">Отменённые и неактуальные</option><option value="all" hidden>Все рабочие и закрытые</option><option value="bucket:work" hidden>В работе и в срок</option></select>
   <input id="tm51-search" placeholder="Поиск: задача, подгруппа, SKU">
  </div>
  ${visible.map(task=>taskHtml(task,today)).join('')}
@@ -455,6 +456,14 @@ async function refreshMonth(){
  finally{busy=false}
 }
 async function taskAction(id,action,button){if(busy)return;busy=true;const oldText=button?.textContent||'',oldDisabled=!!button?.disabled;try{const payload={};
+ if(action==='close_task'){
+  if(!isLeader())throw Error('Закрыть задачу может руководитель');
+  const comment=prompt('Закрыть задачу? Можно записать итог обсуждения. Факт продаж останется по данным 1С.','');
+  if(comment===null)return;
+  if(button)button.disabled=true;
+  await rpc('triovist_director_close_task_v1',{p_task_id:id,p_comment:comment.trim()});
+  lastKey='';lastPack=null;await render(true);return;
+ }
  if(action==='approve'&&!isPayushin())throw Error('Согласование доступно только Паюшину');
  if(action==='verify_listing'){
   if(!isPayushin())throw Error('Проверка листинга доступна только Паюшину');

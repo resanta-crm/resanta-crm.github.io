@@ -2244,7 +2244,7 @@ install();
 (function(){
   'use strict';
   const VERSION='23.6.76';
-  const MAX_POINTS=15;
+  const MAX_POINTS=20;
   const MANAGERS=['Руднев','Ачинович','Шкуран'];
   const state={
     manager:'Руднев',date:'',type:'field',city:'',query:'',
@@ -2257,7 +2257,8 @@ install();
   const api=()=>window.RESANTA_MANUAL_ROUTE_API;
   const escM=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const normM=v=>String(v||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/gi,' ').trim();
-  const todayM=()=>String(window.TODAY||new Date().toISOString().slice(0,10)).slice(0,10);
+  const todayM=()=>String(window.TODAY||(typeof TODAY!=='undefined'?TODAY:'')||
+    new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())).slice(0,10);
   const ymM=()=>localStorage.getItem('crm_route_month_boss')||todayM().slice(0,7);
   const activeRow=r=>r&&!r.removed;
   const isVisited=r=>api()?.isVisitedRouteRow?.(r)||r?.visited===true||String(r?.visited||'').toLowerCase()==='true'||!!r?.linked_visit_id;
@@ -2524,7 +2525,7 @@ install();
     root.innerHTML='<b>Выбрано: '+total+' из '+MAX_POINTS+' · клиентских ТТ '+selected.length+' · сетевых '+networks.length+'</b>'
       +(selected.length?Object.entries(grouped).map(([c,ps])=>'<div style="padding:5px 0;border-top:1px solid #e2e9f4"><b>'+escM(c)+'</b> — '+ps.length+': '+ps.map(p=>escM(p.label)).join('; ')+'</div>').join(''):'')
       +(networks.length?'<div style="padding:5px 0;border-top:1px solid #BFDBFE;color:#1D4ED8"><b>🏬 Сети</b> — '+networks.map(n=>escM(n.network_name+' · '+n.city)).join('; ')+'</div>':'')
-      +(!total?'<div style="padding-top:6px;color:var(--sub)">Точки ещё не выбраны.</div>':'')+(total>MAX_POINTS?'<div style="color:var(--r);font-weight:700">Лимит 15 ТТ превышен.</div>':'');renderAdvice();
+      +(!total?'<div style="padding-top:6px;color:var(--sub)">Точки ещё не выбраны.</div>':'')+(total>MAX_POINTS?'<div style="color:var(--r);font-weight:700">Лимит '+MAX_POINTS+' ТТ превышен.</div>':'');renderAdvice();
   }
 
   function showReminder(){
@@ -2572,7 +2573,7 @@ install();
   }
   async function approveWorkflow(manager,ym){
     const {data:old,error:e0}=await db.from('route_month_workflow').select('*').eq('manager_name',manager).eq('route_month',ym).maybeSingle();if(e0)throw e0;
-    const now=new Date().toISOString(),row={...(old||{}),manager_name:manager,route_month:ym,status:'approved',office_weekday:Number(old?.office_weekday||1),max_points_day:15,updated_at:now,approved_by:currentProfile?.name||null,approved_at:now,boss_comment:'Маршрут составляет и изменяет руководитель вручную.'};
+    const now=new Date().toISOString(),row={...(old||{}),manager_name:manager,route_month:ym,status:'approved',office_weekday:Number(old?.office_weekday||1),max_points_day:MAX_POINTS,updated_at:now,approved_by:currentProfile?.name||null,approved_at:now,boss_comment:'Маршрут составляет и изменяет руководитель вручную.'};
     delete row.id;const {error}=await db.from('route_month_workflow').upsert(row,{onConflict:'manager_name,route_month'});if(error)throw error;
   }
 
@@ -2585,7 +2586,7 @@ install();
     const manager=state.manager,date=state.date,office=state.type==='office';
     if(!state.revision||manager!==state.loadedManager||date!==state.loadedDate||manager!==document.getElementById('mrl-manager').value||date!==document.getElementById('mrl-date').value){alert('Сначала откройте выбранный день.');return;}
     const selected=getPlans(manager).filter(p=>state.selected.has(pointId(p))),networks=networkForManager(manager).filter(n=>state.networkSelected.has(networkId(n))),total=selected.length+networks.length;
-    if(!office&&total>MAX_POINTS){alert('Снимите лишние точки: максимум 15 ТТ.');return;}
+    if(!office&&total>MAX_POINTS){alert('Максимум '+MAX_POINTS+' ТТ на день. Снимите лишние точки.');return;}
     const rows=office?[{client_name:'Офисный день',is_office_day:true,is_network_point:false,planned_start:'09:00:00',planned_end:'18:00:00',planned_minutes:540,sort_order:0}]:[...selected.map(p=>({kind:'client',city:pointCity(p),address:pointAddress(p),value:p})),...networks.map(n=>({kind:'network',city:n.city||'',address:n.address||'',value:n}))].sort((x,y)=>x.city.localeCompare(y.city,'ru')||x.address.localeCompare(y.address,'ru')).map((e,i,all)=>e.kind==='client'?rowFromPlan(e.value,manager,date,i,all.length):rowFromNetwork(e.value,manager,date,i,all.length));
     if(!confirm(manager+' · '+date+'\n'+(office?'Сохранить офисный день':total?'Сохранить '+total+' ТТ вместо прежнего состава этого дня':'Снять все непосещённые точки этого дня')+'?'))return;
     state.saving=true;setEditorBusy(true);const req={revision:state.revision,request_id:crypto.randomUUID(),rows};
@@ -2625,8 +2626,8 @@ install();
   window.resantaRouteAiPrepareV1=async function(request){
     if(currentProfile?.role!=='boss')throw new Error('Только для ДФ');
     const manager=String(request?.manager||''),date=String(request?.date||''),clientId=String(request?.clientId||'');
-    if(!MANAGERS.includes(manager)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<=todayM()||!clientId)
-      throw new Error('Нужны менеджер, будущая дата и клиент');
+    if(!MANAGERS.includes(manager)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<todayM()||!clientId)
+      throw new Error('Выберите менеджера, клиента и дату начиная с сегодняшнего дня');
     installBossUi();
     const c=(allClients||[]).find(c=>String(c.id)===clientId&&activeClientM(c)&&normM(c.manager_name)===normM(manager));
     if(!c)throw new Error('Клиент больше не закреплён за выбранным менеджером');
@@ -2635,8 +2636,12 @@ install();
     const {data:day,error}=await db.from('route_plans').select('id,city,is_office_day,is_network_point,removed,client_id,linked_client_ids,physical_point_id,physical_point_key').eq('manager_name',manager).eq('visit_date',date).limit(100);
     if(error)throw error;
     const active=(day||[]).filter(r=>!r.removed);
-    if(!active.some(r=>!r.is_office_day&&normM(r.city)===normM(city)))
-      throw new Error('На эту дату нет запланированной поездки в '+city);
+    const cityKey=window.RESANTA_ROUTE_AI_ACTION_V1?.cityKey||normM;
+    const containsClient=r=>String(r.client_id||'')===clientId||Array.isArray(r.linked_client_ids)&&r.linked_client_ids.map(String).includes(clientId);
+    if(active.length&&!active.some(r=>!r.is_office_day&&(cityKey(r.city)===cityKey(city)||containsClient(r))))
+      throw new Error('На эту дату запланирована поездка в другой город. Выберите другой день.');
+    if(!active.length&&!request.allowNewDay)
+      throw new Error('Маршрут дня изменился. Выберите актуальную дату.');
     if(active.some(r=>r.is_office_day))throw new Error('Указан офисный день');
     const mgr=document.getElementById('mrl-manager'),dt=document.getElementById('mrl-date'),type=document.getElementById('mrl-type');
     if(!mgr||!dt||!type)throw new Error('Ручной редактор ещё не готов');
@@ -2650,7 +2655,7 @@ install();
     if(!plan)throw new Error('Клиент не найден в актуальном перечне маршрута');
     const selectionKey=pointId(plan),old=state.selected.has(selectionKey);
     if(!old&&state.selected.size+state.networkSelected.size>=MAX_POINTS)
-      throw new Error('В выбранном дне уже 15 точек. Пересмотрите маршрут вручную');
+      throw new Error('В выбранном дне уже '+MAX_POINTS+' точек. Выберите другой день.');
     state.selected.add(selectionKey);
     state.city=pointCity(plan);
     state.query='';
@@ -2658,6 +2663,7 @@ install();
     renderCities();renderPoints();renderSummary();
     const status=document.getElementById('mrl-status');
     if(status)status.textContent='🤖 Предложение ИИ: '+c.name+' — '+city+' · '+date+'. Проверьте состав дня и нажмите «Сохранить и сразу отправить менеджеру». Пока маршрут не изменён.';
+    window.RESANTA_ROUTE_DIRECTOR_360_V1?.showPreparedDay(date,manager);
     document.getElementById('manual-route-lite')?.scrollIntoView({behavior:'smooth',block:'start'});
     return{manager,date,clientId,alreadySelected:old};
   };

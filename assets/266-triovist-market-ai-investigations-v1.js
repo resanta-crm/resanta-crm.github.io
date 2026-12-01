@@ -39,6 +39,7 @@ async function call(body){
 function css(){
  if(document.getElementById('tm266-css'))return;
  const s=document.createElement('style');s.id='tm266-css';s.textContent=[
+ '#tr14-panel [data-tm266-container]:not([data-tm266-explicit]){display:none!important}',
  '.tm266{margin:12px 0 0;border:1px solid var(--border);background:var(--bg);border-radius:12px;padding:14px;color:var(--text);font-family:inherit}',
  '.tm266 *{box-sizing:border-box}.tm266 h3{margin:0;font-size:16px;color:var(--text)}.tm266 h4{font-size:15px;color:var(--text);margin:0 0 9px}',
  '.tm266 header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}',
@@ -304,7 +305,7 @@ function showOutcome(reply=false){
 function renderSummary(){
  if(!summary?.isConnected)return;
  const counts=summaryData?.counts||{},entries=A(summaryData?.entries);
- const labels=[['awaiting_reply','Без ответа'],['awaiting_take','Взять в работу'],['in_progress','В работе'],
+ const labels=[['awaiting_reply','Ждут ответа'],['awaiting_take','Взять в работу'],['in_progress','В работе'],
   ['awaiting_analysis','Анализ ответа'],['submitted','На проверке'],['overdue','Напоминания']];
  const wasOpen=summary.querySelector('details')?.open;
  const rows=items=>items.map(item=>'<div class="tm266-summary-row"><div><strong>'+E(item.title||item.sku)+'</strong><small>'+
@@ -312,6 +313,7 @@ function renderSummary(){
   (item.overdue?' · срок прошёл':item.due_at?' · до '+E(dt(item.due_at)):'')+
   '</small></div><button type="button" data-tm266-queue-case="'+E(item.id)+'">Открыть</button></div>').join('');
  summary.innerHTML='<h3>Работа по позициям 21vek</h3>'+
+  (window.crmWorkspaceHelp?.('Что означает «Ждут ответа»','По позиции задан вопрос. Откройте её, чтобы увидеть вопрос, ответственного и срок.')||'')+
   (summaryError?'<p role="status">Не удалось обновить задачи 21vek.</p><button type="button" data-tm266-queue-retry>Повторить</button>':
    !summaryData?'<p role="status">Загружаю задачи 21vek…</p>':
    !entries.length?'<p class="note">Открытых разборов и задач нет.</p>':
@@ -352,6 +354,7 @@ function openQueueCase(id){
   const section=document.querySelector('#tr14-panel [data-tm266-container]');
   if(!section)return;
   cancel();
+  section.dataset.tm266Explicit='1';
   section.open=true;
   state.nextCase=id;
   mount();
@@ -399,6 +402,7 @@ document.addEventListener('input',e=>{
 },true);
 document.addEventListener('toggle',e=>{
  if(!e.target.matches?.('[data-tm266-container]'))return;
+ if(!e.target.open)delete e.target.dataset.tm266Explicit;
  if(e.target.open){
   mount();
   if(!state.busy&&replyPending(state.focus))refresh();
@@ -409,4 +413,5 @@ document.addEventListener('change',e=>{
  state.scope=e.target.value||'';render();
 },true);
 window.RESANTA_TRIOVIST_MARKET_AI_V1=Object.freeze({version:VERSION,mount,refresh,mountSummary,readOnlyParser:true,allActiveGroups:true});
+css();
 })();

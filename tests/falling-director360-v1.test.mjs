@@ -93,7 +93,7 @@ test('does not write sales, tasks, client records, routes, or invent recovered a
  assert.doesNotMatch(src,/\b(?:db|supabase)\.(?:from|rpc|insert|update|delete)\s*\(/);
  assert.doesNotMatch(src,/\bfetch\s*\(/);
  assert.match(src,/Причина не установлена/);
- assert.match(src,/Подтверждённых возвратов за выбранный месяц нет/);
+ assert.match(src,/За выбранный месяц возобновивших закупки нет/);
  assert.match(src,/Сопоставимые календарные периоды/);
 });
 test('falling-task detection distinguishes unrelated client tasks',()=>{
@@ -123,7 +123,7 @@ test('director dashboard renders exact KPI values and both years from known clie
  assert.match(html,/янв — окт 2025/);
  assert.match(html,/Тестовый Клиент А/);
  assert.match(html,/Тестовый Клиент Б/);
- assert.match(html,/Менеджеры · подтверждённый возврат/);
+ assert.match(html,/Менеджеры · возобновили закупки/);
  assert.ok(f.classes.has('f360-installed'));
  assert.equal(f.nodes['falling-list'].innerHTML,'EXISTING CLIENT DETAILS');
  assert.equal(f.nodes['falling-kpi'].innerHTML,'EXISTING KPI');

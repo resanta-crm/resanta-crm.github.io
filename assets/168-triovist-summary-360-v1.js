@@ -122,7 +122,7 @@ function styles(){
 function mount(){
  const p=page();if(!p)return null;styles();let box=el();
  if(!box){
-  box=document.createElement('section');box.id=ID;box.setAttribute('aria-label','Триовист · Сводка 360°');
+  box=document.createElement('section');box.id=ID;box.setAttribute('aria-label','Триовист · Сводка');
   const before=document.getElementById('tri-kpis');
   if(before?.parentElement===p)p.insertBefore(box,before);else p.appendChild(box);
   box.addEventListener('click',ev=>{
@@ -171,7 +171,7 @@ function briefing(d){
 function managers(d){
  return '<div class="t360-card"><div class="t360-head"><h3>👥 Менеджеры и товарные группы</h3><button data-tri360="section" data-value="sales">Все продажи</button></div><div class="t360-people">'+
  (d.managers.length?d.managers.map(x=>'<div class="t360-person"><b>'+esc(x.name)+'</b><p>Продажи: <strong>'+esc(fmt(x.cur))+'</strong></p><p>План: <strong>'+esc(x.plan==null?'Не задан':fmt(x.plan))+'</strong></p>'+
- (d.incomplete?'<p>Ноябрь не завершён</p>':(x.prev>0?'<p>Динамика: '+(x.cur>x.prev?'+':'')+percent((x.cur/x.prev-1)*100)+'</p>':''))+'</div>').join(''):'<p class="t360-note">Нет данных менеджеров по выбранному фильтру.</p>')+'</div></div>';
+ (d.incomplete?'<p>Месяц ещё открыт</p>':(x.prev>0?'<p>Динамика: '+(x.cur>x.prev?'+':'')+percent((x.cur/x.prev-1)*100)+'</p>':''))+'</div>').join(''):'<p class="t360-note">Нет данных менеджеров по выбранному фильтру.</p>')+'</div></div>';
 }
 function sourcePanel(d){
  const stock=String(state.sources?.stock?.snapshot_date||'').slice(0,10);
@@ -192,7 +192,7 @@ function render(){
  const pct=d.pct==null?'Не рассчитываем':(d.pct>0?'+':'')+percent(d.pct);
  const periodLabel=d.mode==='month'?'Выбранный месяц':d.mode==='ytd'?'С начала года':'Выбранный период';
  const last=closedData(d);
- root.innerHTML='<div class="t360-head"><div><h3 style="font-size:20px">Триовист · Сводка 360°</h3><div class="t360-note">Сохранили меню «Работа» и «Коммерция». Все действия — в прежних разделах.</div></div><b>'+esc(d.end)+' · '+periodLabel+'</b></div>'+
+ root.innerHTML='<div class="t360-head"><div><h3 style="font-size:20px">Триовист · Сводка</h3></div><b>'+esc(d.end)+' · '+periodLabel+'</b></div>'+
  (isPartial?'<div class="t360-warning">ℹ️ Месяц продолжается. Факт за ноябрь показываем отдельно; сравнение год к году — за последний завершённый месяц.</div>':'')+
  '<div class="t360-kpis">'+(isPartial&&d.mode==='month'?
  kpi('💰 Факт '+monthLabel(d.end),fmt(d.current),'Источник: продажи 1С','good')+

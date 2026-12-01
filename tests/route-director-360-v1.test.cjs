@@ -52,9 +52,9 @@ test('counts office day as filled, not as physical visit',()=>{
  assert.equal(s.filled,1);assert.equal(s.days['2026-11-03'].count,0);assert.equal(s.missing.length,1);
 });
 test('detects physical-point limit by distinct point rather than legal-entity rows',()=>{
- const p=Array.from({length:16},(_,i)=>route('r'+i,'c'+i,'2026-11-02','point'+i));
- const s=app('boss',p,Array.from({length:16},(_,i)=>client('c'+i))).api.snapshot();
- assert.equal(s.over,1);assert.equal(s.days['2026-11-02'].count,16);
+ const p=Array.from({length:21},(_,i)=>route('r'+i,'c'+i,'2026-11-02','point'+i));
+ const s=app('boss',p,Array.from({length:21},(_,i)=>client('c'+i))).api.snapshot();
+ assert.equal(s.over,1);assert.equal(s.days['2026-11-02'].count,21);
 });
 test('monthly planner exposes the selected day editor for office and field planning',()=>{
  const p=[route('a','a','2026-11-02'),route('b','b','2026-11-23')];
@@ -90,7 +90,7 @@ test('all-managers dashboard keeps independent daily capacity and office-day cou
  const s=app('boss',p,c).api.snapshot();
  assert.equal(s.days['2026-11-02'].count,20);
  assert.equal(s.days['2026-11-02'].maxLoad,10);
- assert.equal(s.over,0); // 20 total across two managers is not over the individual 15-point limit.
+ assert.equal(s.over,0); // 20 total across two managers is not over the individual 20-point limit.
  assert.equal(s.filled,3); // Mon: two managers, Tue: office day for one manager.
  assert.equal(s.working,42); // Two managers × 21 weekdays in Nov 2026.
  assert.equal(s.percent,100);

@@ -49,7 +49,7 @@ test('overview renders complete dashboard with existing sales and actionable sec
  const env=run();
  assert.equal(await env.window.RESANTA_TRIOVIST_SUMMARY360_V1.open(),true);
  const content=env.root.innerHTML;
- for(const title of ['Сводка 360°','Продажи','План','Год к году','Короткий ИИ-брифинг','Свежесть источников','Менеджеры','Триовист','задачам ИИ'])assert.ok(content.includes(title),title);
+ for(const title of ['Сводка','Продажи','План','Год к году','Короткий ИИ-брифинг','Свежесть источников','Менеджеры','Триовист','задачам ИИ'])assert.ok(content.includes(title),title);
  assert.ok(content.replace(/\u00a0/g,' ').includes('13 672,07'),'localized amount was not displayed');
  assert.ok(env.page.classList.contains('tri360-ready'));
 });

@@ -184,14 +184,14 @@ function visitPresentation(p,a){
     return{cls:'st-ok',title:'✅ Визит записан',note:'Посещение связано с маршрутом'};
   }
   if(state==='report_no_gps')return{cls:'st-warn',title:'⚠ Отчёт есть, GPS не подтвердил',note:(p.report_distance_to_tt??p.report_gps_distance)?'Расхождение '+dist(p.report_distance_to_tt??p.report_gps_distance):'Нужна проверка руководителя'};
-  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Отчёт о визите записан':'Геозона ТТ не выверена',note:'Трек может существовать без выверенной геозоны ТТ. Координаты торговой точки нужно уточнить.'};
+  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Отчёт о визите записан':'Геозона ТТ не выверена',note:'Уточните положение магазина в карточке этой ТТ, чтобы CRM могла сопоставить визит с GPS.'};
   return{cls:a?.workday_status==='active'?'st-muted':'st-bad',title:pendingText(a),note:'Отчёта и подтверждения посещения пока нет'};
 }
 function renderVisits(a){
   const plans=Array.isArray(a.planned_points)?a.planned_points:[];
   const missing=plans.filter(p=>String(p.state||'')==='no_coordinates'||!coord(p.lat,p.lng)).length;
    const warning=$('coordWarning');warning.classList.toggle('hide',!missing);
-   if(missing)warning.textContent='Нет выверенных координат · '+missing+' из '+plans.length+' ТТ.';
+   if(missing)warning.textContent='У '+missing+' из '+plans.length+' плановых ТТ нужно уточнить положение на карте. Трек менеджера отображается по полученным GPS-данным.';
    if(!plans.length){$('visits').innerHTML='<div class="muted">На этот день плановых ТТ нет.</div>';return;}
   $('visits').innerHTML=plans.map(p=>{
     const st=visitPresentation(p,a);

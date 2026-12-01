@@ -31,14 +31,16 @@ test('ABC SKU reconciliation displays R, and absent stock is not zero',()=>{
  assert.match(filters,/function abcLatestVitebskStock/);
  assert.match(filters,/window\.RESANTA_ABC360\?\.render\(\{scope,group,subgroup/);
 });
-test('ABC 360 stays confined to ABC page and retains existing task approvals and export',()=>{
+test('ABC 360 stays confined to ABC page and offers two exports and the shared calendar',()=>{
  assert.match(dash,/#page-abc\.abc360-on/);
  assert.match(dash,/id='abc360-root'/);
  assert.match(dash,/existing ABC \+ 1C/);
  assert.match(dash,/readOnly:true/);
  assert.doesNotMatch(dash,/db\.(?:from|rpc|insert|update|delete)\(/);
  assert.match(core,/function exportABCToCsv\(\)/);
- assert.match(index,/goPage\('tasks','Задачи ИИ'\)/);
+ assert.doesNotMatch(index,/goPage\('tasks','Задачи ИИ'\)/);
+ assert.match(index,/exportABCToXlsx/);
+ assert.match(filters,/controls\.monthCalendar\(dialog/);
  assert.match(index,/window\.abc360DebouncedSearch\?abc360DebouncedSearch\(\):renderABC\(\)/);
 });
 

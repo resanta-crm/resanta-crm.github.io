@@ -1,6 +1,6 @@
 /* RESANTA CRM v23.6.75 · ROUTE COVERAGE
  * Boss route editor sees every active client: Working + Potential, A/B/C/uncategorized.
- * Daily route stays capped at 15 stops.
+ * Daily route stays capped at 20 stops.
  * Monthly coverage truth: each assigned client is either in a physical route or has one monthly call task.
  * No polling. No MutationObserver. No schema changes.
  */
@@ -8,7 +8,7 @@
 'use strict';
 if(window.RESANTA_ROUTE_COVERAGE_V23675)return;
 
-const V='v23.6.75',MAX_DAY=15;
+const V='v23.6.75',MAX_DAY=20;
 
 function boss(){try{return currentProfile?.role==='boss'}catch(_){return false}}
 function activeClient(c){const s=String(c?.client_status||'').trim().toLowerCase();return !!c&&!c.is_archived&&(s==='рабочий'||s==='потенциальный')}

@@ -108,12 +108,17 @@ function calculate(item,state,targetDays){
 function stockBySku(state){const m=new Map();for(const x of Array.isArray(state?.stockItems)?state.stockItems:[]){const k=norm(x?.sku);if(k&&!m.has(k))m.set(k,x);}return m;}
 function truthSnapshot(state){return String(state?.stockMeta?.partner?.source_file||'').includes(SOURCE_MARK);}
 function removeLegacyBoxes(root){root?.querySelector('#tri-seasonal-stock-note-v2350')?.remove();root?.querySelector('#tri-seasonal-stock-error-v2350')?.remove();}
+function stockHelp(label,detail){
+  return window.crmWorkspaceHelp?.(label,detail,{floating:true})||'<details class="tri-note"><summary>'+esc(label)+'</summary>'+detail+'</details>';
+}
 function putNote(root,state,targetDays){
   if(!root)return;removeLegacyBoxes(root);let box=document.getElementById('tri-stock-truth-note-v2355');if(!box){box=document.createElement('div');box.id='tri-stock-truth-note-v2355';root.prepend(box);}
   if(!truthSnapshot(state)){
     box.className='tri-warning';box.innerHTML='<b>⚠ Рекомендации временно не считать окончательными.</b> Снимок 21vek загружен старым парсером, который смешивал «Статистика продаж» с «Продажи за 3 мес.» и мог учитывать весь товар в пути. <b>Загрузите файл 21vek заново один раз.</b> После загрузки источник будет отмечен '+esc(SOURCE_MARK)+'.';return false;
   }
-  const m=state?.stockMeta||{};box.className='tri-ok';box.innerHTML='<b>Рекомендация '+VERSION+' · проверенный снимок 21vek.</b> Продажи = только колонка «Продажи за 3 мес.». Доступно 21vek = свободно сейчас + свободно в пути. Прогноз CRM = темп 90 дней × сезонность будущего периода. Чехов: первые <b>'+CHEKHOV_RESERVE+' шт.</b> не учитываются. Горизонт: <b>'+targetDays+' дней</b>.<div class="tri-note" style="margin-top:4px">Снимки: 21vek '+esc(m?.partner?.snapshot_date||'—')+' · '+esc(m?.partner?.source_file||'—')+'; Витебск '+esc(m?.own?.report_date||'—')+'; Чехов '+esc(m?.chekhov?.snapshot_date||'—')+'.</div>';return true;
+  const m=state?.stockMeta||{};box.className='tri-note';box.innerHTML=stockHelp('Как считается рекомендуемый заказ','<p>Берём продажи за 90 дней и сезонность на следующие '+targetDays+
+    ' дней. Доступно 21vek · свободно сейчас и в пути. По Чехову оставляем резерв '+CHEKHOV_RESERVE+' шт.</p><p>Снимки · 21vek '+esc(m?.partner?.snapshot_date||'—')+
+    ', Витебск '+esc(m?.own?.report_date||'—')+', Чехов '+esc(m?.chekhov?.snapshot_date||'—')+'.</p>');return true;
 }
 function applyTruth(){
   if(!profile)return;const root=document.getElementById('tri-stock-table'),table=root?.querySelector('table.tri-stock-table');if(!root||!table)return;
@@ -122,10 +127,12 @@ function applyTruth(){
   const bySku=stockBySku(state),tbody=table.querySelector('tbody');if(!tbody)return;const rows=[...tbody.querySelectorAll('tr')];
   for(const tr of rows){const cells=tr.children;if(cells.length<14)continue;const skuText=cells[2]?.querySelector('b')?.textContent||cells[2]?.textContent||'',item=bySku.get(norm(skuText));if(!item)continue;const c=calculate(item,state,targetDays);
     cells[3].innerHTML='<b>'+qty(c.sales90)+'</b>';
-    cells[4].innerHTML='<b>'+qty(c.partnerAvailable)+'</b>'+(c.raw?'<div class="tri-note">свободно '+qty(c.raw.free_now)+' + свободно в пути '+qty(c.raw.free_in_transit)+'</div>':'<div class="tri-note">свободно сейчас + свободно в пути</div>');
+    cells[4].innerHTML='<b>'+qty(c.partnerAvailable)+'</b>'+stockHelp('Из чего складывается доступность 21vek',c.raw?'Свободно сейчас · '+qty(c.raw.free_now)+' шт.<br>Свободно в пути · '+qty(c.raw.free_in_transit)+' шт.':'Свободно сейчас и свободно в пути.');
     cells[6].innerHTML=c.stockDays==null?'—':one(c.stockDays);
     cells[8].innerHTML=qty(c.chekhovRaw)+'<div class="tri-note">доступно сверх 50: <b>'+qty(c.chekhovAvailable)+'</b></div>';
-    cells[9].innerHTML='<b>'+qty(c.recommended)+'</b><div class="tri-note">CRM прогноз '+qty(c.forecast)+' · сезон ×'+c.seasonRatio.toFixed(2)+' ('+c.seasonLevel+', наблюдений ≥'+qty(c.seasonMinObs)+')'+(c.raw&&c.raw.partner_forecast!=null?' · прогноз 21vek '+qty(c.raw.partner_forecast):'')+'</div><details class="tri-note"><summary style="cursor:pointer">Почему столько?</summary>'+esc(c.explanation)+'</details>';
+    cells[9].innerHTML='<b>'+qty(c.recommended)+'</b>'+stockHelp('Прогноз и сезонность',
+      '<p>Прогноз CRM · '+qty(c.forecast)+' шт. · сезон ×'+c.seasonRatio.toFixed(2)+' ('+esc(c.seasonLevel)+', наблюдений ≥'+qty(c.seasonMinObs)+')'+
+      (c.raw&&c.raw.partner_forecast!=null?' · прогноз 21vek '+qty(c.raw.partner_forecast):'')+'</p><p>'+esc(c.explanation)+'</p>');
     cells[10].innerHTML=qty(c.shipOwn);cells[11].innerHTML=qty(c.orderChekhov)+'<div class="tri-note">из доступных '+qty(c.chekhovAvailable)+'</div>';cells[12].innerHTML='<b>'+qty(c.uncovered)+'</b>';cells[12].className=c.uncovered>0?'tri-uncovered':'';tr.dataset.truthRecommended=String(c.recommended);
   }
   rows.sort((a,b)=>num(b.dataset.truthRecommended)-num(a.dataset.truthRecommended));for(const tr of rows)tbody.appendChild(tr);
