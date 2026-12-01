@@ -8,7 +8,7 @@
 if((/Android/i.test(navigator.userAgent||'')&&!root.__resantaAI360AndroidStaffOptIn)||root.crmAI360BranchUnifiedHandleV1)return;
 const SID='ba55dfe5-7e48-4f1f-b40e-674c7752fe1a';
 const ENDPOINT='crm-ai360-agent-v1';
-let history=[],memory={},pending=false,epoch=0,lastMode='',activeActor='';
+let history=[],memory={},pending=false,epoch=0,lastMode='',activeActor='',pendingRequest=null;
 // Approved role identities use the same semantic dialogue; server rechecks access.
 const allowed=()=>{
  const p=root.crmAI360StaffIdentityV1?.();
@@ -25,6 +25,23 @@ function localMonth(q){
  const year=/\b20\d{2}\b/.exec(q);
  return (year?year[0]:new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Minsk',year:'numeric'}).format(new Date()))+'-'+String(idx+1).padStart(2,'0');
 }
+function cancelTurn(){
+ const wasPending=pending;
+ if(wasPending){epoch++;pendingRequest?.abort();}
+ pendingRequest=null;pending=false;
+ return wasPending;
+}
+root.crmAI360BranchUnifiedCancelV1=cancelTurn;
+function rememberWorkspace(question,view){
+ if(!allowed())return;
+ const actor=root.crmAI360StaffIdentityV1?.()?.id;
+ if(activeActor&&activeActor!==actor)root.crmAI360BranchUnifiedResetV1?.();
+ activeActor=actor;
+ memory=root.crmAI360WorkspaceMemoryV1?.(memory,view.page)||{};
+ history=[...history,{role:'user',content:String(question).slice(0,800)},
+  {role:'assistant',content:view.message}].slice(-12);
+}
+root.crmAI360BranchUnifiedRecordWorkspaceV1=rememberWorkspace;
 root.crmAI360BranchUnifiedHandleV1=function(q,ui){
  if(!allowed()||!ui?.authorized?.())return false;
  const currentActor=root.crmAI360StaffIdentityV1?.()?.id;
@@ -36,12 +53,16 @@ root.crmAI360BranchUnifiedHandleV1=function(q,ui){
  if(root.__resantaLeraDialogueV2!==true&&memory?.domain&&/^(?:дальше|остальные|ещё|еще|продолж)/i.test(question))return false;
  if(pending){ui.show('Лера ещё отвечает на предыдущий вопрос.');return true;}
  pending=true;const run=++epoch,actor=root.crmAI360StaffIdentityV1?.()?.id;
+ const controller=typeof AbortController==='function'?new AbortController():null;
+ pendingRequest=controller;
+ const current=()=>run===epoch&&actor===root.crmAI360StaffIdentityV1?.()?.id&&allowed()&&ui.authorized();
  ui.setStatus?.('Лера обдумывает вопрос…');
  void (async()=>{
   try{
    const session=typeof root.crmEnsureFreshSessionV236166==='function'?
     await root.crmEnsureFreshSessionV236166(false):
     await db.auth.getSession().then(x=>x.data?.session);
+   if(!current())return;
    if(!session?.access_token)throw Error('not_authorized');
    const month=localMonth(question)||memory.month||null;
    const payload={action:'ask',question,history:history.slice(-12),memory:{...memory,month}};
@@ -50,22 +71,52 @@ root.crmAI360BranchUnifiedHandleV1=function(q,ui){
    if(screen?.meeting_context)payload.meeting_context=screen.meeting_context;
    const taskContext=window.RESANTA_TASKS_ROUTE_V4?.context?.();if(taskContext)payload.task_context=taskContext;
    if(root.__resantaLeraDialogueV2===true)payload.protocol='lera_dialogue_v2';
-   let result=await db.functions.invoke(ENDPOINT,{body:payload});
+   if(typeof root.crmAI360OpenWorkspaceV1==='function')payload.workspace_v1=true;
+   const options=controller?{body:payload,signal:controller.signal}:{body:payload};
+   let result=await db.functions.invoke(ENDPOINT,options);
+   if(!current())return;
    if(Number(result.error?.context?.status)===401&&typeof db.auth?.refreshSession==='function'){
      const actor=typeof currentUser!=='undefined'?currentUser?.id:null;
      const fresh=await db.auth.refreshSession();
-     if(fresh.data?.session?.access_token&&actor&&currentUser?.id===actor&&allowed()&&ui.authorized())
-       result=await db.functions.invoke(ENDPOINT,{body:payload});
+     if(fresh.data?.session?.access_token&&actor&&currentUser?.id===actor&&current())
+       result=await db.functions.invoke(ENDPOINT,options);
    }
    if(result.error){
     let code='';
     try{code=String((await result.error.context?.json?.())?.error||'');}catch{}
     throw Error(code||result.error.message||'dialog_unavailable');
    }
-   if(!allowed()||!ui.authorized()||run!==epoch||actor!==root.crmAI360StaffIdentityV1?.()?.id)return;
+   if(!current())return;
    const data=result.data;
    if(data?.protocol!=='lera_dialogue_v2')throw Error('agent_protocol_unavailable');
    const userRole=root.crmAI360StaffIdentityV1?.();
+   if(data.mode==='agent360_workspace_v1'){
+    if(data.route_tier!==userRole?.tier||!root.crmAI360OpenWorkspaceV1?.(data,{
+     ...ui,authorized:current,onWorkspace:view=>rememberWorkspace(question,view)
+    }))throw Error('workspace_unavailable');
+    return;
+   }
+   if(['route_task_prepare_v5','route_task_clarify_v5'].includes(data.mode)){
+    if(data.route_tier!==userRole?.tier||data.read_only!==true||data.created!==0||
+       data.requires_confirmation!==true||typeof data.answer!=='string')throw Error('invalid_route_answer');
+    if(data.mode==='route_task_prepare_v5'){
+     if(userRole.tier!=='branch_director'||!root.RESANTA_TASKS_ROUTE_V4?.openAgentRoute)throw Error('route_ui_unavailable');
+     await root.RESANTA_TASKS_ROUTE_V4.openAgentRoute(data);
+     if(!current())return;
+    }
+    memory={...memory,...data.memory};
+    history=[...history,{role:'user',content:question},{role:'assistant',content:data.answer}].slice(-12);
+    ui.show(data.answer);
+    return;
+   }
+   if(data.mode==='task_context_v4'){
+    if(data.route_tier!==userRole?.tier||data.read_only!==true||typeof data.answer!=='string'||!data.answer.trim())
+     throw Error('unverified_branch_dialog');
+    history=[...history,{role:'user',content:question},{role:'assistant',content:data.answer}].slice(-12);
+    ui.setStatus?.('Лера · разбор выбранной задачи');
+    ui.show(data.answer);
+    return;
+   }
    if(data?.mode==='agent360_action_request_v2'){
     if(data.protocol!=='lera_dialogue_v2'||data.route_tier!==userRole?.tier||data.requires_confirmation!==true||data.created!==0||data.read_only!==true||
       !root.crmAI360ActionPrepareV2?.(data.action_question,ui))throw Error('action_prepare_unavailable');
@@ -98,19 +149,21 @@ root.crmAI360BranchUnifiedHandleV1=function(q,ui){
    history=history.slice(-12);
    const directSource=data.answer_source==='met_norway_locationforecast'?'Лера · прогноз погоды':
     data.answer_source==='1c_field_sales'?'Лера · полевые продажи 1С':'';
-   ui.setStatus?.(directSource||'Проверено через CRM · '+String(data.as_of||'')+' · филиал Витебск');
+   const source=data.answer_verified===true?'Сверено с CRM':'Лера · анализ данных CRM';
+   ui.setStatus?.(directSource||[source,data.as_of,data.scope].filter(Boolean).join(' · '));
    ui.show(data.answer,{speechSummary:data.speech_summary});
   }catch(e){
-   if(allowed()&&ui.authorized()&&run===epoch&&actor===root.crmAI360StaffIdentityV1?.()?.id){
+   if(current()){
+    if(String(e?.message||e)==='workspace_unavailable'){ui.show('Не удалось открыть подходящий экран. Назови раздел CRM.');return;}
     ui.setStatus?.('Защищённая аналитика временно недоступна');
     ui.show('Не удалось получить проверенный ответ через общее ядро Леры ('+
       String(e?.message||'ошибка').slice(0,90)+'). Данные не придумываю.',{speak:false});
    }
-  }finally{if(run===epoch)pending=false;}
+  }finally{if(run===epoch){pendingRequest=null;pending=false;}}
  })();
  return true;
 };
 root.crmAI360BranchUnifiedIsPendingV1=()=>pending;
-root.crmAI360BranchUnifiedResetV1=()=>{epoch++;pending=false;history=[];memory={};lastMode='';};
+root.crmAI360BranchUnifiedResetV1=()=>{epoch++;pendingRequest?.abort();pendingRequest=null;pending=false;history=[];memory={};lastMode='';};
 root.addEventListener('pagehide',()=>root.crmAI360BranchUnifiedResetV1?.());
 })(window);

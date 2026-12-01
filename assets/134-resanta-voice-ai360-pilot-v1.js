@@ -19,6 +19,7 @@
   let lastDetailedResponse='';
   let feedbackTarget=null;
   let lastSubstantialAnswer='';
+  let lastAnswer=null;
   function briefVoiceText(message){
     const raw=String(message||'').replace(/\*\*/g,'').replace(/\s+/g,' ').trim();
     if(raw.length<=190)return raw;
@@ -135,6 +136,7 @@
   function answer(message,options={}) {
     addLine('РЕСАНТА AI',message);
     const text=String(message||'').trim();
+    if(text)lastAnswer={actor:window.crmAI360GreetingV1?.()?.id,text,options};
     if(text.length>220)lastSubstantialAnswer=text;
     // Detail-on-demand can display a full answer without forcing TTS.
     if(options?.noVoice===true){
@@ -226,6 +228,18 @@
     const input = String(raw || '').trim().slice(0, 2400);
     if (!input) return;
     addLine('Вы', input);
+    const control=window.crmAI360ConversationControlV1?.(input);
+    if(control==='stop'){stopAnswer();return;}
+    if(control==='repeat'){
+      const current=lastAnswer?.actor===window.crmAI360GreetingV1?.()?.id?lastAnswer:null;
+      if(current)answer(current.text,current.options);
+      else answer('В этом разговоре пока нечего повторить.');
+      return;
+    }
+    const question=window.crmAI360DialogueQuestionV1?.(input)??input;
+    const ui={answer,textStatus,authorized:visible,onWorkspace:view=>
+      window.crmAI360UnifiedRecordWorkspaceV1?.(question,view)};
+    window.crmAI360NavigationCancelV1?.();
     const normalized = input.toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/[!?.,]/g, ' ').replace(/\s+/g,' ').trim();
     let query = normalized.replace(/^(?:привет\s+)?(?:лера|ресанта|резанта|рясанта|рисанта)(?=\s|$)\s*/i, ' ').trim();
     // Short STT hypotheses like «Али» or «Алё» are treated as a wake query,
@@ -237,10 +251,10 @@
     }
     // Explicit tasks/CONNECT enter the signed human-confirmed action bridge.
     // Existing free conversation and CRM analysis remain on their working backend.
-    if(window.crmAI360ActionHandleV1?.(query,{answer,textStatus}))return;
+    if(window.crmAI360ActionHandleV1?.(question,ui)){window.crmAI360UnifiedCancelV1?.();return;}
     // Evidence-only GPS punctuality opens the existing GPS control, not a new CRM section.
     if(window.crmGPSFirstTTv1?.voiceHandle(query,{answer,textStatus}))return;
-    if(window.crmAI360NavigateV1?.(input,{answer,textStatus,authorized:()=>allowed()&&root?.hidden===false}))return;
+    if(window.crmAI360NavigateV1?.(input,ui)){window.crmAI360UnifiedCancelV1?.();return;}
     if(window.crmLprV1?.voice(query,{answer}))return;
     if(/^(?:(?:лера|ресанта)\s+)?(?:остановись|останови\s+(?:речь|озвучку)|хватит\s+говорить|замолчи)$/.test(query)){
       window.crmResantaVoiceStopV3?.();
@@ -255,7 +269,7 @@
     // Pending signed actions, stop commands and explicit navigation above keep
     // their existing behavior; no generic model path can commit a write.
     if(window.__resantaLeraDialogueV2===true&&
-       window.crmAI360UnifiedDialogHandleV1?.(query,{answer,textStatus}))return;
+       window.crmAI360UnifiedDialogHandleV1?.(question,ui))return;
     // The latest question «Хочешь подробнее?» belongs to the unified dialogue.
     // Handle yes/no/screen before legacy «read full answer» text patterns.
     if(typeof window.crmAI360UnifiedDialogFollowupV3==='function'){
@@ -314,7 +328,7 @@
       answer(openPage('markdown','Уценка')?'Открываю раздел «Уценка».':'Раздел «Уценка» сейчас недоступен.');return;
     }
     if (typeof window.crmAI360UnifiedDialogHandleV1 === 'function') {
-      try { if (window.crmAI360UnifiedDialogHandleV1(query, {answer, textStatus})) return; }
+      try { if (window.crmAI360UnifiedDialogHandleV1(question,ui)) return; }
       catch (e) { console.warn('AI360 unified conversation unavailable',e); }
     }
     // Optional sales/KPI dialogue. No background requests; director action only.
@@ -478,8 +492,19 @@
     ++state.manualSequence;clearTimeout(state.manualRestart);state.manualRestart=0;
     setWake(false); window.speechSynthesis?.cancel(); state.speaking=false;
     if(root){root.hidden=true;root.classList.remove('rva-mini');}
+    window.crmAI360UnifiedCancelV1?.();
+    window.crmAI360NavigationCancelV1?.();
+    lastAnswer=null;lastDetailedResponse='';lastSubstantialAnswer='';
     feedbackTarget=null;
     if(trigger)trigger.setAttribute('aria-expanded','false');
+  }
+  function stopAnswer(){
+    window.crmAI360UnifiedCancelV1?.();
+    window.crmAI360NavigationCancelV1?.();
+    window.crmResantaVoiceStopV3?.();
+    window.speechSynthesis?.cancel();
+    state.speaking=false;
+    textStatus('Ответ остановлен. Можно задать следующий вопрос.');
   }
   function mount() {
     if (state.mounted || !document.getElementById('app')) return;
@@ -638,10 +663,7 @@
       setWake(true);
     });
     muteBtn.addEventListener('click',()=>{state.silent=!state.silent;if(state.silent){window.speechSynthesis?.cancel();state.speaking=false;resumeWake();}updateButtons();});
-    root.querySelector('.rva-stop-audio')?.addEventListener('click',()=>{
-      window.crmResantaVoiceStopV3?.();
-      textStatus('Озвучка остановлена. Можно задать следующий вопрос.');
-    });
+    root.querySelector('.rva-stop-audio')?.addEventListener('click',stopAnswer);
     const submit=()=>{const q=field.value.trim(); if(!q)return;field.value=''; handleCommand(q);};
     root.querySelector('.rva-send').addEventListener('click',submit);
     root.querySelector('.rva-commands')?.addEventListener('click',()=>{

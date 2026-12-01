@@ -65,7 +65,8 @@ test('deployed role helpers and dialogue instructions remain identical',()=>{
 });
 test('staff panel displays detail but speaks only the provided short answer',()=>{
  const source=read('assets/144-resanta-ai360-branch-voice-v1.js');const start=source.indexOf('function show('),end=source.indexOf('function setStatus',start);const spoken=[],nodes=[];
- const ctx={panelVisible:()=>true,log:{appendChild:p=>nodes.push(p),scrollHeight:5},MAX_ANSWER:5000,document:{createElement:()=>({style:{}})},say:x=>spoken.push(x)};
+ const ctx={panelVisible:()=>true,role:()=>({id:'role-fixture'}),lastAnswer:null,
+  log:{appendChild:p=>nodes.push(p),scrollHeight:5},MAX_ANSWER:5000,document:{createElement:()=>({style:{}})},say:x=>spoken.push(x)};
  vm.runInNewContext(source.slice(start,end)+'\nthis.showAnswer=show;',ctx);
  ctx.showAnswer('Подробный отчёт на экране',{speechSummary:'Краткий итог голосом'});assert.equal(nodes[0].textContent,'Подробный отчёт на экране');assert.deepEqual(spoken,['Краткий итог голосом']);
 });

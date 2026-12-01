@@ -217,6 +217,33 @@ test('Lera uses the actual Triovist tabs mounted alongside its page',()=>{
  assert.match(f.answers[0],/Открыла раздел «Товарные группы Триовиста»/);
 });
 
+test('semantic navigation resolves a known display name and never widens the visible menu',()=>{
+ const f=commandFixture('manager');
+ f.addPage('clients');
+ f.addPage('payment-registry',{hidden:true});
+ const field=f.addControl('clients','#uc-search, #client-search');
+ const ui={answer:message=>f.answers.push(message)};
+ const open=f.window.crmAI360OpenWorkspaceV1;
+ const data={mode:'agent360_workspace_v1',protocol:'lera_dialogue_v2',
+  intent:'open_crm_workspace',read_only:true,answer_verified:false,created:0};
+ assert.equal(open({...data,workspace:{title:'Клиенты',search:'ООО «Могилёв»'}},ui),true);
+ assert.equal(field.value,'ООО «Могилёв»');
+ assert.deepEqual(f.opened,['clients']);
+ assert.equal(open({...data,workspace:{title:'Безналичная оплата',search:null}},ui),true);
+ assert.match(f.answers.at(-1),/недоступен/);
+ assert.deepEqual(f.opened,['clients']);
+ assert.equal(open({...data,created:1,workspace:{title:'Клиенты',search:null}},ui),false);
+ assert.equal(open({...data,workspace:{title:'https://example.com',search:null}},ui),false);
+});
+
+test('start and repeat controls are exact and preserve the original question',()=>{
+ const f=commandFixture();
+ assert.equal(f.window.crmAI360ConversationControlV1('Лера, стоп!'),'stop');
+ assert.equal(f.window.crmAI360ConversationControlV1('Лера: Повтори последний ответ'),'repeat');
+ assert.equal(f.window.crmAI360ConversationControlV1('Стоп продажам без договора'),'');
+ assert.equal(f.window.crmAI360DialogueQuestionV1('Привет, Лера: ООО «Ерёмин», 15:30?'),'ООО «Ерёмин», 15:30?');
+});
+
 test('staff sees available commands and cannot navigate to route approval or finance',()=>{
  const f=commandFixture('manager');
  f.addPage('tasks');

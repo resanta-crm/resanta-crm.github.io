@@ -3,7 +3,7 @@
 'use strict';
 if((/Android/i.test(navigator.userAgent||'')&&!(window.__resantaAI360AndroidDirectorOptIn===true&&window.Capacitor?.isNativePlatform?.()===true&&window.Capacitor?.getPlatform?.()==='android'))||window.crmAI360UnifiedDialogHandleV1)return;
 const ENDPOINT='crm-ai360-agent-v1';
-let history=[],memory={},pending=false,awaitingDetail=null,lastMode='',epoch=0,activeActor='';
+let history=[],memory={},pending=false,awaitingDetail=null,lastMode='',epoch=0,activeActor='',pendingRequest=null;
 // The verified owner always enters one agent; a URL parameter is not a rollout gate.
 window.__resantaLeraDialogueV2=['544fb1e2-ef70-44de-bc62-e0e1596a4bfc','a24954b8-2fe1-4852-b629-d8f351e1bd36'].includes(window.crmAI360GreetingV1?.()?.id);
 function allowed(){
@@ -35,6 +35,7 @@ function pretty(code){
   analysis_unavailable:'Ядро AI 360° не смогло подтвердить результат. Данные CRM не изменены. Попробуй уточнить вопрос.',
   ai_quota_exhausted:'Достигнуто ограничение обращений к OpenAI. Это не лимит микрофона.',
   route_ui_unavailable:'Не удалось открыть подготовку маршрута. Обновите страницу CRM; задачи ещё не созданы.',
+  workspace_unavailable:'Не удалось открыть подходящий экран. Назови раздел CRM.',
   agent_protocol_unavailable:'Единый агент сейчас недоступен. Обнови окно Леры и повтори запрос.',
   new_core_unavailable:'Единое ядро Леры временно недоступно. На старую аналитику не переключаюсь, чтобы не перепутать данные клиента.',
   sales_source_unavailable:'Продажи сейчас не удалось проверить. Повторите запрос позже.',
@@ -50,7 +51,7 @@ function followupKind(input){
  return '';
 }
 window.crmAI360UnifiedDialogFollowupV3=function(input,ui){
- if(!allowed()||pending||!awaitingDetail)return false;
+ if(!allowed()||activeActor!==window.crmAI360GreetingV1?.()?.id||pending||!awaitingDetail)return false;
  if(Date.now()-awaitingDetail.at>240000){awaitingDetail=null;return false;}
  const kind=followupKind(input);
  if(!kind)return false;
@@ -63,6 +64,24 @@ window.crmAI360UnifiedDialogFollowupV3=function(input,ui){
  history=history.slice(-12);
  return true;
 };
+function cancelTurn(){
+ const wasPending=pending;
+ if(wasPending){epoch++;pendingRequest?.abort();}
+ pendingRequest=null;pending=false;window.__resantaAI360PendingV1=false;awaitingDetail=null;
+ return wasPending;
+}
+window.crmAI360UnifiedCancelV1=cancelTurn;
+function rememberWorkspace(question,view){
+ if(!allowed())return;
+ const actor=window.crmAI360GreetingV1?.()?.id;
+ if(activeActor&&activeActor!==actor)window.crmAI360UnifiedDialogResetV1?.();
+ activeActor=actor;
+ awaitingDetail=null;
+ memory=window.crmAI360WorkspaceMemoryV1?.(memory,view.page)||{};
+ history=[...history,{role:'user',content:String(question).slice(0,800)},
+  {role:'assistant',content:view.message}].slice(-12);
+}
+window.crmAI360UnifiedRecordWorkspaceV1=rememberWorkspace;
 window.crmAI360UnifiedDialogHandleV1=function(text,ui){
  if(!allowed())return false;
  const currentActor=window.crmAI360GreetingV1?.()?.id;
@@ -73,7 +92,7 @@ window.crmAI360UnifiedDialogHandleV1=function(text,ui){
  if(!question)return false;
  if(window.crmAI360UnifiedDialogFollowupV3?.(question,ui))return true;
  // Navigation remains a local, explicit CRM UI operation.
- if(/^(?:открой|перейди|вернись|покажи раздел)(?:\s|$)/i.test(question)){
+ if(!window.crmAI360OpenWorkspaceV1&&/^(?:открой|перейди|вернись|покажи раздел)(?:\s|$)/i.test(question)){
    // Explicit navigation is a subject boundary. Don't carry Rudnev into Triovist.
    const name=question.toLocaleLowerCase('ru-RU').replace(/ё/g,'е');
    const client=/триовист|тривист|21\s*век|21vek/.test(name);
@@ -84,12 +103,16 @@ window.crmAI360UnifiedDialogHandleV1=function(text,ui){
  }
  if(pending){ui.answer('Лера ещё отвечает на предыдущий вопрос.');return true;}
  pending=true;const run=++epoch,actor=window.crmAI360GreetingV1?.()?.id;window.__resantaAI360PendingV1=true;
+ const controller=typeof AbortController==='function'?new AbortController():null;
+ pendingRequest=controller;
+ const current=()=>run===epoch&&actor===window.crmAI360GreetingV1?.()?.id&&allowed()&&ui.authorized?.()!==false;
  ui.textStatus(window.__resantaLeraDialogueV2===true?'Лера · единый агент · проверяю запрос…':'Лера обдумывает вопрос…');
  (async()=>{
   try{
    const session=typeof window.crmEnsureFreshSessionV236166==='function'
     ?await window.crmEnsureFreshSessionV236166(false)
     :await db.auth.getSession().then(x=>x?.data?.session);
+   if(!current())return;
    if(!session?.access_token)throw new Error('not_authorized');
    awaitingDetail=null;
    const payload={action:'ask',question,history:history.slice(-12),memory};
@@ -98,29 +121,39 @@ window.crmAI360UnifiedDialogHandleV1=function(text,ui){
    if(screen?.meeting_context)payload.meeting_context=screen.meeting_context;
    const taskContext=window.RESANTA_TASKS_ROUTE_V4?.context?.();if(taskContext)payload.task_context=taskContext;
    if(window.__resantaLeraDialogueV2===true)payload.protocol='lera_dialogue_v2';
+   if(typeof window.crmAI360OpenWorkspaceV1==='function')payload.workspace_v1=true;
+   const options=controller?{body:payload,signal:controller.signal}:{body:payload};
    // One verified backend only. Never silently downgrade to an older AI engine.
-   let result=await db.functions.invoke(ENDPOINT,{body:payload});
+   let result=await db.functions.invoke(ENDPOINT,options);
+   if(!current())return;
    // A stale browser JWT must not strand an otherwise valid conversation.
    // Retry only an explicit 401, only once, after Supabase refreshes this user's session.
    if(Number(result.error?.context?.status)===401&&typeof db.auth?.refreshSession==='function'){
      const actor=typeof currentUser!=='undefined'?currentUser?.id:null;
      const fresh=await db.auth.refreshSession();
-     if(fresh.data?.session?.access_token&&actor&&currentUser?.id===actor&&allowed())
-       result=await db.functions.invoke(ENDPOINT,{body:payload});
+     if(fresh.data?.session?.access_token&&actor&&currentUser?.id===actor&&current())
+       result=await db.functions.invoke(ENDPOINT,options);
    }
    if(Number(result.error?.context?.status)===404)
      throw new Error('new_core_unavailable');
    if(result.error)throw new Error(await errorCode(result.error));
    if(result.data?.error)throw new Error(String(result.data.error));
-   if(!allowed()||run!==epoch||actor!==window.crmAI360GreetingV1?.()?.id)return;
+   if(!current())return;
    const data=result.data||{};
    if(window.__resantaLeraDialogueV2===true&&data.protocol!=='lera_dialogue_v2')throw Error('agent_protocol_unavailable');
+   if(data.mode==='agent360_workspace_v1'){
+    if(data.route_tier!=='network_director'||!window.crmAI360OpenWorkspaceV1?.(data,{
+     ...ui,authorized:current,onWorkspace:view=>rememberWorkspace(question,view)
+    }))throw Error('workspace_unavailable');
+    return;
+   }
    if(['route_task_prepare_v5','route_task_clarify_v5'].includes(data.mode)){
     if(data.read_only!==true||data.created!==0||data.requires_confirmation!==true)throw Error('action_prepare_unavailable');
     memory={...memory,...data.memory};
     if(data.mode==='route_task_prepare_v5'){
      if(!window.RESANTA_TASKS_ROUTE_V4?.openAgentRoute)throw Error('route_ui_unavailable');
      await window.RESANTA_TASKS_ROUTE_V4.openAgentRoute(data);
+     if(!current())return;
     }
     ui.answer(data.answer);history.push({role:'user',content:question},{role:'assistant',content:data.answer});history=history.slice(-12);return;
    }
@@ -166,12 +199,12 @@ window.crmAI360UnifiedDialogHandleV1=function(text,ui){
    const voiceBrief=sourceWarning?sourceWarning+' '+brief:brief;
    const shortVoice=displayAnswer.length<=205?displayAnswer:(voiceBrief.length<=205?voiceBrief:'');
    ui.answer(displayAnswer,shortVoice?{speechSummary:shortVoice}:{fullVoice:true});
-  }catch(e){if(allowed()&&run===epoch&&actor===window.crmAI360GreetingV1?.()?.id)ui.answer(pretty(String(e?.message||e)));}
-  finally{if(run===epoch){pending=false;window.__resantaAI360PendingV1=false;}}
+  }catch(e){if(current())ui.answer(pretty(String(e?.message||e)));}
+  finally{if(run===epoch){pendingRequest=null;pending=false;window.__resantaAI360PendingV1=false;}}
  })();
  return true;
 };
-window.crmAI360UnifiedDialogResetV1=function(){epoch++;pending=false;window.__resantaAI360PendingV1=false;history=[];memory={};awaitingDetail=null;lastMode='';};
+window.crmAI360UnifiedDialogResetV1=function(){epoch++;pendingRequest?.abort();pendingRequest=null;pending=false;window.__resantaAI360PendingV1=false;history=[];memory={};awaitingDetail=null;lastMode='';};
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden) { /* Keep only in-tab conversational state; no persistent storage. */ }
 });

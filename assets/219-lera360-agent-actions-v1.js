@@ -253,6 +253,10 @@ function handle(q,ui){
   else void reminderCommand(ui,index);
   return true;
  }
+ // A new request referring to the prior conversation first resolves that reference
+ // in the unified dialogue. Its result still goes through signed preparation.
+ const usesConversation=/(?:^|\s)(?:об этом|про это|по этому клиенту|с этим клиентом|для этого клиента|по нему|по ней|на то же время)(?:\s|$)/u.test(n);
+ if((isReminder||isCalendarAction||isSingleTask)&&root.__resantaLeraDialogueV2===true&&usesConversation)return false;
  if(isReminder||isCalendarAction||isSingleTask){void prepare(text,ui);return true;}
  if(!ACTION.test(n)){
   if(AGENDA.test(n)){

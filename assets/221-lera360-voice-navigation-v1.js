@@ -117,8 +117,12 @@ const submenus=[
 const normalize=x=>String(x||'').toLocaleLowerCase('ru-RU').replaceAll('ё','е')
  .replace(/[«»"„“”]/gu,'').replace(/[.!?;:]+$/u,'').replace(/\s+/gu,' ').trim();
 const lead=/^(?:(?:привет[,\s]+)?(?:лера|ресанта|резанта|рясанта|рисанта)[:,\s]+|пожалуйста[,\s]+|можешь[,\s]+|можно[,\s]+|давай[,\s]+){0,4}/iu;
-const quote=/^[«"„“]+|[»"“”]+$/gu;
-const cleanValue=x=>String(x||'').trim().replace(quote,'').trim();
+const wakeLead=/^(?:привет[,.\s]+)?(?:лера|ресанта|резанта|рясанта|рисанта)(?:[:,.!?\s]+|$)/iu;
+function cleanValue(x){
+ const value=String(x||'').trim();
+ const closing={'«':'»','"':'"','„':'“','“':'”'}[value[0]];
+ return closing&&value.endsWith(closing)?value.slice(1,-1).trim():value;
+}
 const openPrefix=/^(открой|откройте|открыть|открывай|перейди|перейти|переходи|зайди|зайти|вернись|вернуться|покажи|выведи|выбери|выбрать)\s+(?:мне\s+)?(?:(?:в|на)\s+)?(?:(раздел|вкладку|страницу|меню)\s+)?(.+)$/iu;
 const helpPrefix=/^(?:справка(?:\s+леры)?|помощь(?:\s+по\s+командам)?|(?:(?:покажи|назови|список)\s+)?(?:все\s+)?команды(?:\s+(?:срм|crm))?|какие\s+команды(?:\s+(?:срм|crm|доступны|ты\s+знаешь|ты\s+понимаешь))*|что\s+(?:ты\s+умеешь|можно\s+попросить))(?:\s+(?:по|для|в)\s+(.+))?$/iu;
 const directTitle=(menu)=>menu?.title||'';
@@ -232,7 +236,11 @@ function run(request,ui,who,token){
  const samePage=()=>current()&&(pageEpoch===undefined||root.__crmNavEpoch===pageEpoch);
  const continueHere=()=>samePage()&&isActive(target);
  const steps=[...(target.steps||[]),...(request.steps||[])];
- const finish=()=>say(ui,request.reply||'Открыла раздел «'+target.title+'».');
+ const finish=()=>{
+  const message=request.reply||'Открыла раздел «'+target.title+'».';
+  ui?.onWorkspace?.({page:target.actual,title:target.title,message});
+  say(ui,message);
+ };
  const stepFailed=()=>say(ui,'Раздел открыт. Для команды «'+target.title+'» нужный элемент сейчас недоступен.');
  function advance(index){
   if(!continueHere())return;
@@ -443,11 +451,54 @@ function commandHelp(scope,who,ui){
  if(authorized.some(target=>target.page==='connect'))examples.push('«Создай чат с <имя сотрудника>»');
  if(authorized.some(target=>target.page==='routes-boss')&&who.role==='boss')examples.push('«Поставь Шкурану задачу на завтра»','«Сформируй задачи из маршрута»');
  if(lines.length){
-  say(ui,'Назови раздел после слова «открой».\n\n'+lines.join('\n')+
+  say(ui,'Назови раздел или скажи, что хочешь сделать. Например, «Где мне проверить расхождения по маршруту?»\n\n'+lines.join('\n')+
    (examples.length?'\n\nПримеры команд\n'+examples.join('\n'):''),
    'Доступные разделы и примеры команд показала на экране.');
  }else say(ui,'Для этого аккаунта не нашла открытых разделов по указанной команде.');
 }
+
+// The semantic agent can suggest only a registered workspace and a read-only
+// search. It cannot provide URLs, selectors, clicks or writable form actions.
+root.crmAI360OpenWorkspaceV1=function(data,ui){
+ if(data?.mode!=='agent360_workspace_v1'||data.intent!=='open_crm_workspace'||data.protocol!=='lera_dialogue_v2'||
+    data.created!==0||data.read_only!==true||data.answer_verified!==false)return false;
+ const {title,search}=data.workspace||{};
+ const who=actor();
+ if(!who||typeof title!=='string'||title.length>100)return false;
+ const label=normalize(title);
+ const target=[...submenus,...menus].find(item=>normalize(item.title)===label);
+ if(!target)return false;
+ if(search===null){run({target},ui,who,++sequence);return true;}
+ if(typeof search!=='string'||!search.trim()||search.length>120||/[\u0000-\u001f\u007f]/u.test(search))return false;
+ const prefix={
+  'клиенты':'Найди клиента ',
+  'продажи по номенклатуре':'Найди артикул ',
+  'техподдержка':/^\d{1,8}$/.test(search)?'Открой обращение № ':''
+ }[label];
+ const request=prefix&&findRequest(prefix+search);
+ if(!request)return false;
+ run(request,ui,who,++sequence);
+ return true;
+};
+root.crmAI360NavigationCancelV1=()=>{sequence++;};
+root.crmAI360DialogueQuestionV1=text=>String(text||'').trim().replace(wakeLead,'').trim();
+root.crmAI360ConversationControlV1=text=>{
+ const q=normalize(root.crmAI360DialogueQuestionV1(text));
+ if(/^(?:стоп|остановись|останови\s+(?:ответ|речь|озвучку)|хватит\s+говорить|замолчи)$/u.test(q))return 'stop';
+ if(/^(?:повтори(?:\s+(?:ответ|последний ответ))?|скажи еще раз)$/u.test(q))return 'repeat';
+ return '';
+};
+const workspaceDomains={
+ dashboard:'operations',alerts:'operations',sales:'sales',vip:'vip',falling:'clients',abc:'sales',
+ triovist:'triovist',managers:'sales',clients:'clients',client360:'clients',tasks:'tasks',
+ visits:'visits','gps-control':'gps','my-routes':'routes','routes-boss':'routes',route:'routes',
+ markdown:'markdown','warehouse-control':'stock',promotions:'promotions',stands:'stands',
+ budgets:'promotion_budgets',debt:'debt',payments:'cash','payment-registry':'payments'
+};
+root.crmAI360WorkspaceMemoryV1=(memory,page)=>({
+ ...(memory?.weather_city?{weather_city:memory.weather_city}:{}),
+ domain:workspaceDomains[page]||''
+});
 
 root.crmAI360NavigateV1=function navigation(text,ui){
  const raw=String(text||'').trim().replace(lead,'');
