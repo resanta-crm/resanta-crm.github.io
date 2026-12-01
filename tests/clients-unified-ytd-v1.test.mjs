@@ -53,7 +53,7 @@ test('annual UI: exact closed months, incomplete exclusion, missing month gap, e
  const f=fixture();await flush();vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);f.ctx.RESANTA_YEAR_SALES_V1.mount(f.document.getElementById('cc-year-chart'),2026);await flush();
  const api=f.ctx.RESANTA_YEAR_SALES_V1,a=annual(),s=api.summarize(a);assert.equal(s.ytd,3300);assert.equal(s.closedCurrent,3000);assert.equal(s.closedPrevious,1500);assert.equal(s.percent,100);assert.equal(api.summarize(a,'Триовист').ytd,2200);assert.equal(api.summarize(a,'Руднев').ytd,1100);
  a.months[3].tri_current=null;assert.equal(api.summarize(a).ytd,null);assert.equal(api.summarize(a).percent,null);
- f.click('[data-ys-expand]');assert.ok(f.document.getElementById('year-sales-dialog'));f.click('#year-sales-dialog [data-ys-month="1"]');assert.match(f.document.querySelector('.ys-body').textContent,/2026-01 \/ 2025-01/);assert.equal(f.document.querySelectorAll('.ys-body tbody tr').length,2);f.click('[data-ys-close]');assert.equal(f.document.getElementById('year-sales-dialog'),null);
+ f.click('[data-ys-expand]');assert.ok(f.document.getElementById('year-sales-dialog'));f.click('#year-sales-dialog [data-ys-month="1"]');assert.match(f.document.querySelector('.ys-body .ys-selected-head').textContent,/январь 2026/);assert.equal(f.document.querySelectorAll('.ys-body tbody tr').length,2);f.click('[data-ys-close]');assert.equal(f.document.getElementById('year-sales-dialog'),null);
  assert.match(api.graph([{month:'2026-01',current:-10,previous:0}]),/-0,1 тыс.|-0/);
 });
 test('Lera rereads annual/client facts via caller RPC, without accepting browser totals or an action',async()=>{

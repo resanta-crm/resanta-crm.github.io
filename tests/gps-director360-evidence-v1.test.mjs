@@ -96,7 +96,7 @@ test('director summary keeps the four primary indicators and hides explanations 
   assert.ok(html.includes(item),'Missing '+item);
  }
  assert.equal((html.match(/<details class="g-help">/g)||[]).length,4);
- assert.match(html,/18:10 и 20:00/);
+ assert.doesNotMatch(html,/Дополнительные инструменты/);
  assert.doesNotMatch(html,/Динамика по менеджерам|Коротко за период|GPS подтверждено|Зона внимания|Причины проблем/);
  assert.deepEqual(f.calls.map(c=>c.name),['gps_director360_evidence_v20261109','gps_director360_decisions_v20261109']);
 });

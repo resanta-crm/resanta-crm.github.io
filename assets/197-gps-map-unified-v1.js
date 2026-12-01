@@ -8,7 +8,7 @@ function open(workday,opts={}){
  if(!uuid.test(id)){window.alert?.('Карта не открыта: отсутствует корректный GPS-день для выбранной записи.');return false}
  const url=new URL('./assets/gps-viewer-v2360.html',window.location.href);
  url.searchParams.set('workday',id);
- url.searchParams.set('v','20261130-gps-route');
+ url.searchParams.set('v','20261201-gps-coordinates');
  const stop=Number(opts.stop_seq);
  if(Number.isInteger(stop)&&stop>0&&stop<10000){
    url.searchParams.set('focus','stop');url.searchParams.set('stop_seq',String(stop));

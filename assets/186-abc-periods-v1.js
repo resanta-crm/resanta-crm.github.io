@@ -155,8 +155,22 @@ function abcInitPeriodOptions(){
   if(from&&!from.value)from.value=TODAY.slice(0,4)+'-01';
   if(to&&!to.value)to.value=TODAY.slice(0,7);
   if(to)to.max=TODAY.slice(0,7);
-  const range=document.getElementById('abc-period-range');
-  if(range)range.hidden=period?.value!=='range';
+  const trigger=document.getElementById('abc-choose-period'),dialog=document.getElementById('abc-month-dialog');
+  const controls=window.RESANTA_BRANCH_SALES_PERIODS_V1;
+  if(!trigger||!dialog||!controls?.monthCalendar)return;
+  const months=abcPeriodMonths(period.value,0);
+  const selected=months.length?[months[0],months.at(-1)].sort():[from.value,to.value];
+  trigger.textContent=controls.periodLabel(selected);
+  if(!trigger.onclick){
+   const picker=controls.monthCalendar(dialog,()=>TODAY.slice(0,7),([start,end])=>{
+    from.value=start;to.value=end;period.value='range';abcInitPeriodOptions();renderABC();
+   });
+   trigger.onclick=()=>{
+    const active=abcPeriodMonths(period.value,0);
+    picker.show(active.length?[active[0],active.at(-1)].sort():[from.value,to.value],trigger,'Выберите период ABC');
+   };
+   dialog.onclick=e=>{const button=e.target.closest('button');if(button)picker.handle(button);};
+  }
 }
 
 function abcInitUI(){
@@ -186,12 +200,18 @@ function abcStockHtml(item,stock){
     '<div style="font-size:10px;color:var(--sub)">'+esc(stock.latest)+'</div>';
 }
 
-function abcItemRow(x,stock){return '<tr><td>'+abcClassBadge(x.class)+'</td><td style="white-space:nowrap">'+esc(x.sku)+'</td><td><b>'+esc(x.product)+'</b><div style="font-size:10px;color:var(--sub)">'+esc(x.subgroup)+'</div></td><td style="white-space:nowrap;text-align:right"><b>'+(x.share*100).toFixed(1)+'%</b></td><td style="white-space:nowrap;text-align:right">'+fmt(x.qty)+'</td><td style="white-space:nowrap">'+(x.lastMonth?monthLabel(x.lastMonth):'—')+'</td><td>'+abcStockHtml(x,stock)+'</td></tr>';}
+function abcItemRow(x,stock){
+  const info=abcStockHtml(x,stock),stockCell=window.crmWorkspaceHelp?.('Остаток Витебск',info,{floating:true})||info;
+  return '<tr><td>'+abcClassBadge(x.class)+'</td><td style="white-space:nowrap">'+esc(x.sku)+'</td><td><b>'+esc(x.product)+
+    '</b></td><td style="white-space:nowrap;text-align:right"><b>'+(x.share*100).toFixed(1)+
+    '%</b></td><td style="white-space:nowrap;text-align:right">'+fmt(x.qty)+'</td><td style="white-space:nowrap">'+
+    (x.lastMonth?monthLabel(x.lastMonth):'—')+'</td><td>'+stockCell+'</td></tr>';
+}
 
 function abcGroupHtml(g,stock){
   const items=g.items;
   const shown=items.slice(0,120),more=items.length-shown.length;
-  return '<div class="card abc-group-card"><div class="abc-head"><div><div class="card-title" style="margin-bottom:4px">'+esc(g.group)+'</div><div style="font-size:11px;color:var(--sub)">SKU: '+g.items.length+'</div></div><div style="display:flex;gap:5px;flex-wrap:wrap">'+abcClassBadge('A')+'<span style="font-size:12px;padding-top:4px">'+g.counts.A+'</span>'+abcClassBadge('B')+'<span style="font-size:12px;padding-top:4px">'+g.counts.B+'</span>'+abcClassBadge('C')+'<span style="font-size:12px;padding-top:4px">'+g.counts.C+'</span>'+(g.counts.N?abcClassBadge('N')+'<span style="font-size:12px;padding-top:4px">'+g.counts.N+'</span>':'')+(g.counts.R?abcClassBadge('R')+'<span style="font-size:12px;padding-top:4px">'+g.counts.R+'</span>':'')+'</div></div>'+(shown.length?'<div class="abc-table-wrap"><table class="abc-table"><thead><tr><th>Класс</th><th>SKU</th><th>Товар</th><th style="text-align:right">Доля</th><th style="text-align:right">Кол-во</th><th>Последнее движение</th><th>Остаток Витебск</th></tr></thead><tbody>'+shown.map(item=>abcItemRow(item,stock)).join('')+'</tbody></table></div>':'<div style="font-size:12px;color:var(--sub)">По выбранному фильтру позиций нет.</div>')+(more>0?'<div style="font-size:11px;color:var(--sub);margin-top:7px">Показаны первые 120 из '+items.length+'. Используйте поиск или выгрузку CSV.</div>':'')+'</div>';
+  return '<div class="card abc-group-card"><div class="abc-head"><div><div class="card-title" style="margin-bottom:4px">'+esc(g.group)+'</div><div style="font-size:11px;color:var(--sub)">SKU: '+g.items.length+'</div></div><div style="display:flex;gap:5px;flex-wrap:wrap">'+abcClassBadge('A')+'<span style="font-size:12px;padding-top:4px">'+g.counts.A+'</span>'+abcClassBadge('B')+'<span style="font-size:12px;padding-top:4px">'+g.counts.B+'</span>'+abcClassBadge('C')+'<span style="font-size:12px;padding-top:4px">'+g.counts.C+'</span>'+(g.counts.N?abcClassBadge('N')+'<span style="font-size:12px;padding-top:4px">'+g.counts.N+'</span>':'')+(g.counts.R?abcClassBadge('R')+'<span style="font-size:12px;padding-top:4px">'+g.counts.R+'</span>':'')+'</div></div>'+(shown.length?'<div class="abc-table-wrap"><table class="abc-table"><thead><tr><th>Класс</th><th>SKU</th><th>Товар</th><th style="text-align:right">Доля</th><th style="text-align:right">Кол-во</th><th>Последнее движение</th><th>Остаток Витебск</th></tr></thead><tbody>'+shown.map(item=>abcItemRow(item,stock)).join('')+'</tbody></table></div>':'<div style="font-size:12px;color:var(--sub)">По выбранному фильтру позиций нет.</div>')+(more>0?'<div style="font-size:11px;color:var(--sub);margin-top:7px">Показаны первые 120 из '+items.length+'. Используйте поиск или выгрузку.</div>':'')+'</div>';
 }
 
 function abcLatestVitebskStock(rows){
@@ -334,9 +354,29 @@ function renderABC(){
   window.RESANTA_ABC360?.render({scope,group,subgroup,mode,groups,client,identity,advice});
 }
 
+function abcExportRows(){
+  if(_abcExportFilter!==abcFilterToken()||!_abcLastExport.length){alert('Сначала откройте ABC-анализ с нужными фильтрами.');return null;}
+  return [['Группа','Класс','SKU','Товар','Подгруппа','Оборот с НДС BYN','Доля %','Количество','Последнее движение'],
+   ..._abcLastExport.map(x=>[x.group,x.class,x.sku,x.product,x.subgroup,x.revenue,Number((x.share*100).toFixed(2)),x.qty,x.lastMonth])];
+}
+
 function exportABCToCsv(){
-  if(_abcExportFilter!==abcFilterToken()||!_abcLastExport.length){alert('Сначала откройте ABC-анализ с нужными фильтрами.');return;}
-  const rows=[['Группа','Класс','SKU','Товар','Подгруппа','Оборот с НДС BYN','Доля %','Количество','Последнее движение']];
-  _abcLastExport.forEach(x=>rows.push([x.group,x.class,x.sku,x.product,x.subgroup,x.revenue,(x.share*100).toFixed(2),x.qty,x.lastMonth]));
-  const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\n'),blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ABC_'+TODAY+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const rows=abcExportRows();if(!rows)return;
+  const cell=v=>{
+   const value=typeof v==='string'&&/^[\s]*[=+@-]/.test(v)?"'"+v:String(v??'');
+   return '"'+value.replace(/"/g,'""')+'"';
+  };
+  const csv='\ufeff'+rows.map(r=>r.map(cell).join(';')).join('\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='ABC_'+TODAY+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function exportABCToXlsx(button){
+  const rows=abcExportRows();if(!rows)return;
+  if(button)button.disabled=true;
+  try{
+   const XLSX=await _loadSheetJS(),book=XLSX.utils.book_new();
+   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet(rows),'ABC');
+   XLSX.writeFile(book,'ABC_'+TODAY+'.xlsx');
+  }catch(_){alert('Не удалось выгрузить Excel. Повторите попытку.');}
+  finally{if(button)button.disabled=false;}
 }

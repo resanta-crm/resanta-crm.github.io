@@ -47,7 +47,7 @@ function css(){
  '#gps360-director-v1 .g-card small{font-size:10px;color:var(--sub,#6b7280);display:block;line-height:1.45}',
  '#gps360-director-v1 .g-card strong{font-size:26px;letter-spacing:-.5px;color:var(--text,#111827);display:block;margin:9px 0 5px}',
  '#gps360-director-v1 .g-card-label{display:flex;align-items:center;justify-content:space-between;gap:5px}',
- '#gps360-director-v1 .g-help{position:relative}#gps360-director-v1 .g-help summary,#gps360-director-v1 .g-tools summary{cursor:pointer;color:var(--a,#185fa5)}',
+ '#gps360-director-v1 .g-help{position:relative}#gps360-director-v1 .g-help summary{cursor:pointer;color:var(--a,#185fa5)}',
  '#gps360-director-v1 .g-help summary{padding:4px;list-style:none}#gps360-director-v1 .g-help summary::-webkit-details-marker{display:none}',
  '#gps360-director-v1 .g-help p{position:absolute;z-index:2;right:0;width:min(235px,65vw);padding:9px;background:var(--card,#fff);border:1px solid var(--border,#e0e4e9);border-radius:8px;font-size:12px;box-shadow:0 4px 14px #12243619}',
  '#gps360-director-v1 .g-count{margin:9px 0 5px;padding:0;border:0;font-size:26px;color:var(--a,#185fa5);text-align:left}',
@@ -103,11 +103,10 @@ function visitDetails(payload){
  const all=(payload.cases||[]).filter(x=>(detailManager==='all'||x.manager===detailManager)&&
   (detailMode==='coords'?coordinateCase(x):!coordinateCase(x)));
  const rows=all.filter(x=>visitScope==='all'||caseState(x)===visitScope).slice(0,80);
- const labels={coords_review:'Координаты требуют проверки',report_without_gps:'Отчёт есть, GPS не подтвердил',gps_without_report:'GPS есть, отчёта нет',no_evidence:'Не хватает независимых GPS-данных'};
+ const labels={coords_review:'Уточнить положение ТТ на карте',report_without_gps:'Отчёт есть, GPS не подтвердил',gps_without_report:'GPS есть, отчёта нет',no_evidence:'Не хватает независимых GPS-данных'};
  const tabs=[['new','Новые'],['in_progress','На проверке'],['closed','Закрытые'],['all','История']];
- return '<p class="g-muted">GPS, отчёт и решение руководителя — три независимых факта. Закрытый разбор не становится GPS-подтверждением.</p>'+
- '<div class="g-tabs">'+tabs.map(([id,title])=>'<button type="button" data-g360-visit-scope="'+id+'" '+(visitScope===id?'class="g-primary"':'')+'>'+title+' · '+num(id==='all'?all.length:all.filter(x=>caseState(x)===id).length)+'</button>').join('')+'</div>'+
- '<div class="g-scroll"><table><thead><tr><th>Дата / менеджер</th><th>Торговая точка</th><th>Причина GPS</th><th>Решение</th></tr></thead><tbody>'+
+ return '<div class="g-tabs">'+tabs.map(([id,title])=>'<button type="button" data-g360-visit-scope="'+id+'" '+(visitScope===id?'class="g-primary"':'')+'>'+title+' · '+num(id==='all'?all.length:all.filter(x=>caseState(x)===id).length)+'</button>').join('')+'</div>'+
+ '<div class="g-scroll"><table><thead><tr><th>Дата / менеджер</th><th>Торговая точка</th><th>Что проверить</th><th>Решение</th></tr></thead><tbody>'+
  (rows.length?rows.map(x=>{
  const d=directorCase(x),closed=caseState(x)==='closed';
  return '<tr><td>'+day(x.date)+'<div class="g-muted">'+esc(x.manager)+'</div></td><td><b>'+esc(x.client||'ТТ')+
@@ -167,7 +166,7 @@ function render(){
  card('Плановых ТТ',k.planned,'Согласованные торговые точки за завершённые рабочие дни.')+
  card('Визитов по отчётам',k.reports,pct(k.reports,k.planned)+' плана завершённых дней.')+
  card('На разбор руководителю',openReview(),'Спорные визиты за завершённые дни. До 500 м от выбранной ТТ допустимо при надёжной GPS-отметке отчёта.','visits')+
- card('Нет координат ТТ',k.no_coordinates,'Выверка координат относится к очереди менеджеров.','coords')+'</div>'+
+ card('Нет координат ТТ',k.no_coordinates,'Точки, для которых менеджеру нужно подтвердить положение на карте.','coords')+'</div>'+
  '<section class="g-box"><h3>Менеджеры · детализация по нажатию</h3>'+
  '<div class="g-scroll"><table><thead><tr><th>Менеджер</th><th>План / отчёты</th>'+
  '<th>На разбор</th><th>Нет координат</th><th>Стоянки без причины</th><th></th></tr></thead><tbody>'+
@@ -182,12 +181,7 @@ function render(){
  '<div class="g-head"><h4>'+(detailMode==='stops'?'Разбор стоянок':detailMode==='coords'?'Торговые точки без координат':'Разбор торговых точек')+
  (detailManager==='all'?' · все менеджеры':' · '+esc(detailManager))+'</h4>'+
  '<button type="button" data-g360-close>Свернуть</button></div>'+
- (detailMode==='stops'?stopDetails(data):visitDetails(data))+'</div></section>'+
- '<details class="g-box g-tools"><summary>✦ Дополнительные инструменты</summary>'+
- '<div class="g-nav"><button type="button" data-g360-legacy="meeting">ИИ-повестка</button>'+
- '<button type="button" data-g360-legacy="time">Время</button>'+
- '<button type="button" data-g360-legacy="decisions">Решения и напоминания</button></div>'+
- '<p class="g-muted">Менеджерам с открытым рабочим днём приходят личные напоминания в Telegram в 18:10 и 20:00.</p></details>';
+ (detailMode==='stops'?stopDetails(data):visitDetails(data))+'</div></section>';
  el.innerHTML=html;
  const slot=el.querySelector('[data-g360-day-review]');
  if(slot){
@@ -235,19 +229,6 @@ function showDetails(mode,manager){
  detailMode=['stops','coords'].includes(mode)?mode:'visits';detailManager=manager||'all';editingStop='';render();
  root()?.querySelector('#g360-detail')?.scrollIntoView?.({behavior:'smooth',block:'start'});
 }
-async function legacy(which){
- const old=d.getElementById('gps360-legacy-v1');if(!old)return;
- old.style.display='block';
- for(const node of old.children)if(node.style)node.style.display='none';
- let target=null;
- if(which==='visits')target=d.getElementById('gps-dir-visits-v236427')?.closest('.gps-brief-card');
- if(which==='meeting')target=d.getElementById('gps-meeting-ai-v236441');
- if(which==='decisions')target=d.getElementById('gps-director-reminders-v236443');
- if(which==='time')target=d.getElementById('gps-unused-time-v1');
- if(target){target.style.display='block';target.scrollIntoView?.({behavior:'smooth',block:'center'})}
- if(which==='visits'){sync();await w.RESANTA_GPS_DIRECTOR_REPORT_V236427?.loadDetails?.()}
- if(which==='meeting')d.getElementById('gps-meeting-ai-run-v236441')?.click?.();
-}
 async function saveStop(id){
  if(busy||!allowed()||!data)return;
  const item=(data.stops||[]).find(x=>x.workday_id+'|'+x.seq===id);if(!item)return;
@@ -294,7 +275,6 @@ d.addEventListener('click',e=>{
   if(typeof w.crmGpsOpenFocusV20261109==='function')w.crmGpsOpenFocusV20261109(map.dataset.g360Map,{stop_seq:Number(map.dataset.g360MapSeq)});
   else w.alert?.('Карта недоступна. Обновите страницу CRM.');return;
  }
- const lg=t.closest('[data-g360-legacy]');if(lg){legacy(lg.dataset.g360Legacy);return}
 },true);
 d.addEventListener('change',e=>{
  const t=e.target.closest?.('[data-g360-filter]');

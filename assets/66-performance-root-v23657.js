@@ -58,6 +58,7 @@ function inject(path,marker,guard){
   return new Promise(resolve=>{
     const s=document.createElement('script');
     s.src='./'+path+'?v='+(path==='assets/29-promotions-decision-ui-v2368.js'?'20261130-live-fact':path==='assets/72-promotions-stable-render-v23671.js'?'20261130-early-shipments':path==='assets/35-visits-quality-mpp-v23615.js'?'20261130-workday':path==='assets/38-payment-registry-v23623.js'?'20261111-history360-1&executor=20261130':path==='assets/76-payment-executor-only-v23692.js'?'20261130-queue':path==='assets/39-office-manager-payments-only-v23624.js'?'20261115-calendar-v2':path==='assets/21-gps-control-performance-v2357.js'?'20261106-manager-feedback':path==='assets/51-warehouse-compact-days-v23637.js'?'20261109-warehouse-abc-excel2':path==='assets/82-triovist-group-dynamics-v236120.js'?'20261123-groups-sticky':path==='assets/32-triovist-v23611.js'?'20261123-single-router':path==='assets/80-triovist-21vek-control-v236107.js'?'20261123-parser-order1':path==='assets/106-triovist-competitors-v236218.js'?'20261124-position-reply1':path==='assets/61-triovist-task-month-safe-v23651.js'?'20261123-task-focus1':V);
+    if(/^(?:assets\/13-triovist-seasonal-stock|assets\/61-triovist-task-month)/.test(path))s.src+='&crmReview=20261201';
     if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201':'&workspace=20261201-2';
     s.async=false;
     s.setAttribute(attrName(marker),'1');

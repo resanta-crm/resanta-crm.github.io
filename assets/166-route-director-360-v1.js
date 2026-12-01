@@ -5,16 +5,17 @@
 (function(w){
 'use strict';
 if(w.RESANTA_ROUTE_DIRECTOR_360_V1)return;
-const ID='route-director-360',PAGE='page-routes-boss',CSS=ID+'-styles';
-const S={month:'',manager:'all',day:'',dayManager:'',ai:null,editor:false,audit:false,details:false,officeBusy:false,officeMessage:''};
+const ID='route-director-360',PAGE='page-routes-boss',CSS=ID+'-styles',DAY_LIMIT=20;
+const S={month:'',manager:'all',day:'',dayManager:'',ai:null,editor:false,audit:false,missingLimit:25,missingSearch:'',missingOpen:false,officeBusy:false,officeMessage:''};
 const officeRequests=new Map();
-let legalLabels=new Map(),labelsLoaded=false,labelsBusy=false;
+let legalLabels=new Map(),legalEntities=new Map(),labelsLoaded=false,labelsBusy=false;
 async function refreshLegalLabels(){
  if(!boss()||labelsBusy)return;
  labelsBusy=true;
  try{const {data,error}=await db.rpc('client360_route_labels_v2');
   if(error||!data?.ok)throw error||new Error('route_labels_unavailable');
-  legalLabels=new Map((data.labels||[]).map(x=>[String(x.client_id),String(x.entity_name)]));labelsLoaded=true;
+  legalLabels=new Map((data.labels||[]).map(x=>[String(x.client_id),String(x.entity_name)]));
+  legalEntities=new Map((data.labels||[]).filter(x=>x.entity_id).map(x=>[String(x.client_id),String(x.entity_id)]));labelsLoaded=true;
   if(page()?.classList.contains('active'))render();
  }catch(e){console.warn('Client 360 route labels unavailable:',e?.message||e)}
  finally{labelsBusy=false}
@@ -41,7 +42,7 @@ const scopeManagers=()=>{
 function selectedMonth(){let m='';try{m=localStorage.getItem('crm_route_month_boss')||''}catch(_){}return validMonth(m)?m:(validMonth(S.month)?S.month:today().slice(0,7))}
 function range(){return {from:S.month+'-01',to:endMonth(S.month)};}
 const include=(d,r)=>d>=r.from&&d<=r.to;
-const activeClient=c=>c&&!c.is_archived&&['рабочий','потенциальный'].includes(String(c.client_status||'').trim().toLowerCase());
+const activeClient=c=>c&&!c.is_archived&&!c.to_delete&&['рабочий','потенциальный'].includes(String(c.client_status||'').trim().toLowerCase());
 const normalized=s=>String(s||'').trim().toLocaleLowerCase('ru-RU').replace(/\s+/g,' ');
 function idsOf(row,byName){
  const ids=new Set();if(row.client_id)ids.add(String(row.client_id));
@@ -81,8 +82,8 @@ function snapshot(){
   const isWorkday=dow!==0&&dow!==6;
   days[dateStr]={rows,office,count,visits,pending,isWorkday,maxLoad,managerCounts};
   if(isWorkday){working+=dayManagers.length;managerCounts.forEach(x=>{if(x.count||x.office)filled++;else empty++})}
-  over+=managerCounts.filter(x=>x.count>15).length;
-  atLimit+=managerCounts.filter(x=>x.count===15).length;
+  over+=managerCounts.filter(x=>x.count>DAY_LIMIT).length;
+  atLimit+=managerCounts.filter(x=>x.count===DAY_LIMIT).length;
   dateStr=add(dateStr,1);
  }
  const pending=scoped.filter(p=>p.review_status!=='approved'&&p.approved!==true).length;
@@ -95,9 +96,10 @@ function styles(){
  '#page-routes-boss.rd360 > :not(.page-title):not(#route-director-360){display:none!important}',
  '#page-routes-boss.rd360.rd360-editor > #manual-route-lite{display:block!important;margin-top:16px}',
  '#page-routes-boss.rd360.rd360-audit > #route-month-ai-audit-v1{display:block!important;margin-top:16px}',
- '#page-routes-boss.rd360.rd360-details > #rb-coverage-card,#page-routes-boss.rd360.rd360-details > #rb-content{display:block!important;margin-top:16px}',
  '#page-routes-boss.rd360 > .page-title{margin-bottom:10px}',
  '#route-director-360{color:var(--text,#16233a);font-size:13px;max-width:1600px;margin:0 auto}',
+ '#route-director-360 .rd-list-row>div{min-width:0}#route-director-360 .rd-list-row>div small{display:block;color:var(--sub);margin-top:4px}',
+ '#route-director-360 .rd-client-search{width:min(100%,360px);margin:10px 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font:inherit}',
  '#route-director-360 .rd-panel{background:var(--card,#fff);border:1px solid var(--border,#e0e4e9);border-radius:12px;padding:16px;min-width:0}',
  '#route-director-360 .rd-top{display:flex;align-items:end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}',
  '#route-director-360 button,#route-director-360 select,#route-director-360 input{font:inherit}',
@@ -153,10 +155,10 @@ function calendar(s){
   const d=m+'-'+pad(day),data=s.days[d]||{};
   const count=num(data.count),office=!!data.office,isWeekend=[0,6].includes(date(d).getUTCDay());
   const load=num(data.maxLoad);
-  const level=load>15?'rd-red':load>=10?'rd-yellow':count?'rd-green':'';
+  const level=load>DAY_LIMIT?'rd-red':load>=DAY_LIMIT?'rd-yellow':count?'rd-green':'';
   const hasOffice=office?(count?' · офис':'Офисный день'):'';
   const txt=count?count+' ТТ'+hasOffice:hasOffice||(isWeekend?'Выходной':'Нет плана');
-  const limit=load>15?'<small>Свыше 15 у менеджера</small>':'';
+  const limit=load>DAY_LIMIT?'<small>Свыше '+DAY_LIMIT+' у менеджера</small>':'';
   const pending=data.pending?'<small style="color:#b42318">● Требует проверки</small>':'';
   html+='<button type="button" class="rd-day '+level+(S.day===d?' rd-focus':'')+'" data-action="day" data-date="'+d+'" aria-label="'+h(humanDay(d)+' · '+txt)+'" aria-pressed="'+(S.day===d)+'"><b>'+day+'</b><small>'+h(txt)+'</small>'+limit+pending+'</button>';
  }
@@ -167,8 +169,8 @@ function brief(s){
  if(!s.active.length)out.push(['ℹ️','Нет доступных активных клиентов для выбранного менеджера. Проверьте загрузку и фильтры.']);
  else if(s.missing.length)out.push(['🔴',s.missing.length+' клиентов не покрыты визитом или месячной задачей на прозвон в выбранном периоде.']);
  else out.push(['✅','Все закреплённые клиенты имеют плановый визит или прозвон в периоде.']);
- if(s.over)out.push(['⚠️','Превышен лимит 15 точек в '+s.over+' днях менеджеров. Откройте даты и проверьте состав.']);
- else if(s.atLimit)out.push(['🟡',s.atLimit+' дн. запланированы ровно на лимит 15 точек.']);
+ if(s.over)out.push(['⚠️','Превышен лимит '+DAY_LIMIT+' точек в '+s.over+' днях менеджеров. Откройте даты и проверьте состав.']);
+ else if(s.atLimit)out.push(['🟡',s.atLimit+' дн. запланированы ровно на лимит '+DAY_LIMIT+' точек.']);
  if(s.empty)out.push(['📅',s.empty+' будних дней без визитов и без офисного дня.']);
  if(s.pending)out.push(['🕒',s.pending+' строк маршрута имеют статус, отличный от утверждённого.']);
  if(!s.pending&&s.scoped.length)out.push(['✅','Все записи выбранного периода уже утверждены. Повторного согласования не требуется.']);
@@ -208,6 +210,19 @@ function visibleDay(s){
   return '<div class="rd-list-row"><span><b>'+h(label)+'</b><small style="display:block;color:#64748b">'+h(p.address||'')+h(detail+warning)+'</small></span><span>'+h(p.city||'')+' · '+h(p.manager_name||'')+'</span></div>';
  }).join('')+'</div>':'<div class="rd-sub">На этот день пока нет точек. Можно добавить визиты в редакторе.</div>')+'</div>';
 }
+function missingRows(s){
+ const search=normalized(S.missingSearch);
+ const rows=s.active.filter(c=>!s.routeCovered.has(String(c.id))&&
+  (!search||normalized([c.name,c.city,c.manager_name].join(' ')).includes(search)))
+  .sort((a,b)=>Number(s.callsCovered.has(String(a.id)))-Number(s.callsCovered.has(String(b.id)))||
+   a.name.localeCompare(b.name,'ru'));
+ return rows.slice(0,S.missingLimit).map(c=>'<div class="rd-list-row"><div><b>'+h(c.name||'Без названия')+
+  '</b><small>'+h([c.manager_name,c.city,c.address].filter(Boolean).join(' · '))+'</small><small>'+
+  (s.callsCovered.has(String(c.id))?'Есть прозвон · визита в плане нет':'Контакт на месяц ещё не запланирован')+
+  '</small></div><button type="button" data-action="add-client" data-client="'+h(c.id)+'">Добавить визит</button></div>').join('')+
+  (!rows.length?'<p class="rd-sub">По выбранным условиям точек без визита нет.</p>':'')+
+  (rows.length>S.missingLimit?'<button type="button" data-action="more-clients">Показать ещё · '+S.missingLimit+' из '+rows.length+'</button>':'');
+}
 function render(){
  if(!boss())return;const p=page();if(!p)return;
  if(!S.month)S.month=selectedMonth();
@@ -222,7 +237,7 @@ function render(){
  '<div class="rd-grid">'+
  metric('','Покрытие клиентов',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · визит / прозвон',false,'missing')+
  metric('','Пустые дни',String(s.empty),'Будни без визитов и офиса',false,'empty')+
- metric('','Перегрузка',String(s.over),'Больше 15 ТТ на менеджера',s.over>0,'over')+
+ metric('','Перегрузка',String(s.over),'Больше '+DAY_LIMIT+' ТТ на менеджера',s.over>0,'over')+
  metric('','Согласование',status,s.pending?'К согласованию · '+s.pending:'Записей в плане · '+s.scoped.length,s.pending>0,'approval')+
  '</div>'+
  '<div class="rd-main"><section class="rd-panel"><div class="rd-panel-head"><h3>'+h(now)+'</h3>'+
@@ -231,16 +246,14 @@ function render(){
  '<aside><section class="rd-panel"><div class="rd-panel-head"><h3>Краткий брифинг</h3></div>'+brief(s)+
   '<div class="rd-actions"><button class="rd-primary" data-action="audit">Анализ маршрута за месяц</button>'+
   (S.ai?.month===S.month?'<button data-action="ai-details">Открыть результаты</button>':'')+'</div></section></aside></div>'+
- '<div class="rd-main"><details class="rd-panel" id="rd360-missing"><summary>👥 Клиенты без покрытия · '+s.missing.length+'</summary><div class="rd-list">'+
- s.missing.slice(0,150).map(c=>'<div class="rd-list-row"><span>'+h(c.name||'Без названия')+'</span><span>'+h(c.manager_name||'')+' · '+h(c.city||'')+'</span></div>').join('')+
- (s.missing.length>150?'<p class="rd-sub">Показаны первые 150 — детальный реестр доступен в существующем блоке покрытия.</p>':'')+
- (!s.missing.length?'<p class="rd-sub">Непокрытых клиентов нет.</p>':'')+
- '</div></details><details class="rd-panel" id="rd360-over"><summary>⚠️ Перегруженные и заполненные до лимита дни</summary><div class="rd-list">'+
- Object.entries(s.days).flatMap(([d,x])=>(x.managerCounts||[]).filter(v=>v.count>=15).map(v=>'<div class="rd-list-row"><span>'+h(humanDay(d))+' · '+h(v.manager)+'</span><span>'+v.count+' точек · '+(v.count>15?'превышение':'лимит')+'</span></div>')).join('')+
- (!Object.values(s.days).some(x=>(x.managerCounts||[]).some(y=>y.count>=15))?'<p class="rd-sub">У менеджеров нет дней с 15 и более точками.</p>':'')+
+ '<div class="rd-main"><details class="rd-panel" id="rd360-missing"'+(S.missingOpen?' open':'')+'><summary>Клиенты без визита · '+(s.active.filter(c=>!s.routeCovered.has(String(c.id))).length)+
+ '</summary><input type="search" class="rd-client-search" data-rd-client-search placeholder="Клиент, город или менеджер" aria-label="Найти клиента без визита" value="'+h(S.missingSearch)+'">'+
+ '<div class="rd-list" data-rd-client-rows>'+missingRows(s)+'</div></details><details class="rd-panel" id="rd360-over"><summary>⚠️ Перегруженные и заполненные до лимита дни</summary><div class="rd-list">'+
+ Object.entries(s.days).flatMap(([d,x])=>(x.managerCounts||[]).filter(v=>v.count>=DAY_LIMIT).map(v=>'<div class="rd-list-row"><span>'+h(humanDay(d))+' · '+h(v.manager)+'</span><span>'+v.count+' точек · '+(v.count>DAY_LIMIT?'превышение':'лимит')+'</span></div>')).join('')+
+ (!Object.values(s.days).some(x=>(x.managerCounts||[]).some(y=>y.count>=DAY_LIMIT))?'<p class="rd-sub">У менеджеров нет дней с '+DAY_LIMIT+' и более точками.</p>':'')+
  '</div></details></div>'+
- '<details class="rd-panel"><summary>✦ Дополнительно</summary><div class="rd-actions"><button data-action="details">Отчёт покрытия</button><button data-action="absences">Отсутствия и замещения</button></div></details>';
- p.classList.add('rd360');p.classList.toggle('rd360-editor',S.editor);p.classList.toggle('rd360-audit',S.audit);p.classList.toggle('rd360-details',S.details);
+ '<section class="rd-panel"><div class="rd-actions"><button type="button" data-action="absences">Отсутствия и замещения</button></div></section>';
+ p.classList.add('rd360');p.classList.toggle('rd360-editor',S.editor);p.classList.toggle('rd360-audit',S.audit);
 }
 function openEditor(d,manager=S.manager){
  if(!d||manager==='all'||!manager)return;
@@ -274,7 +287,7 @@ async function markOffice(day,manager){
 }
 function chooseMonth(month){
  if(!validMonth(month))return;
- S.month=month;S.day='';S.ai=null;S.officeMessage='';S.editor=false;S.audit=false;
+ S.month=month;S.day='';S.ai=null;S.officeMessage='';S.editor=false;S.audit=false;S.missingSearch='';S.missingLimit=25;
  if(typeof w.v221SelectRouteMonth==='function')w.v221SelectRouteMonth('boss',month);
  else{try{localStorage.setItem('crm_route_month_boss',month)}catch(_){}}
  const coverage=document.getElementById('rb-coverage-month');if(coverage)coverage.value=month;
@@ -285,9 +298,15 @@ function attach(){
  const el=root();if(!el||el.dataset.bound)return;el.dataset.bound='1';
  el.addEventListener('change',e=>{
   const type=e.target.dataset.change;
-  if(type==='manager'){S.manager=e.target.value;S.dayManager='';S.officeMessage='';S.editor=false;if(typeof rbMgrFilter!=='undefined')rbMgrFilter=S.manager;S.ai=null;render();return}
+  if(type==='manager'){S.manager=e.target.value;S.missingLimit=25;S.dayManager='';S.officeMessage='';S.editor=false;if(typeof rbMgrFilter!=='undefined')rbMgrFilter=S.manager;S.ai=null;render();return}
   if(type==='month')chooseMonth(e.target.value);
   if(e.target.matches?.('[data-day-manager]')){S.dayManager=e.target.value;S.officeMessage='';render();el.querySelector('[data-day-manager]')?.focus();}
+ });
+ el.addEventListener('toggle',e=>{if(e.target.id==='rd360-missing'&&e.target.isConnected)S.missingOpen=e.target.open;},true);
+ el.addEventListener('input',e=>{
+  if(!e.target.matches?.('[data-rd-client-search]'))return;
+  S.missingSearch=e.target.value;S.missingLimit=25;
+  el.querySelector('[data-rd-client-rows]').innerHTML=missingRows(snapshot());
  });
  el.addEventListener('click',e=>{
   const btn=e.target.closest('[data-action]');if(!btn)return;
@@ -298,7 +317,14 @@ function attach(){
   else if(action==='day'){S.day=btn.dataset.date;S.officeMessage='';S.editor=false;render();}
   else if(action==='edit-day'){openEditor(btn.dataset.date,S.manager==='all'?S.dayManager:S.manager);}
   else if(action==='office-day'){void markOffice(btn.dataset.date,S.manager==='all'?S.dayManager:S.manager);}
-  else if(action==='missing'){render();el.querySelector('#rd360-missing').open=true;el.querySelector('#rd360-missing').scrollIntoView({behavior:'smooth',block:'nearest'})}
+  else if(action==='missing'){S.missingOpen=true;el.querySelector('#rd360-missing').open=true;el.querySelector('#rd360-missing').scrollIntoView?.({behavior:'smooth',block:'nearest'});}
+  else if(action==='more-clients'){S.missingLimit+=25;el.querySelector('[data-rd-client-rows]').innerHTML=missingRows(snapshot());}
+  else if(action==='add-client'){
+   const client=getData().clients.find(x=>String(x.id)===btn.dataset.client);
+   if(!client)return;
+   if(!w.resantaRouteAiActionV1){w.alert?.('Модуль маршрутов загружается. Повторите ещё раз.');return;}
+   void w.resantaRouteAiActionV1({clientId:client.id,manager:client.manager_name,clientName:client.name,kind:'coverage',reason:'В выбранном месяце у точки нет визита.'},S.month);
+  }
   else if(action==='over'){render();el.querySelector('#rd360-over').open=true;el.querySelector('#rd360-over').scrollIntoView({behavior:'smooth',block:'nearest'})}
   else if(action==='empty'){const days=snapshot().days;S.day=Object.keys(days).find(d=>days[d].isWorkday&&!days[d].count&&!days[d].office)||'';render();el.querySelector('.rd-cal')?.scrollIntoView({block:'nearest'});}
   else if(action==='approval'){S.day=Object.entries(snapshot().days).find(([,value])=>value.pending)?.[0]||S.day;render();el.querySelector('.rd-cal')?.scrollIntoView({block:'nearest'});}
@@ -309,7 +335,6 @@ function attach(){
    else{S.audit=true;render();const old=document.getElementById('route-ai-run-v1');if(old)old.click();else alert('Модуль аудита не загружен. Откройте раздел ещё раз и повторите.')}
   }
   else if(action==='ai-details'){S.audit=!S.audit;render();if(S.audit)document.getElementById('route-month-ai-audit-v1')?.scrollIntoView({behavior:'smooth',block:'start'})}
-  else if(action==='details'){S.details=!S.details;render();if(S.details)document.getElementById('rb-coverage-card')?.scrollIntoView({behavior:'smooth',block:'start'})}
   else if(action==='close-editor'){S.editor=false;render();root()?.scrollIntoView({behavior:'smooth',block:'start'})}
   else if(action==='absences')w.openManagerAbsences?.();
  });
@@ -332,5 +357,21 @@ w.addEventListener('resanta-route-audit-brief',e=>{if(!boss()||!e.detail)return;
 w.addEventListener('pageshow',schedule);
 w.addEventListener('resanta-client360-updated',()=>{labelsLoaded=false;void refreshLegalLabels()});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();
-w.RESANTA_ROUTE_DIRECTOR_360_V1=Object.freeze({version:'1.0.0',readOnly:true,install,refresh:render,snapshot});
+function showPreparedDay(day,manager){
+ if(!boss()||!page())return;
+ if(day.slice(0,7)!==S.month)chooseMonth(day.slice(0,7));
+ S.day=day;S.dayManager=manager;S.editor=true;render();
+}
+function pointCompany(c){
+ const name=normalized(c.name).replace(/["«»]/g,'');
+ const suffix=name.match(/\(([^,()]+),[^()]+\)$/);
+ return suffix&&normalized(suffix[1])===normalized(c.city)?name.slice(0,suffix.index).trim():name;
+}
+function relatedPoints(client){
+ if(!boss()||!client)return [];
+ const entity=legalEntities.get(String(client.id)),company=pointCompany(client);
+ return [client,...getData().clients.filter(c=>c.id!==client.id&&activeClient(c)&&c.manager_name===client.manager_name&&
+  (entity?legalEntities.get(String(c.id))===entity:company&&pointCompany(c)===company&&Boolean(c.city&&c.address)))];
+}
+w.RESANTA_ROUTE_DIRECTOR_360_V1=Object.freeze({version:'1.1.0',readOnly:true,install,refresh:render,snapshot,showPreparedDay,relatedPoints});
 })(window);

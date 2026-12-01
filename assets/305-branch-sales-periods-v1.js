@@ -17,9 +17,11 @@
   const timestamp = data.source_message_at ? new Intl.DateTimeFormat('ru-RU', {
    dateStyle:'short', timeStyle:'short', timeZone:'Europe/Minsk'
   }).format(new Date(data.source_message_at)) : '';
-  return '<p class="s360-muted">' + esc(scope) + (timestamp ? ' · последний срез полевых продаж 1С · ' + esc(timestamp) : '') +
-   '</p>' + (missing.length ? '<p class="s360-muted">Нет полного среза 1С' +
-    (gaps ? ' за ' + esc(gaps) : '') + (missing.length > 3 ? ' и ещё ' + (missing.length - 3) : '') + '.</p>' : '');
+  const source=esc(scope)+(timestamp?' · последний срез полевых продаж 1С · '+esc(timestamp):'');
+  const gapsNote=missing.length?'Нет полного среза 1С'+(gaps?' за '+esc(gaps):'')+
+   (missing.length>3?' и ещё '+(missing.length-3):'')+'.':'';
+  return w.crmWorkspaceHelp?.('Источники продаж',source+(gapsNote?'<p>'+gapsNote+'</p>':''))||
+   '<p class="s360-muted">'+source+'</p>'+(gapsNote?'<p class="s360-muted">'+gapsNote+'</p>':'');
  }
 
  const months = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
@@ -41,10 +43,53 @@
   const length=Math.max(...periods.map(p=>p.field_months?.length||0));
   const columns=Array.from({length},(_,i)=>'<tr>'+periods.map(p=>{
    const month=p.field_months?.[i];
-   return '<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><br>'+esc(amount(month.field)):'—')+'</td>';
+   return '<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong>'+esc(amount(month.field))+'</strong>':'—')+'</td>';
   }).join('')+'</tr>').join('');
-  return '<div class="s360-table-wrap"><table class="s360-table"><thead><tr>'+headers+
+  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table"><thead><tr>'+headers+
    '</tr></thead><tbody>'+columns+'</tbody></table></div>';
+ }
+
+ function monthCalendar(dialog,maxMonth,onApply){
+  let cursor,trigger,title;
+  function paint(focus){
+   const {from,to,year,anchor}=cursor,end=maxMonth();
+   const thisYear=Number(end.slice(0,4));
+   const grid=y=>'<section><h4>'+y+'</h4><div class="s360-month-grid">'+months.map((name,i)=>{
+    const value=y+'-'+String(i+1).padStart(2,'0'),inside=value>=from&&value<=to;
+    return button(name,'data-calendar-month="'+value+'" aria-pressed="'+inside+'" aria-label="'+esc(monthLabel(value))+'"'+
+     (value>end||y<2023?' disabled':''),value===from||value===to);
+   }).join('')+'</div></section>';
+   dialog.innerHTML='<h3 id="s360-month-dialog-title">'+esc(title)+'</h3>'+
+    '<p class="s360-month-preview" aria-live="polite">'+esc(periodLabel([from,to]))+'</p>'+
+    '<p class="s360-muted">'+(anchor?'Выберите последний месяц или подтвердите один месяц.':'Нажмите на первый и последний месяцы диапазона.')+'</p>'+
+    '<div class="s360-calendar-nav">'+button('‹','data-calendar-year="-1" aria-label="Предыдущий год"'+(year<=2023?' disabled':''))+
+    button('›','data-calendar-year="1" aria-label="Следующий год"'+(year>=thisYear-1?' disabled':''))+'</div>'+
+    '<div class="s360-calendar-years">'+grid(year)+grid(year+1)+'</div>'+
+    '<div class="s360-calendar-footer">'+button('Отмена','data-calendar-cancel')+button('Выбрать','data-calendar-apply',true)+'</div>';
+   if(focus)dialog.querySelector(focus)?.focus();
+  }
+  const show=(range,button,titleText)=>{
+   const [from,to]=range,lastYear=Number(maxMonth().slice(0,4));
+   trigger=button;title=titleText;
+   cursor={from,to,year:Math.max(2023,Math.min(Number(from.slice(0,4)),lastYear-1)),anchor:''};
+   paint();dialog.showModal();dialog.querySelector('[data-calendar-month="'+from+'"]')?.focus();
+  };
+  const handle=el=>{
+   if(!cursor)return;
+   if(el.dataset.calendarMonth){
+    const value=el.dataset.calendarMonth;
+    [cursor.from,cursor.to]=cursor.anchor?[cursor.anchor,value].sort():[value,value];
+    cursor.anchor=cursor.anchor?'':value;paint('[data-calendar-month="'+value+'"]');
+   }else if(el.dataset.calendarYear){
+    cursor.year+=Number(el.dataset.calendarYear);paint('[data-calendar-year="'+el.dataset.calendarYear+'"]');
+   }else if(el.hasAttribute('data-calendar-cancel'))dialog.close();
+   else if(el.hasAttribute('data-calendar-apply')){
+    const range=[cursor.from,cursor.to];
+    dialog.close();onApply(range);
+   }
+  };
+  dialog.addEventListener('close',()=>{trigger?.focus?.();cursor=null;});
+  return {show,handle};
  }
 
  function mount(host,{actor,manager,db,onPeriods,onView}) {
@@ -74,7 +119,10 @@
   const overview=$('[data-branch-overview]'),result=$('[data-branch-results]'),status=$('[data-branch-status]');
   const products=$('[data-branch-products]'),dialog=$('dialog');
   const ranges=[...host.querySelectorAll('[data-branch-range]')],closed=$('[data-closed-month]');
-  let cursor=null;
+  let calendarIndex=0;
+  const calendar=monthCalendar(dialog,()=>monthOf(session.today),range=>{
+   void load(readDates(session.selected.map((old,index)=>index===calendarIndex?range:old)));
+  });
   function showView(view){
    session.view=view;
    for(const el of host.querySelectorAll('[data-branch-view]')){
@@ -132,55 +180,22 @@
    if(session.view==='products')w.RESANTA_SALES_NOMENCLATURE_V1?.mount(products,{actor,db,manager:session.manager,periods:null});
    return load(args);
   };
-  function calendar(focus){
-   const {from,to,year,index,anchor}=cursor,end=monthOf(session.today);
-   const thisYear=Number(end.slice(0,4));
-   const grid=y=>'<section><h4>'+y+'</h4><div class="s360-month-grid">'+months.map((name,i)=>{
-    const value=y+'-'+String(i+1).padStart(2,'0'),inside=value>=from&&value<=to;
-    return button(name,'data-calendar-month="'+value+'" aria-pressed="'+inside+'" aria-label="'+esc(monthLabel(value))+'"'+
-     (value>end||y<2023?' disabled':''),value===from||value===to);
-   }).join('')+'</div></section>';
-   dialog.innerHTML='<h3 id="s360-month-dialog-title">'+(index?'Выберите период сравнения':'Выберите период')+'</h3>'+
-    '<p class="s360-month-preview" aria-live="polite">'+esc(periodLabel([from,to]))+'</p>'+
-    '<p class="s360-muted">'+(anchor?'Выберите последний месяц или подтвердите один месяц.':'Нажмите на первый и последний месяцы диапазона.')+'</p>'+
-    '<div class="s360-calendar-nav">'+button('‹','data-calendar-year="-1" aria-label="Предыдущий год"'+(year<=2023?' disabled':''))+
-    button('›','data-calendar-year="1" aria-label="Следующий год"'+(year>=thisYear-1?' disabled':''))+'</div>'+
-    '<div class="s360-calendar-years">'+grid(year)+grid(year+1)+'</div>'+
-    '<div class="s360-calendar-footer">'+button('Отмена','data-calendar-cancel')+button('Выбрать','data-calendar-apply',true)+'</div>';
-   if(focus)dialog.querySelector(focus)?.focus();
-  }
   host.onclick=event=>{
    const el=event.target.closest('button');
    if(!el||!host.contains(el))return;
    if(el.dataset.branchView){showView(el.dataset.branchView);return;}
    if(el.dataset.branchRange!==undefined&&session.selected){
-    const index=Number(el.dataset.branchRange),[from,to]=session.selected[index];
-    cursor={index,from,to,year:Math.max(2023,Math.min(Number(from.slice(0,4)),Number(session.today.slice(0,4))-1)),anchor:''};
-    calendar();dialog.showModal();dialog.querySelector('[data-calendar-month="'+from+'"]')?.focus();
+    calendarIndex=Number(el.dataset.branchRange);
+    calendar.show(session.selected[calendarIndex],el,calendarIndex?'Выберите период сравнения':'Выберите период');
    }else if(el.hasAttribute('data-closed-month')&&session.today){
     const [year,month]=session.today.split('-').map(Number);
     const recent=monthOf(isoDate(Date.UTC(year,month-2,1)));
     const previous=String(Number(recent.slice(0,4))-1)+recent.slice(4);
     void load(readDates([[recent,recent],[previous,previous]]));
-   }else if(el.dataset.calendarMonth&&cursor){
-    const value=el.dataset.calendarMonth;
-    [cursor.from,cursor.to]=cursor.anchor?[cursor.anchor,value].sort():[value,value];
-    cursor.anchor=cursor.anchor?'':value;
-    calendar('[data-calendar-month="'+value+'"]');
-   }else if(el.dataset.calendarYear&&cursor){
-    cursor.year+=Number(el.dataset.calendarYear);
-    calendar('[data-calendar-year="'+el.dataset.calendarYear+'"]');
-   }else if(el.hasAttribute('data-calendar-cancel')){
-    dialog.close();
-   }else if(el.hasAttribute('data-calendar-apply')&&cursor){
-    const range=session.selected.map((old,i)=>i===cursor.index?[cursor.from,cursor.to]:old);
-    dialog.close();void load(readDates(range));
-   }
+   }else calendar.handle(el);
   };
-  dialog.addEventListener('close',()=>{if(cursor)ranges[cursor.index].focus();cursor=null;});
-  session.onView?.('overview');
   void load();
  }
 
- w.RESANTA_BRANCH_SALES_PERIODS_V1={mount};
+ w.RESANTA_BRANCH_SALES_PERIODS_V1={mount,monthCalendar,periodLabel};
 })(window);

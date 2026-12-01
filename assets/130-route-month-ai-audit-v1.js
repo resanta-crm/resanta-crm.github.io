@@ -6,7 +6,7 @@
 'use strict';
 if(window.RESANTA_ROUTE_MONTH_AI_AUDIT_V1)return;
 const VERSION='route-ai-1.2.0',PAGE='page-routes-boss',ROOT_ID='route-month-ai-audit-v1';
-const state={busy:false,month:'',items:[],reviews:new Map(),shown:8,warnings:[],period:null,filters:{kind:'priority',manager:'all',status:'all',query:''}};
+const state={busy:false,month:'',items:[],reviews:new Map(),rejectedClients:new Set(),shown:8,warnings:[],period:null,filters:{kind:'priority',manager:'all',query:''}};
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const n=v=>Number.isFinite(Number(v))?Number(v):0;
 const key=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -18,6 +18,7 @@ const ymToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const asOf=ym=>{if(ym>=ymToday())return today();const [y,m]=ym.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
 const days=(a,b)=>Math.max(0,Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/86400000));
+const cityKey=v=>window.RESANTA_ROUTE_AI_ACTION_V1?.cityKey(v)||key(v);
 const reviewKey=f=>[f.manager,f.kind,f.itemKey].join('\u001f');
 const statusName={approve:'Принято ДФ',reject:'Отклонено ДФ',discuss:'К обсуждению'};
 const kindName={sales_drop:'Падение продаж',stale_visit:'Давно не посещался',potential_near:'Потенциальный рядом',repeat_visit:'Повторное посещение',route_detour:'Лишние переезды'};
@@ -31,8 +32,8 @@ function install(){
  const panel=document.createElement('section');panel.id=ROOT_ID;panel.className='card';
  panel.style.cssText='margin:0 0 16px;border:1px solid #c7d9ef;';
  panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
-  +'<div><div class="card-title" style="margin:0">🤖 ИИ-аудит месячного маршрута</div>'
-  +'<div style="font-size:12px;color:var(--sub);margin-top:5px">Помощник ДФ: анализ рисков по клиентам и логистике, без изменения маршрута</div></div>'
+  +'<div><div class="card-title" style="margin:0">🤖 Рекомендации по маршруту</div>'
+  +'</div>'
   +'<button id="route-ai-run-v1" class="btn-primary" type="button">🔎 ИИ-анализ маршрута</button></div>'
   +'<div id="route-ai-audit-result-v1" style="margin-top:11px;font-size:12px;color:var(--sub)">Анализируется месяц, выбранный во вкладках маршрута вверху. Нажмите кнопку после составления проекта.</div>';
  anchor.insertAdjacentElement('afterend',panel);
@@ -43,8 +44,6 @@ function install(){
   if(more){state.shown+=8;render();return}
   const kind=e.target.closest('[data-route-ai-kind]');
   if(kind){state.filters.kind=kind.dataset.routeAiKind;state.shown=8;render();return}
-  const edit=e.target.closest('[data-route-ai-edit]');
-  if(edit){document.getElementById('manual-route-lite')?.scrollIntoView({behavior:'smooth',block:'start'});return}
   const action=e.target.closest('[data-route-ai-decision]');
   if(action){const idx=Number(action.dataset.aiIndex),f=state.items[idx];if(!Number.isInteger(idx)||!f)return;
     const choice=action.dataset.routeAiDecision;
@@ -111,19 +110,21 @@ async function audit(){
  message('Анализирую месяц '+ym+': маршруты, визиты, прозвоны и сопоставимую выручку…');
  try{
   const next=ymNext(ym),cutoff=asOf(ym);
-  const [routes,visits,calls,salesResp,reviews]=await Promise.all([
+  const [routes,visits,calls,salesResp,reviews,rejections]=await Promise.all([
    rows('route_plans','id,manager_name,visit_date,client_id,client_name,linked_client_ids,city,route_lat,route_lng,sort_order,planned_start,removed,is_office_day,is_network_point',q=>q.gte('visit_date',ym+'-01').lt('visit_date',next+'-01')),
    rows('visits','id,client_id,date',q=>q.lte('date',cutoff)),
    rows('tasks','id,client_id,source,title,done,review_status,manager_name,due_date',q=>q.gte('due_date',ym+'-01').lt('due_date',next+'-01')),
    db.rpc('crm_route_audit_sales_v1',{p_month:ym+'-01'}),
-   rows('route_month_ai_reviews','id,audit_month,manager_name,item_key,kind,decision,director_note,basis',q=>q.eq('audit_month',ym))
+   rows('route_month_ai_reviews','id,audit_month,manager_name,item_key,kind,decision,director_note,basis',q=>q.eq('audit_month',ym)),
+   rows('route_month_ai_reviews','id,client_id',q=>q.eq('decision','reject').not('client_id','is',null))
   ]);
   if(salesResp.error)throw new Error('Расчёт выручки: '+salesResp.error.message);
   const sales=new Map((salesResp.data||[]).map(s=>[String(s.client_id),s]));
   const clients=typeof allClients!=='undefined'&&Array.isArray(allClients)?allClients:[];
   if(!clients.length)throw new Error('Список клиентов ещё не загружен. Обновите данные CRM и повторите.');
   state.reviews=new Map(reviews.map(x=>[[x.manager_name,x.kind,x.item_key].join('\u001f'),x]));
-  const active=clients.filter(c=>c&&!c.is_archived&&c.manager_name&&
+  state.rejectedClients=new Set(rejections.map(x=>String(x.client_id)));
+  const active=clients.filter(c=>c&&!c.is_archived&&!c.to_delete&&c.manager_name&&
    ['рабочий','потенциальный'].includes(key(c.client_status))&&
    (filter==='all'||c.manager_name===filter));
   const byManagerName=new Map();
@@ -144,7 +145,7 @@ async function audit(){
   }
   const cityPlan=new Map();
   for(const r of plans)if(r.city){
-   const k=key(r.manager_name)+'|'+key(r.city);
+   const k=key(r.manager_name)+'|'+cityKey(r.city);
    if(!cityPlan.has(k))cityPlan.set(k,[]);
    cityPlan.get(k).push(r);
   }
@@ -169,7 +170,7 @@ async function audit(){
       'Проверить необходимость личного визита с учётом важности клиента и результата прозвона.',20000+age,{last_visit:last,days_since_visit:age,has_call:hasCall}));
    }
    if(!scheduled.length&&key(c.client_status)==='потенциальный'&&c.city){
-    const nearby=cityPlan.get(key(c.manager_name)+'|'+key(c.city))||[];
+    const nearby=cityPlan.get(key(c.manager_name)+'|'+cityKey(c.city))||[];
     if(nearby.length){
      const d=nearby.slice().sort((a,b)=>a.visit_date.localeCompare(b.visit_date))[0];
      findings.push(finding(c.manager_name,'potential_near',id,c,
@@ -217,7 +218,7 @@ async function audit(){
   }
   if(month()!==ym){message('Месяц маршрута изменился во время расчёта. Нажмите «ИИ-анализ маршрута» повторно.');return;}
   state.items=findings.sort((a,b)=>b.weight-a.weight||a.manager.localeCompare(b.manager,'ru'));
-  state.month=ym;state.shown=8;state.filters={kind:'priority',manager:'all',status:'all',query:''};
+  state.month=ym;state.shown=8;state.filters={kind:'priority',manager:'all',query:''};
   state.period=(salesResp.data||[])[0]||null;
   if(!sales.size)state.warnings.push('Не получены привязанные к клиентам продажи: финансовые выводы ограничены.');
   if(visits.length===0)state.warnings.push('Нет подтверждённых визитов в доступных данных: сигналы по давности визита недоступны.');
@@ -227,7 +228,7 @@ async function audit(){
 }
 function render(){
  const out=document.getElementById('route-ai-audit-result-v1');if(!out||!boss())return;
- const all=state.items,drops=all.filter(x=>x.kind==='sales_drop');
+ const all=state.items.filter(f=>!state.rejectedClients.has(String(f.clientId))&&state.reviews.get(reviewKey(f))?.decision!=='reject'),drops=all.filter(x=>x.kind==='sales_drop');
  const reviewed=all.filter(x=>state.reviews.has(reviewKey(x))).length;
  const gap=drops.reduce((a,x)=>a+n(x.details.sales_gap),0);
  const kinds=['sales_drop','stale_visit','potential_near','repeat_visit','route_detour'];
@@ -235,13 +236,9 @@ function render(){
  const uniqueClients=new Set(all.filter(f=>f.clientId).map(f=>f.clientId)).size;
  const filt=state.filters;
  const matches=(f)=>{
-  const decision=state.reviews.get(reviewKey(f))?.decision||'pending';
   if(filt.manager!=='all'&&f.manager!==filt.manager)return false;
-  if(filt.status==='in_progress'&&!(decision==='approve'&&state.reviews.get(reviewKey(f))?.basis?.route_ai_action))return false;
-  if(filt.status==='needs_action'&&!(decision==='approve'&&!state.reviews.get(reviewKey(f))?.basis?.route_ai_action))return false;
-  if(!['all','in_progress','needs_action'].includes(filt.status)&&decision!==filt.status)return false;
   if(filt.kind==='priority'){
-   if(!(f.kind==='sales_drop'||f.kind==='route_detour'||(f.kind==='stale_visit'&&n(f.details.days_since_visit)>=90)))return false;
+   if(!['sales_drop','stale_visit','potential_near'].includes(f.kind))return false;
   }else if(filt.kind!=='all'&&f.kind!==filt.kind)return false;
   if(filt.query&&!key(f.clientName+' '+f.manager+' '+f.reason).includes(key(filt.query)))return false;
   return true;
@@ -251,38 +248,32 @@ function render(){
   opts.map(([value,label])=>'<option value="'+esc(value)+'"'+(filt[name]===value?' selected':'')+'>'+esc(label)+'</option>').join('')+'</select>';
  const managerOptions=[['all','Все менеджеры'],...[...new Set(all.map(f=>f.manager).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')).map(x=>[x,x])];
  const kindOptions=[['priority','В первую очередь'],['all','Все рекомендации'],...kinds.map(k=>[k,kindName[k]+' ('+counts[k]+')'])];
- const statusOptions=[['all','Все решения'],['pending','Не рассмотрено'],['needs_action','Принято, без действия'],['in_progress','К исполнению'],['discuss','На обсуждении'],['approve','Принято ДФ'],['reject','Отклонено']];
- const chips=kinds.map(k=>'<button type="button" data-route-ai-kind="'+k+'" class="chip" style="font-size:11px;min-height:32px;padding:5px 9px;'+(filt.kind===k?'background:#dbeafe;border-color:#60a5fa;':'')+'">'+esc(kindName[k])+': <b>'+counts[k]+'</b></button>').join('');
+
+ const chips=kinds.slice(0,3).map(k=>'<button type="button" data-route-ai-kind="'+k+'" class="chip" style="font-size:11px;min-height:32px;padding:5px 9px;'+(filt.kind===k?'background:#dbeafe;border-color:#60a5fa;':'')+'">'+esc(kindName[k])+': <b>'+counts[k]+'</b></button>').join('');
  const cards=matching.slice(0,state.shown).map(f=>{
-  const idx=all.indexOf(f),rev=state.reviews.get(reviewKey(f)),decision=rev?.decision||'';
-  const actions=['approve','reject','discuss'].map(d=>'<button type="button" data-ai-index="'+idx+'" data-route-ai-decision="'+d+'" class="chip" style="font-size:12px;'+(decision===d?'background:#dbeafe;border-color:#60a5fa;':'')+'">'+({approve:(f.clientId?'✓ Выбрать действие':'✓ Принять'),reject:'✕ Отклонить',discuss:'💬 Обсудить'}[d])+'</button>').join('');
+  const idx=state.items.indexOf(f),rev=state.reviews.get(reviewKey(f)),decision=rev?.decision||'';
+  const actions=['approve','reject','discuss'].map(d=>'<button type="button" data-ai-index="'+idx+'" data-route-ai-decision="'+d+'" class="chip" style="font-size:12px;'+(decision===d?'background:#dbeafe;border-color:#60a5fa;':'')+'">'+({approve:(f.clientId?'Добавить визит':'Принять'),reject:'Отклонить',discuss:'Обсудить'}[d])+'</button>').join('');
   const work=rev?.basis?.route_ai_action;
   const followup=work?' <span style="color:#166534"> · К исполнению: '+esc(work.kind==='visit'?'визит '+work.date:'прозвон '+work.due_date)+'</span>':decision==='approve'?' <span style="color:#9a3412"> · Действие не назначено</span>':'';
   return '<article style="border:1px solid #e2e8f0;padding:11px 13px;border-radius:9px;margin-top:9px;background:#fff">'
    +'<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><b>'+esc(f.clientName||'Маршрут '+(f.details.date||''))+'</b>'
    +'<span class="tag tag-gray">'+esc(kindName[f.kind])+'</span><span style="color:#64748b">'+esc(f.manager)+'</span></div>'
-   +'<div style="margin-top:6px"><b>Почему:</b> '+esc(f.reason)+'</div>'
-   +'<div style="margin-top:5px;color:#475569"><b>Основание:</b> '+esc(f.proof)+'</div>'
-   +'<div style="margin-top:5px"><b>Что предлагается:</b> '+esc(f.advice)+'</div>'
+   +'<div style="margin-top:6px">'+esc(f.reason)+'</div>'
+   +(window.crmWorkspaceHelp?.('Основание рекомендации','<p>'+esc(f.proof)+'</p><p>'+esc(f.advice)+'</p>')||'')
    +'<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:9px">'+actions
    +(decision?'<small>Решение: <b>'+esc(statusName[decision]||decision)+'</b>'+(rev.director_note?' · '+esc(rev.director_note):'')+followup+'</small>':'')+'</div></article>';
  }).join('');
- let html='<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">'
-  +'<span class="tag tag-gray">Месяц маршрута: <b>'+esc(state.month)+'</b></span>'
-  +'<span class="tag tag-gray">Всего сигналов: <b>'+all.length+'</b></span>'
-  +'<span class="tag tag-gray">Клиентов: <b>'+uniqueClients+'</b></span>'
-  +'<span class="tag tag-gray">Рассмотрено: <b>'+reviewed+'</b></span>' +
-  '<span class="tag tag-gray">К исполнению: <b>'+all.filter(x=>state.reviews.get(reviewKey(x))?.basis?.route_ai_action).length+'</b></span></div>'
-  +'<div style="font-size:12px;margin:9px 0;padding:11px;border:1px solid #dbeafe;background:#f5faff;border-radius:9px;line-height:1.6">'
-  +'<b>Как использовать на совещании:</b> выберите менеджера и срочные вопросы → обсудите клиента → зафиксируйте решение → при необходимости вручную поправьте маршрут.'
-  +'<div style="margin-top:5px"><b>Историческое снижение продаж:</b> '+fmt(gap)+' BYN у '+drops.length+' клиентов вне физического маршрута. Это не гарантированный возврат денег.</div>'
-  +'<div style="margin-top:7px"><button type="button" class="btn-secondary" data-route-ai-edit="1" style="font-size:12px;padding:7px 10px">🗓 К ручному редактору маршрута</button>'
-  +'<span style="margin-left:8px;color:#475569">Для клиента «Выбрать действие» предложит будущую поездку в тот же город или прозвон. Визит попадёт в маршрут только после сохранения ДФ.</span></div></div>'
-  +'<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px">'+chips+'</div>'
-  +'<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+sel('kind',kindOptions)+sel('manager',managerOptions)+sel('status',statusOptions)
-  +'<input type="search" class="form-input" data-route-ai-filter="query" value="'+esc(filt.query)+'" placeholder="Клиент или причина, Enter" style="min-width:170px;flex:1;max-width:310px;padding:7px 9px;font-size:12px"></div>'
-  +'<div style="font-size:12px;color:#64748b;margin-bottom:8px">Под фильтрами: <b>'+matching.length+'</b> · показано '+Math.min(matching.length,state.shown)+'. Для полного перечня выберите «Все рекомендации».</div>';
- if(state.warnings.length)html+='<details style="padding:7px 0;color:#9a3412;font-size:11px"><summary style="cursor:pointer">Ограничения достоверности данных ('+state.warnings.length+')</summary><div style="margin-top:6px">'+esc(state.warnings.join(' · '))+'</div></details>';
+ const details='<p>Выберите торговую точку и день. Проверьте состав маршрута в редакторе и сохраните.</p>'+
+  '<p>Отклонение исключает выбранную карточку клиента из будущих рекомендаций. Другие точки этой компании сохраняются в анализе.</p>'+
+  '<p>Историческое падение в выбранном месяце · '+fmt(gap)+' BYN по '+drops.length+' клиентам. Рассмотрено '+reviewed+' из '+all.length+'.</p>'+
+  (state.warnings.length?'<p>'+esc(state.warnings.join(' · '))+'</p>':'');
+ let html='<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px"><b>'+
+  esc(new Date(state.month+'-01T12:00:00Z').toLocaleDateString('ru-RU',{year:'numeric',month:'long'}))+
+  ' · '+uniqueClients+' клиентов</b>'+(window.crmWorkspaceHelp?.('Как работать с рекомендациями',details)||'')+'</div>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px">'+chips+'</div>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">'+sel('kind',kindOptions)+sel('manager',managerOptions)+
+  '<input type="search" class="form-input" data-route-ai-filter="query" value="'+esc(filt.query)+'" placeholder="Клиент или причина" style="min-width:170px;max-width:310px;font-size:13px"></div>'+
+  (state.warnings.length?'<p style="color:#9a3412">Часть данных требует сверки ✦</p>':'');
  html+=cards||'<div style="padding:15px;color:#64748b;background:#f8fafc;border-radius:8px">По выбранным фильтрам рекомендаций нет. Измените тип или статус.</div>';
  if(matching.length>state.shown)html+='<button type="button" data-route-ai-more="1" class="chip" style="margin-top:12px">Показать ещё 8 · осталось '+(matching.length-state.shown)+'</button>';
  out.innerHTML=html;
@@ -302,7 +293,10 @@ async function decide(f,decision,action){
   };
   const {data:saved,error}=await db.from('route_month_ai_reviews').upsert(data,{onConflict:'audit_month,manager_name,item_key,kind'}).select().single();
   if(error)throw error;
-  state.reviews.set(reviewKey(f),saved);if(state.month===saved.audit_month)render();return saved;
+  state.reviews.set(reviewKey(f),saved);
+  if(decision==='reject'&&f.clientId)state.rejectedClients.add(String(f.clientId));
+  if(state.month===saved.audit_month)render();
+  return saved;
  }catch(e){console.error(VERSION+' decision',e);alert('Не удалось сохранить решение ДФ: '+(e.message||e));return null}
 }
 window.resantaRouteAiStoreActionV1=(f,action)=>decide(f,'approve',action);

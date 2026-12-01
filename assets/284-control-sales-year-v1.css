@@ -20,7 +20,7 @@
 #control-center-v1 .ys-legend i,#year-sales-dialog .ys-legend i{display:inline-block;width:20px;height:3px;background:var(--a,#315cb6);vertical-align:middle;margin-right:7px}
 #control-center-v1 .ys-legend .ys-old,#year-sales-dialog .ys-legend .ys-old{background:var(--sub)}
 #year-sales-dialog{position:fixed;inset:0;z-index:99990;background:#0008;display:grid;place-items:center;padding:20px;color:var(--text);font-family:inherit}
-#year-sales-dialog .ys-dialog{width:min(1100px,100%);max-height:92dvh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
+#year-sales-dialog .ys-dialog{width:min(1280px,100%);max-height:92dvh;overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px}
 #year-sales-dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
 #year-sales-dialog h3,#year-sales-dialog p{margin:0 0 8px}
 #year-sales-dialog .cc-muted{font-size:12px;color:var(--sub);line-height:1.6}
@@ -63,7 +63,7 @@
 #control-center-v1 .ys-bar-track,#year-sales-dialog .ys-bar-track{height:17px}
 #control-center-v1 .ys-month-change,#year-sales-dialog .ys-month-change{font-size:17px;color:var(--a,#185fa5)}
 @media(max-width:420px){#control-center-v1 .ys-bar-line,#year-sales-dialog .ys-bar-line{grid-template-columns:minmax(0,1fr) 82px;gap:6px}#control-center-v1 .ys-bar-line strong,#year-sales-dialog .ys-bar-line strong{grid-column:auto;text-align:right;white-space:nowrap}}
-#control-center-v1 .ys-bars,#year-sales-dialog .ys-bars{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:8px;margin:16px 0 12px}
+#control-center-v1 .ys-bars,#year-sales-dialog .ys-bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(61px,1fr);overflow-x:auto;gap:8px;margin:12px 0;padding:4px}
 #control-center-v1 .ys-month-row,#year-sales-dialog .ys-month-row{display:flex;flex-direction:column;justify-content:end;align-items:stretch;gap:8px;min-width:0;padding:8px 4px;border:1px solid transparent;border-radius:9px;text-align:center}
 #control-center-v1 .ys-month-row:hover,#year-sales-dialog .ys-month-row:hover{border-color:var(--border)}
 #control-center-v1 .ys-column-pair,#year-sales-dialog .ys-column-pair{display:flex;justify-content:center;align-items:flex-end;gap:5px;height:118px;min-width:0;border-bottom:1px solid var(--border)}
@@ -71,10 +71,15 @@
 #control-center-v1 .ys-column.ys-previous,#year-sales-dialog .ys-column.ys-previous{background:#8b95a5}
 #control-center-v1 .ys-month-change,#year-sales-dialog .ys-month-change{min-height:21px;font-size:14px;text-align:center;white-space:nowrap}
 #control-center-v1 .ys-month-name,#year-sales-dialog .ys-month-name{font-size:14px;font-weight:600}
-@media(max-width:760px){#control-center-v1 .ys-bars,#year-sales-dialog .ys-bars{grid-template-columns:repeat(5,minmax(0,1fr))}}
-@media(max-width:420px){#control-center-v1 .ys-bars,#year-sales-dialog .ys-bars{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}#control-center-v1 .ys-column-pair,#year-sales-dialog .ys-column-pair{height:84px}}
+#year-sales-dialog .ys-column-pair{height:clamp(170px,35dvh,310px)}
+#year-sales-dialog .ys-month-change,#year-sales-dialog .ys-month-name{font-size:16px}
+#control-center-v1 .ys-chart-head,#year-sales-dialog .ys-chart-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+@media(max-width:420px){#control-center-v1 .ys-bars,#year-sales-dialog .ys-bars{gap:6px}#control-center-v1 .ys-column-pair{height:94px}}
 
 #control-center-v1 .ys-column-pair,#year-sales-dialog .ys-column-pair{position:relative}
 #control-center-v1 .ys-column,#year-sales-dialog .ys-column{position:absolute;inset-inline-start:10%;width:36%}
 #control-center-v1 .ys-column.ys-previous,#year-sales-dialog .ys-column.ys-previous{inset-inline-start:54%}
 #control-center-v1 .ys-zero,#year-sales-dialog .ys-zero{position:absolute;inset-inline:0;border-top:1px solid var(--sub,#65748a)}
+
+#control-center-v1 #cc-year-chart,#year-sales-dialog .ys-body{min-width:0;max-width:100%}
+#year-sales-dialog .ys-dialog>header{position:sticky;top:0;z-index:2;background:var(--card,#fff);padding:8px 0}

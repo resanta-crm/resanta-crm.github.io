@@ -120,17 +120,39 @@ function parseAmount(v){
  if(!/^\d+(?:\.\d{1,2})?$/.test(s))return null;
  const x=Number(s);return Number.isSafeInteger(Math.round(x*100))&&x>0&&x<=999999999999?Math.round(x*100)/100:null;
 }
-function forecast(data,month,manager){
+function forecast(data,month,manager,trends=null){
  const row=(data?.managers||[]).find(x=>String(x.email||'').toLowerCase()===manager);
  if(!row||!data?.sources?.history_complete)return null;
- const amount=finite(row.suggested);
- if(amount===null||amount<=0)return null;
- const groups=(data.groups||[]).filter(x=>String(x.manager_email||'').toLowerCase()===manager);
- return {manager,month,amount,
-  prior:finite(row.last_year),previousMonth:finite(row.previous_month),
-  included:finite(row.included_groups),total:finite(row.total_groups),
-  groups,growth:0.15,
-  reliable:row.requires_review?'есть неподтверждённые группы':'история и сезонность подтверждены'};
+ const growth=0.10;
+ const groups=(data.groups||[]).filter(x=>String(x.manager_email||'').toLowerCase()===manager).map(group=>{
+  const prior=finite(group.last_year),recent=finite(group.previous_month),season=finite(group.season_ratio);
+  const projection=prior!==null&&recent!==null&&season>0?0.6*prior+0.4*recent*season:null;
+  const base=Math.max(0,prior||0,projection||0);
+  const proposed=base>0?Math.round(base*(1+growth)*100)/100:null;
+  const trend=trends?.get(manager+'|'+group.group);
+  const falling=trend?.previous>0&&trend.current<trend.previous;
+  const action=falling?(num(group.partner_free)<=0
+   ?'Согласовать пополнение ходовых SKU и через неделю проверить наличие и продажи.'
+   :'Проверить цену и позиции в выдаче у SKU с наибольшим падением. Через неделю сравнить продажи.')
+   :group.action;
+  return {...group,proposed,trend:falling?trend:null,action};
+ });
+ const cents=groups.reduce((sum,g)=>sum+Math.round((g.proposed||0)*100),0);
+ if(!cents)return null;
+ const included=groups.filter(g=>g.proposed!==null).length;
+ return {manager,month,amount:cents/100,prior:finite(row.last_year),previousMonth:finite(row.previous_month),
+  included,total:groups.length,groups,growth,
+  reliable:included<groups.length?'По части групп требуется уточнение':'Группы с подтверждённой базой учтены'};
+}
+function demandTrends(snapshot,baseline){
+ if(!snapshot?.available_months?.includes(baseline)||!snapshot.available_months.includes(shift(baseline,-12)))return null;
+ const groups=new Map();
+ for(const r of snapshot.items){
+  const key=String(r.manager_email||'').toLowerCase()+'|'+String(r.assigned_group||r.category||'');
+  const entry=groups.get(key)||{current:0,previous:0};
+  entry.current+=num(r.current_revenue);entry.previous+=num(r.previous_revenue);groups.set(key,entry);
+ }
+ return groups;
 }
 function recommendationCards(month){
  const rec=recommendations.get(month);
@@ -142,16 +164,19 @@ function recommendationCards(month){
  const fromLastClosed=baseline&&calendar&&baseline!==calendar;
  const periodNote=fromLastClosed?'<p class="trmot-note">База расчёта · '+esc(mlabel(history))+' и '+esc(mlabel(baseline))+
   '. '+esc(mlabel(baseline).replace(/^./,c=>c.toUpperCase()))+' — последний закрытый месяц с данными для расчёта.</p>':'';
- return periodNote+'<div class="trmot-grid">'+MANAGERS.map(m=>{
+ return periodNote+(rec.missingTrends?'<p class="trmot-note">Сопоставимые данные о падении товарных групп пока недоступны.</p>':'')+'<div class="trmot-grid">'+MANAGERS.map(m=>{
   const r=rec.data?.[m.email];
   return '<div class="trmot-manager"><h4>'+esc(m.name)+'</h4>'+
    (r?'<div class="trmot-rate">'+money(r.amount)+'</div>'+
    '<p class="trmot-note">'+esc(history?mlabel(history):'Аналогичный месяц прошлого года')+': '+money(r.prior)+
    ' · '+esc(baseline?mlabel(baseline):'предыдущий закрытый месяц')+': '+money(r.previousMonth)+
-   ' · рост к прогнозному спросу: +15%.</p>'+
+   ' · целевой рост от расчётной базы +10%.</p>'+
+   (r.groups.some(g=>g.trend)?'<p class="trmot-note"><b>Падающие группы к тому же месяцу прошлого года</b></p><ul>'+
+    r.groups.filter(g=>g.trend).map(g=>'<li><b>'+esc(g.group)+'</b> · '+money(g.trend.current)+' / '+money(g.trend.previous)+
+     (g.proposed!==null?' · цель '+money(g.proposed):' · нужна база для цели')+'. '+esc(g.action)+'</li>').join('')+'</ul>':'')+
    '<p class="trmot-note">Проверено групп: '+r.included+' из '+r.total+'. '+esc(r.reliable)+'.</p>'+
    '<details class="trmot-details"><summary>Показать формулу, группы и ограничения</summary><div>'+
-   'Сезонно скорректированный прогноз = (60% × продажи аналогичного месяца прошлого года + 40% × продажи базового закрытого месяца × сезонный коэффициент) × 1,15. Коэффициент — отношение сезонности планового месяца к базовому, в интервале 0,20–2,50. Чехов указан справочно.'+
+   'По каждой группе берём большую из двух баз: факт за тот же месяц прошлого года или прогноз (60% факта прошлого года и 40% последнего закрытого месяца с сезонной поправкой). К базе добавляем 10%. Сезонный коэффициент 0,20–2,50.'+
    r.groups.map(g=>'<p>'+esc(g.group)+': '+(g.proposed==null?'не хватает данных':money(g.proposed))+
     ' · коэффициент '+(g.season_ratio==null?'—':Number(g.season_ratio).toFixed(2))+
     ' · 21vek свободно '+Number(g.partner_free||0).toLocaleString('ru-RU')+' шт.'+
@@ -177,7 +202,7 @@ function editor(month){
    '<input id="trmot-input-'+m.email.split('@')[0]+'" data-trmot-input="'+m.email+'" type="text" inputmode="decimal" autocomplete="off" placeholder="Введите сумму, BYN" value="'+esc(value)+'" '+(locked||!allow||saving?'disabled':'')+'/></div>';
  }).join('');
  const rec=recommendations.get(month);
- const explanation='ИИ предлагает суммы по аналогичному месяцу прошлого года и закрытому месяцу с учётом сезонности и целевого роста +15%. Остатки помогают проверить, насколько предложение выполнимо. Руководитель утверждает суммы.'+
+ const explanation='ИИ предлагает суммы по аналогичному месяцу прошлого года и закрытому месяцу с учётом сезонности и роста от расчётной базы +10%. Остатки помогают проверить, насколько предложение выполнимо. Руководитель утверждает суммы.'+
   '<span>Месяц плана выбирается отдельно от месяца отчёта. '+esc(snapshotStatus(month))+'.</span>'+
   '<span>'+(rec?'':'ИИ ещё не рассчитал предложение. ')+'Планы и премии не изменяются автоматически.</span>';
  return '<section class="trmot-editor"><div class="trmot-title"><h4>Рассчитать план продаж</h4>'+
@@ -294,7 +319,11 @@ async function generate(){
   const preview=res?.data;
   if(!preview||preview.version!=='uni-demand-20261105-v1'||ym(preview.month)!==month)throw Error('Сервер не подтвердил источник и период предложения Uni AI');
   if(token!==nonce||month!==planMonth)return false;
-  const rec=Object.fromEntries(MANAGERS.map(x=>[x.email,forecast(preview,month,x.email)]));
+  const comparisonMonth=ym(preview.sources?.baseline_month);
+  const snapshot=comparisonMonth?await fetchSnapshot(comparisonMonth).catch(()=>null):null;
+  if(token!==nonce||month!==planMonth)return false;
+  const trends=demandTrends(snapshot,comparisonMonth);
+  const rec=Object.fromEntries(MANAGERS.map(x=>[x.email,forecast(preview,month,x.email,trends)]));
   const count=Object.values(rec).filter(Boolean).length;
   if(!count){
    const src=preview.sources||{};
@@ -305,7 +334,7 @@ async function generate(){
    throw Error(missing.length?'Нет подтверждённых продаж за '+missing.join(' и ')+'.':
     'Для выбранного месяца не хватает подтверждённых продаж или коэффициентов сезонности.');
   }
-  recommendations.set(month,{data:rec,sources:preview.sources,calculatedAt:Date.now()});
+  recommendations.set(month,{data:rec,sources:preview.sources,missingTrends:!trends,calculatedAt:Date.now()});
   status='Uni AI подготовил '+count+' рекомендации по продажам, сезонности и остаткам. Ничего не сохранено.';
   return true;
  }catch(e){if(token===nonce&&month===planMonth){recommendations.set(month,{error:e?.message||String(e)})}return false}

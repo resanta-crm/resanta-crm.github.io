@@ -75,10 +75,7 @@ function loadConfirmed(p){
  if(!/^[0-9]{4}-[0-9]{2}$/.test(p.end))return;
  const key=confirmedKey(p);if(confirmedPending.has(key))return;
  const client=typeof db!=='undefined'?db:w.db;
- if(confirmedCache.has(key)){
-  if(confirmedCache.get(key).status!=='error'||!client?.rpc)return;
-  confirmedCache.delete(key);
- }
+ if(confirmedCache.has(key))return;
  if(!client?.rpc){confirmedCache.set(key,{status:'error'});return}
  const selected=$('falling-manager')?.value||'all';
  const manager=isBoss()?(selected==='all'?null:selected):String(currentProfile?.name||'');
@@ -86,8 +83,8 @@ function loadConfirmed(p){
   if(returns.error)throw returns.error;
   const rows=asArray(returns.data?.rows).filter(x=>x.type==='reactivated');
   const names=isBoss()?(manager?[manager]:[...new Set([...($('falling-manager')?.options||[])].map(x=>x.value).filter(x=>x&&x!=='all'))]):[manager];
-  const akbResults=await Promise.all(names.map(name=>client.rpc('crm_sales_month_dashboard_v236374',{p_month:p.end+'-01',p_manager:name})));
-  const akb=new Map(names.map((name,i)=>[name,akbResults[i]?.error?null:akbResults[i]?.data?.active_clients??null]));
+  const akbResults=await Promise.allSettled(names.map(name=>client.rpc('crm_sales_month_dashboard_v236374',{p_month:p.end+'-01',p_manager:name})));
+  const akb=new Map(names.map((name,i)=>[name,akbResults[i]?.value?.error?null:akbResults[i]?.value?.data?.active_clients??null]));
   confirmedCache.set(key,{status:'ok',rows,akb,manager});
  }).catch(e=>{console.warn('Falling confirmed manager metrics',e);confirmedCache.set(key,{status:'error'})})
  .finally(()=>{confirmedPending.delete(key);if($(PAGE)?.classList.contains('active'))render()});
@@ -189,8 +186,8 @@ function managerBars(groups){
 }
 function managerCards(groups,p){
  const confirmed=confirmedFor(p);
- if(confirmed.status==='loading')return '<p class="f360-muted" role="status">Загружаю подтверждённый возврат за '+esc(monthName(p.end))+'…</p>';
- if(confirmed.status==='error')return '<p class="f360-muted" role="alert">Данные возврата за '+esc(monthName(p.end))+' недоступны. Нажмите «Обновить».</p>';
+ if(confirmed.status==='loading')return '<p class="f360-muted" role="status">Загружаю возобновивших закупки за '+esc(monthName(p.end))+'…</p>';
+ if(confirmed.status==='error')return '<p class="f360-muted" role="alert">Данные о возобновлении закупок за '+esc(monthName(p.end))+' недоступны. Нажмите «Обновить».</p>';
  const selected=$('falling-manager')?.value||'all';
  const available=isBoss()?[...($('falling-manager')?.options||[])].map(x=>x.value).filter(x=>x&&x!=='all'&&(selected==='all'||x===selected)):[String(currentProfile?.name||'')];
  const names=[...new Set([...available,...groups.map(x=>x.name),...asArray(confirmed.rows).map(x=>x.manager_name)])].filter(x=>x&&(selected==='all'||x===selected));
@@ -202,10 +199,10 @@ function managerCards(groups,p){
   const value=known?String(returned.length):'—';
   const revenue=known?money(shipments):'—';
   const akb=known?(confirmed.akb?.get(name)??'—'):'—';
-  return '<details class="f360-manager-card"><summary><b>'+esc(name)+'</b><span>Возвращено: <strong>'+value+'</strong></span>'+
-   '<span>Отгрузки после возврата: <strong>'+esc(revenue)+'</strong></span><span>АКБ: <strong>'+esc(akb)+'</strong></span></summary>'+
+  return '<details class="f360-manager-card"><summary><b>'+esc(name)+'</b><span>Возобновили закупки: <strong>'+value+'</strong></span>'+
+   '<span>Отгрузки возобновившим закупки: <strong>'+esc(revenue)+'</strong></span><span>АКБ: <strong>'+esc(akb)+'</strong></span></summary>'+
    '<div class="f360-manager-body"><b>Период: '+esc(monthName(p.end))+'</b>'+
-   (returned.map(x=>'<div class="f360-returned"><button type="button" data-f360-client="'+esc(x.client_id||'')+'"'+(!x.client_id?' disabled':'')+'>'+esc(x.client_name||'Клиент')+'</button><b>'+esc(money(x.current_revenue))+'</b></div>').join('')||'<p>Подтверждённых возвратов за выбранный месяц нет.</p>')+
+   (returned.map(x=>'<div class="f360-returned"><button type="button" data-f360-client="'+esc(x.client_id||'')+'"'+(!x.client_id?' disabled':'')+'>'+esc(x.client_name||'Клиент')+'</button><b>'+esc(money(x.current_revenue))+'</b></div>').join('')||'<p>За выбранный месяц возобновивших закупки нет.</p>')+
    (isBoss()&&allowedManager(name)?'<button type="button" class="f360-btn" data-f360-manager="'+esc(name)+'">Падающие клиенты менеджера</button>':'')+'</div></details>';
  }).join('')+'</div>';
 }
@@ -317,7 +314,8 @@ function render(){
    '<div class="f360-panel"><div class="f360-sectiontitle">Клиенты с падением</div>'+
    '<div class="f360-filterchips">'+[['all','Все'],['critical','Критические']].map(([k,t])=>'<button class="f360-chip'+(segment===k?' active':'')+'" type="button" data-f360-filter="'+k+'">'+t+'</button>').join('')+'</div>'+
    (hasSource?clientsTable(subset,end):'<p>Нет подтверждённых данных.</p>')+'</div>'+
-   '<div class="f360-panel"><div class="f360-sectiontitle">Менеджеры · подтверждённый возврат <small>'+esc(monthName(p.end))+'</small></div>'+
+   '<div class="f360-panel"><div class="f360-sectiontitle">Менеджеры · возобновили закупки <small>'+esc(monthName(p.end))+'</small> '+
+   (w.crmWorkspaceHelp?.('Кого показывает этот список','Здесь клиенты, у которых по 1С была отгрузка после шести полных месяцев без закупок. Продажи после более короткого перерыва видны в карточке клиента.')||'')+'</div>'+
    managerCards(managers,p)+'</div>';
   const page=$(PAGE);
   page.classList.add('f360-installed');

@@ -128,27 +128,32 @@ test('manager sees only self, no AI plan generator, no save, and no other manage
  assert.doesNotMatch(h,/data-trmot-calc|data-trmot-save|data-trmot-input/);
  assert.equal(x.calls.filter(r=>r.name==='triovist_set_plan').length,0);
 });
-test('new evidence formula uses only audited seasonal and stock-backed monthly preview, not +30% legacy',()=>{
+test('seasonal plan adds 10% and protects the same-month baseline for a falling group',()=>{
  const x=mock();
  const base={version:'uni-demand-20261105-v1',sources:{history_complete:true},managers:[
-  {email:M[0],suggested:309334.52,last_year:235732.57,previous_month:562611.56,included_groups:9,total_groups:10},
-  {email:M[1],suggested:153414.1,last_year:134711.03,previous_month:235863.98,included_groups:4,total_groups:5}
- ],groups:[]};
- const a=x.api.forecast(base,month,M[0]),k=x.api.forecast(base,month,M[1]);
- assert.equal(a.amount,309334.52);assert.equal(k.amount,153414.1);
- assert.equal(a.prior,235732.57);assert.equal(a.previousMonth,562611.56);
- assert.equal(k.growth,0.15);
+  {email:M[0],last_year:235732.57,previous_month:562611.56},
+  {email:M[1],last_year:134711.03,previous_month:50000}
+ ],groups:[
+  {manager_email:M[0],group:'Инструмент',last_year:235732.57,previous_month:562611.56,season_ratio:0.6,partner_free:200},
+  {manager_email:M[1],group:'Садовая техника',last_year:134711.03,previous_month:50000,season_ratio:0.67,partner_free:0}
+ ]};
+ const trends=new Map([[M[1]+'|Садовая техника',{current:50000,previous:63000}]]);
+ const a=x.api.forecast(base,month,M[0]),k=x.api.forecast(base,month,M[1],trends);
+ assert.equal(a.amount,304112.95);
+ assert.equal(k.amount,148182.13);
+ assert.equal(k.growth,0.10);
+ assert.match(k.groups[0].action,/пополнение ходовых SKU/);
  assert.equal(x.api.forecast({...base,sources:{history_complete:false}},month,M[0]),null);
 });
 test('AI button produces drafts only after explicit second click; without user approval nothing is written',async()=>{
  const x=mock();x.paint();await tick();
  x.fire('click','[data-trmot-calc]');await tick();
  assert.equal(x.calls.filter(c=>c.name==='triovist_set_plan').length,0);
- assert.match(x.body.innerHTML,/309[ \u00a0\u202f]?334,52 BYN/);
- assert.match(x.body.innerHTML,/153[ \u00a0\u202f]?414,10 BYN/);
+ assert.match(x.body.innerHTML,/304[ \u00a0\u202f]?112,95 BYN/);
+ assert.match(x.body.innerHTML,/158[ \u00a0\u202f]?441,98 BYN/);
  x.fire('click','[data-trmot-use]');await tick();
- assert.match(x.body.innerHTML,/value="309334\.52"/);
- assert.match(x.body.innerHTML,/value="153414\.10"/);
+ assert.match(x.body.innerHTML,/value="304112\.95"/);
+ assert.match(x.body.innerHTML,/value="158441\.98"/);
  assert.equal(x.planSaves.length,0);
 });
 test('future-month proposal shows the closed baseline and applies amounts only to its own draft',async()=>{
@@ -158,9 +163,9 @@ test('future-month proposal shows the closed baseline and applies amounts only t
  assert.deepEqual(x.calls.find(c=>c.name==='triovist_ai_demand_preview_v20261105').args,{p_month:'2026-12-01'});
  assert.match(x.body.innerHTML,/декабрь 2025 и октябрь 2026/);
  x.fire('click','[data-trmot-use]');await tick();
- assert.match(x.body.innerHTML,/value="309334\.52"/);
+ assert.match(x.body.innerHTML,/value="304112\.95"/);
  x.fire('change','[data-trmot-month]',{value:'2026-11'});await tick();
- assert.doesNotMatch(x.body.innerHTML,/value="309334\.52"/);
+ assert.doesNotMatch(x.body.innerHTML,/value="304112\.95"/);
  assert.equal(x.planSaves.length,0);
 });
 test('save requires confirm, uses exact target period and original protected RPC; after confirmation saved values refresh',async()=>{
@@ -174,7 +179,7 @@ test('save requires confirm, uses exact target period and original protected RPC
  assert.equal(x.planSaves.length,2);
  assert.deepEqual(x.planSaves.map(z=>z.p_manager_email),M);
  assert.deepEqual(x.planSaves.map(z=>z.p_period_month),['2026-11','2026-11']);
- assert.deepEqual(x.planSaves.map(z=>z.p_plan_amount),[309334.52,153414.1]);
+ assert.deepEqual(x.planSaves.map(z=>z.p_plan_amount),[304112.95,158441.98]);
  assert.ok(x.calls.some(z=>z.name==='refresh'));
 });
 test('save detects concurrent plan overwrite and never writes stale recommendations',async()=>{

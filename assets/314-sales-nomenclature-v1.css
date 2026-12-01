@@ -34,3 +34,18 @@
  .s360-month-dialog { padding:.75rem; }
  .s360-nom-totals { grid-template-columns:minmax(0,1fr) !important; }
 }
+
+#sales360-root .s360-kpi-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#sales360-root .s360-plan-values{margin:.65rem 0 0;display:grid;row-gap:.35rem}
+#sales360-root .s360-plan-values div{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+#sales360-root .s360-plan-values dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+#sales360-root .s360-branch-month-table td b{display:block;color:var(--sub);font-size:15px}
+#sales360-root .s360-branch-month-table td strong{display:block;font-size:clamp(16px,1.7vw,23px);font-variant-numeric:tabular-nums}
+#sales360-root .s360-compare-card>span{display:block;font-size:15px;line-height:1.4}
+#sales360-root .s360-client-periods{margin-bottom:12px}
+
+.s360-month-dialog .s360-btn{border:1px solid var(--border,#dce4ee);border-radius:8px;background:var(--card,#fff);color:var(--text);padding:9px 12px;min-height:44px;font:inherit;cursor:pointer}
+.s360-month-dialog .s360-btn.primary{background:var(--a,#185fa5);color:#fff;border-color:var(--a,#185fa5);font-weight:650}
+.s360-month-dialog .s360-btn:disabled{opacity:.45;cursor:default}
+#sales360-root #s360-field-body>.s360-kpis{grid-template-columns:repeat(2,minmax(0,1fr));margin:12px 0}
+@media(max-width:480px){#sales360-root #s360-field-body>.s360-kpis{grid-template-columns:minmax(0,1fr)}}
