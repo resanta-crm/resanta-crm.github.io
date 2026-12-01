@@ -38,7 +38,7 @@ function css(){
  const s=document.createElement('style');s.id='pqc375-style';s.textContent=`
  .pqc375-box{margin:10px 0;border:1px solid #bfdbfe;background:#f8fbff;border-radius:12px;padding:11px}
  .pqc375-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;flex-wrap:wrap}.pqc375-head b{font-size:13px}.pqc375-head small{display:block;color:var(--sub);font-size:10px;margin-top:3px;line-height:1.4}
- .pqc375-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:9px}.pqc375-kpi{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px}.pqc375-kpi small{display:block;color:var(--sub);font-size:9px}.pqc375-kpi b{display:block;margin-top:3px;font-size:13px}
+ .pqc375-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:9px}.pqc375-kpi{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px}.pqc375-kpi small{display:block;color:var(--sub);font-size:9px}.pqc375-kpi b{display:block;margin-top:3px;font-size:13px}
  .pqc375-good{color:#166534}.pqc375-warn{color:#92400e}.pqc375-bad{color:#b91c1c}.pqc375-note{font-size:10px;line-height:1.45;margin-top:8px;color:var(--sub)}
  .pqc375-table{overflow:auto;margin-top:9px;border:1px solid var(--border);border-radius:8px;background:#fff}.pqc375-table table{width:100%;border-collapse:collapse;font-size:10px}.pqc375-table th,.pqc375-table td{padding:6px;border-bottom:1px solid #eee;text-align:left;vertical-align:middle}.pqc375-table th{background:#f8fafc}
  .pqc375-cardstrip{margin-top:7px;padding-top:7px;border-top:1px solid #e5e7eb;font-size:10px;font-weight:700;display:flex;gap:7px;flex-wrap:wrap}.pqc375-cardstrip span{padding:3px 7px;border-radius:999px;background:#f1f5f9}
@@ -106,17 +106,20 @@ function canQtyEdit(p){
 function summaryHtml(q,p,detail=true){
  if(!q)return'';
  const hist=!!q.historical_mode,exact=!!q.quantity_exact,lab=qualityLabel(q),comp=q.completion_pct==null?'—':num(q.completion_pct).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
- const baseline=q.baseline_qty==null?null:num(q.baseline_qty),target=q.target_qty_30==null?'—':qty(q.target_qty_30),targetComp=q.target_completion_pct==null?'—':num(q.target_completion_pct).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
  const missing=Math.max(0,num(q.item_count)-num(q.quantity_filled_count));
- const edit=canQtyEdit(p)?'<button type="button" class="btn-secondary" data-pqc375-edit="'+esc(q.promotion_id)+'">'+(missing?'Заполнить количество, шт.':'Количество, шт.')+'</button>':'';
- let h='<div class="pqc375-box" data-pqc375-box="'+esc(q.promotion_id)+'"><div class="pqc375-head"><div><b>📦 План / факт в штуках</b><small>'+esc(lab[0])+(hist?' · старые акции не пересчитываются задним числом по правилу +30%':' · подготовительная отгрузка после финального согласования входит в факт')+'</small></div>'+edit+'</div>';
- h+='<div class="pqc375-kpis"><div class="pqc375-kpi"><small>План количества</small><b>'+(q.quantity_complete?qty(q.planned_qty_total):'Не заполнено')+'</b></div><div class="pqc375-kpi"><small>'+(exact?'Факт':'Предварительный факт')+'</small><b class="'+lab[1]+'">'+qty(q.fact_qty_total)+'</b></div><div class="pqc375-kpi"><small>'+(exact?'Выполнение плана':'Предварительное выполнение')+'</small><b>'+comp+'</b></div><div class="pqc375-kpi"><small>Цель +30% к исторической базе</small><b>'+(hist?'Не применяется':target)+'</b><small>'+(hist?'исторический режим':((baseline!=null?'база '+qty(baseline)+' · ':'')+'выполнение цели '+targetComp))+'</small></div></div>';
- if(missing&&!hist)h+='<div class="pqc375-note pqc375-warn"><b>Нужно заполнить количество по '+missing+' SKU.</b> Для уже идущей акции это меняет только количество и не запускает согласование заново.</div>';
- if(!q.quantity_exact&&!hist)h+='<div class="pqc375-note pqc375-warn">Точный факт в штуках пока нельзя отделить от продаж до начала/согласования. CRM показывает календарный факт как ориентир. При закрытии ДФС подтвердит количество вручную, если точных снимков 1С недостаточно.</div>';
- if(hist)h+='<div class="pqc375-note">Акция создана до внедрения количественного контроля. История сохранена как есть: отсутствие плановых штук не считается ошибкой и цель +30% не применяется задним числом.</div>';
+ const edit=canQtyEdit(p)?'<button type="button" class="btn-secondary" data-pqc375-edit="'+esc(q.promotion_id)+'">'+
+  (missing?'Заполнить количество':'Изменить количество')+'</button>':'';
+ const source=exact?'Источник · 1С, подтверждённый факт':
+  q.fact_qty_total==null?'Ожидаются данные 1С':'Источник · 1С, предварительная оценка';
+ let h='<div class="pqc375-box" data-pqc375-box="'+esc(q.promotion_id)+'"><div class="pqc375-head"><div><b>План и отгрузки в штуках</b><small>'+
+  source+'</small></div>'+edit+'</div>';
+ h+='<div class="pqc375-kpis"><div class="pqc375-kpi"><small>План</small><b>'+(q.quantity_complete?qty(q.planned_qty_total):'—')+
+  '</b></div><div class="pqc375-kpi"><small>Отгружено</small><b class="'+lab[1]+'">'+(q.fact_qty_total==null?'—':qty(q.fact_qty_total))+
+  '</b></div><div class="pqc375-kpi"><small>Выполнение плана</small><b>'+comp+'</b></div></div>';
+ if(missing&&!hist)h+='<div class="pqc375-note pqc375-warn">Укажите количество по '+missing+' SKU.</div>';
  if(detail&&Array.isArray(q.items)&&q.items.length){
    h+='<div class="pqc375-table"><table><thead><tr><th>SKU</th><th>Товар</th><th>План, шт.</th><th>Факт, шт.</th><th>Выполнение</th><th>Источник</th></tr></thead><tbody>'
-    +q.items.map(x=>'<tr><td><b>'+esc(x.sku)+'</b></td><td>'+esc(x.product_name||'—')+'</td><td>'+(x.planned_qty==null?'—':esc(x.planned_qty))+'</td><td><b>'+esc(num(x.fact_qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+'</b></td><td>'+(x.completion_pct==null?'—':esc(num(x.completion_pct).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%'))+'</td><td>'+(x.quantity_exact?'1С точно':'предварительно')+'</td></tr>').join('')
+    +q.items.map(x=>'<tr><td><b>'+esc(x.sku)+'</b></td><td>'+esc(x.product_name||'—')+'</td><td>'+(x.planned_qty==null?'—':esc(x.planned_qty))+'</td><td><b>'+(x.fact_qty==null?'—':esc(num(x.fact_qty).toLocaleString('ru-RU',{maximumFractionDigits:2})))+'</b></td><td>'+(x.completion_pct==null?'—':esc(num(x.completion_pct).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%'))+'</td><td>'+(x.quantity_exact?'1С точно':'предварительно')+'</td></tr>').join('')
     +'</tbody></table></div>';
  }
  return h+'</div>';
@@ -206,7 +209,7 @@ async function decorateResult(id){
   const exact=q.quantity_exact;
   h.innerHTML='<b>📦 Закрытие по количеству</b><div class="pqc375-note">План '+(q.quantity_complete?qty(q.planned_qty_total):'не заполнен')+' · факт '+qty(q.fact_qty_total)+' · '+(exact?'✅ точный факт 1С':'🟡 требуется подтверждение ДФС')+'</div>'
    +'<div class="pqc375-table"><table><thead><tr><th>SKU</th><th>План</th><th>Факт</th></tr></thead><tbody>'
-   +(q.items||[]).map(x=>'<tr><td><b>'+esc(x.sku)+'</b><div style="font-size:9px;color:var(--sub)">'+esc(x.product_name||'')+'</div></td><td>'+(x.planned_qty==null?'—':esc(x.planned_qty))+'</td><td>'+(exact?'<b>'+esc(num(x.fact_qty).toLocaleString('ru-RU',{maximumFractionDigits:2}))+' шт.</b>':'<input type="number" min="0" step="1" inputmode="numeric" data-pqc375-confirm="'+esc(x.sku)+'" value="'+esc(Math.max(0,Math.round(num(x.fact_qty))))+'">')+'</td></tr>').join('')
+   +(q.items||[]).map(x=>'<tr><td><b>'+esc(x.sku)+'</b><div style="font-size:9px;color:var(--sub)">'+esc(x.product_name||'')+'</div></td><td>'+(x.planned_qty==null?'—':esc(x.planned_qty))+'</td><td>'+(exact?'<b>'+(x.fact_qty==null?'—':esc(num(x.fact_qty).toLocaleString('ru-RU',{maximumFractionDigits:2})))+' шт.</b>':'<input type="number" min="0" step="1" inputmode="numeric" data-pqc375-confirm="'+esc(x.sku)+'" value="'+esc(Math.max(0,Math.round(num(x.fact_qty))))+'">')+'</td></tr>').join('')
    +'</tbody></table></div>'
    +(exact?'':'<div class="pqc375-note pqc375-warn"><b>Проверьте и подтвердите фактическое количество.</b> Предварительное значение подставлено из календарного отчёта 1С, потому что для старта/окончания этой акции не хватает точных количественных снимков.</div>');
  }catch(e){h.innerHTML='<div class="pqc375-note pqc375-bad">Не удалось проверить количество: '+esc(e?.message||e)+'</div>'}

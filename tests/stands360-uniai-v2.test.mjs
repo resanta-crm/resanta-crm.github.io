@@ -17,19 +17,19 @@ test('Lera calls director «Александр» by user ID even if name starts 
  assert.equal(greet({id:'4fd79fa0-232d-4768-8099-25f47923cc4f',name:'Шкуран'}),'Татьяна');
 });
 test('one director screen and a separate collapsible legacy document section',()=>{
- for(const term of ['Обзор','Все стенды','Решения','Учёт и документы','Заявки','История','ОС'])
+ for(const term of ['Стенды филиала','Управление стендами','Что сделать','Учёт и документы','Заявки','История','ОС'])
   assert.ok(ui.includes(term),term);
  assert.match(ui,/data-s268-detail/);
- assert.match(ui,/s268-issue/);
+ assert.doesNotMatch(ui,/Лера · Что требует решения|s268-pipeline/);
  assert.match(ui,/s268-table/);
  assert.match(shell,/if\(state\.tab==='overview360'\)return ''/);
  assert.match(loader,/268-stands360-uniai-unix-v2\.js/);
  assert.match(index,/20261112-stands360-feedback-v3/);
- assert.match(css,/s268-pipeline/);
+ assert.match(css,/--s268-brand:var\(--a/);
 });
 test('unverified stock descriptions cannot be labelled zero sales and source 1C remains protected',()=>{
- assert.match(ui,/Не сопоставлено/);
- assert.match(ui,/client_ship_6m/);
+ assert.match(ui,/Сверить контрагента 1С/);
+ assert.match(ui,/dataOk\(p\)&&x.chosen&&x.ship_6m!=null/);
  assert.match(ui,/sales_confidence/);
  assert.match(sql,/client_history_rows/);
  assert.match(sql,/sku_unverified/);
@@ -52,7 +52,7 @@ test('Vision and seller photographs stay route/GPS-independent, return is never 
  assert.match(ui,/crm_stands_photo_control_v1/);
  assert.match(ui,/crm_stands_photo_request_v1/);
  assert.match(ui,/crm-stands-vision-v236347/);
- assert.match(ui,/GPS не требуется/);
+ assert.doesNotMatch(ui,/geolocation|navigator\.permissions/);
  assert.doesNotMatch(ui,/crm_stands_return_placement_v236346/);
  assert.doesNotMatch(sql,/delete from public\.stand_photos_v236346/i);
 });

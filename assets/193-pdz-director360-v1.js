@@ -171,10 +171,10 @@ function render(){
  [['all','Все сроки'],['0_7','До 7 дней'],['8_30','8–30 дней'],['31_60','31–60 дней'],['61','61+ дней']].map(([v,t])=>'<option value="'+v+'"'+(state.age===v?' selected':'')+'>'+t+'</option>').join('')+'</select></div>'+
  '<div class="p-field"><label>Динамика</label><div class="p-tabs">'+[7,14,30].map(v=>'<button class="p-btn'+(state.days===v?' p-active':'')+'" data-pdz-days="'+v+'">'+v+' дн.</button>').join('')+'</div></div>'+
  '<button type="button" class="p-btn" data-pdz-refresh>↻ Обновить</button></div>';
- if(!d){root.innerHTML='<div class="p-header"><div><h2>Задолженность 360°</h2><div class="p-muted">ПДЗ · динамика день к дню · контроль возврата</div></div></div>'+
+ if(!d){root.innerHTML='<div class="p-header"><div><h2>Задолженность</h2><div class="p-muted">ПДЗ · динамика день к дню · контроль возврата</div></div></div>'+
  '<div class="p-card p-empty" role="status">'+(state.error?'Не удалось прочитать подтверждённую ПДЗ: '+E(state.error):'Загружаю ежедневную историю ПДЗ из 1С…')+
  ' <button class="p-btn" data-pdz-refresh>Повторить</button></div>';return;}
- const top='<div class="p-header"><div><h2>Задолженность 360°</h2><div class="p-muted">Последний отчёт 1С: '+E(date(d.report_date))+' · прошлый срез: '+E(date(d.previous_report_date))+' · по календарным датам, не по дате загрузки</div></div>'+
+ const top='<div class="p-header"><div><h2>Задолженность</h2><div class="p-muted">Последний отчёт 1С: '+E(date(d.report_date))+' · прошлый срез: '+E(date(d.previous_report_date))+' · по календарным датам, не по дате загрузки</div></div>'+
  '<div class="p-muted">'+(boss()?'Директор · все менеджеры':'Менеджер · только закреплённые клиенты')+'</div></div>';
  const kpi='<div class="p-kpis">'+
  card('Просрочено · всего',money(m.amount),'<span class="'+(delta>0?'p-danger':'p-good')+'">'+E(signed(delta))+E(changePct)+'</span> · '+E(changeLabel)+' · было '+E(money(d.previous_amount)),'')+

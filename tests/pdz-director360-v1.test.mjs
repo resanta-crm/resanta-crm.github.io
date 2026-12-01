@@ -56,7 +56,7 @@ test('PDZ 360 mounts independently and calls only authenticated daily debt RPC',
  assert.equal(x.calls[0].args.p_manager,null);
  assert.equal(x.calls[0].args.p_days,30);
  const html=x.nodes['pdz360-root'].innerHTML;
- assert.match(html,/Задолженность 360°/);
+ assert.match(html,/<h2>Задолженность<\/h2>/);
  assert.match(html,/Динамика ПДЗ · день к дню/);
  assert.match(html,/52\s*462,66 BYN/);
  assert.match(html,/61\s*396,33 BYN/);

@@ -59,8 +59,8 @@ test('multiple SKU selection and legal/asset changes are audited, not overwritin
 });
 test('explainable 25/25/35/15 AI and missing evidence not mistaken for negative performance',()=>{
  for(const weight of [25,35,15])assert.match(ui,new RegExp(',\\s*'+weight+'\\s*,'));
- assert.match(ui,/available>=50/);
- assert.match(ui,/полнота/);
- assert.match(ui,/не является розничными продажами со стенда/);
+ assert.match(ui,/available===100/);
+ assert.match(ui,/Ожидается сверка 1С/);
+ assert.match(ui,/Косвенный коммерческий сигнал/);
  assert.doesNotMatch(ui,/crm_stands_return_placement/);
 });

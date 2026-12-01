@@ -90,6 +90,33 @@ test('the manager report does not offer director-only prospect completion',async
  assert.ok(h.document.querySelector('[data-tr="save-report"]'));
  assert.equal(h.document.querySelector('[data-tr="complete-potential"]'),null);
 });
+test('a confirmed prospect profile shows where to record the visit without completing the task',async()=>{
+ const h=harness('manager');
+ h.data.crm_task_contracts_v4.length=0;
+ h.data.crm_task_assignments_v5[0].kind='potential';
+ h.ctx.allClients[0].client_status='Потенциальный';
+ const original=h.db.rpc;
+ h.db.rpc=async(name,args)=>{
+  if(name!=='crm_task_profile_v5')return original(name,args);
+  h.calls.push({name,args});
+  h.data.crm_task_assignments_v5[0].profile_confirmed_at='2026-11-18T12:00:00Z';
+  return {data:{saved:true}};
+ };
+ await h.settle();
+ await h.click('profile');
+ h.input('category','с');
+ h.input('assortment','Электротовары');
+ h.input('skuCount','30');
+ h.input('skuOur','0');
+ await h.click('save-profile');
+ const sent=h.calls.find(c=>c.name==='crm_task_profile_v5');
+ assert.deepEqual(JSON.parse(JSON.stringify(sent.args.p_profile)),{
+  role_type:'C',assortment:'Электротовары',sku_count:30,sku_our:0
+ });
+ assert.match(h.document.body.textContent,/Профиль подтверждён.*Перейти к итогу разговора/s);
+ assert.equal(h.data.tasks[0].done,false);
+ assert.ok(!h.calls.some(c=>c.name==='crm_visit_review_save_v2'||c.name==='crm_task_complete_potential_v5'));
+});
 test('a visit shows the managed sales plan and keeps manual controls for other tasks',async()=>{
  const h=harness('manager',{renderOpenTasksBlock(_client,containerId){
   h.document.getElementById(containerId).innerHTML='<div>Результат</div><div data-task-id="'+tid+'"><div>75/6/1 Шлифмашина — 2 шт.</div><button>Выполнено</button></div><div data-task-id="other-task"><div>Обновить контакт</div><button>Выполнено</button></div>';

@@ -75,7 +75,14 @@
 #page-warehouse-control #wc-v23620 .wc-head-actions[hidden] { display: none; }
 #page-warehouse-control #wc-v23620 .wc-overview-kpis { grid-template-columns: repeat(3,minmax(0,1fr)); }
 #page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi-label { min-height: 36px; justify-content: space-between; }
-#page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi > b { margin-top: 9px; }
+#page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi {
+  display: grid; grid-template-rows: auto minmax(36px,1fr);
+}
+#page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi > b {
+  margin: 0; align-self: center; text-align: center;
+}
+#page-warehouse-control #wc-v23620 .wc-tabs { justify-content: center; }
+#page-warehouse-control #wc-v23620 .vb360-kpi { text-align: center; }
 #page-warehouse-control #wc-v23620 .wc-refresh-dates,#page-warehouse-control #wc-v23620 .wc-refresh-detail { margin: 6px 0; color: var(--sub); font-size: 12px; }
 #page-warehouse-control #wc-v23620 .wr-actor { min-width: 165px; white-space: normal; }
 #page-warehouse-control #wc-v23620 .wr-actor strong { display: block; }
@@ -97,4 +104,45 @@
   #page-warehouse-control #wc-v23620 .wse th,
   #page-warehouse-control #wc-v23620 .wse td { padding-inline: 5px; }
   #page-warehouse-control #wc-v23620 .wse th:first-child { width: 38%; }
+}
+
+/* The management center's cards and controls across the money sections. */
+:is(#page-budgets,#pdz360-root,#payments360-director-v1,#payreg-v23623) {
+  --finance-accent: var(--a,#315cb6);
+  --finance-tint: color-mix(in srgb,var(--finance-accent) 10%,var(--card,#fff));
+}
+#page-budgets :is(.b360-panel,.b360-kpi,#budgets-list .card),
+#page-debt #pdz360-root :is(.p-card,.p-kpi),
+#payments360-director-v1 :is(.p360-panel,.p360-kpi),
+#page-payment-registry #payreg-v23623 :is(.pr-kpi,.pr-360-card,.pr-create,.pr-section) {
+  background: var(--card,#fff); border: 1px solid var(--border,#d9e3ed);
+  border-radius: 12px; min-width: 0; box-shadow: none;
+}
+#page-budgets .b360-kpi strong,
+#page-debt #pdz360-root .p-kpi strong,
+#payments360-director-v1 .p360-kpi strong,
+#page-payment-registry #payreg-v23623 .pr-kpi b {
+  font-size: clamp(18px,2vw,25px); font-weight: 650;
+  line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+#page-budgets :is(.b360-manager[open]>summary,.b360-answer),
+#page-debt #pdz360-root .p-item[aria-current="true"],
+#payments360-director-v1 :is(.p360-managerhead,.p360-note),
+#page-payment-registry #payreg-v23623 .pr-section[open]>summary {
+  background: var(--finance-tint);
+}
+#page-debt #pdz360-root .p-btn:is(.p-active,.p-primary),
+#page-budgets .b360-ask-form button {
+  background: var(--finance-accent); border-color: var(--finance-accent); color: #fff;
+}
+#page-budgets #budgets-search,
+#page-debt #pdz360-root :is(select,input,.p-btn),
+#payments360-director-v1 .p360-btn,
+#page-payment-registry #payreg-v23623 :is(.pr-month select,.pr-month input,.pr-btn) {
+  min-height: 40px; max-width: 100%; border-radius: 9px;
+}
+@media (max-width: 550px) {
+  #page-budgets .promo-toolbar :is(input,select) { width: 100%; min-width: 0 !important; }
+  #page-debt #pdz360-root .p-field { flex: 1 1 130px; min-width: 0; }
+  #page-payment-registry #payreg-v23623 .pr-month { max-width: 100%; }
 }

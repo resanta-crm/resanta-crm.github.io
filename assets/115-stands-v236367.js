@@ -162,7 +162,7 @@ function header(){
 }
 function tabs(){
  if(state.tab==='overview360')return '';
- const a=[['overview360','🧱 Стенды 360°'],['placements','Действующие / ОС'],['requests','Заявки'],['history','История / архив']];
+ const a=[['overview360','Стенды филиала'],['placements','Действующие / ОС'],['requests','Заявки'],['history','История / архив']];
  if(isDF()||isDFS())a.push(['os','ОС / реестр'],['recommendations','ИИ · кандидаты']);
  if(isDFS())a.push(['internal','Логика ИИ · ДФС']);
  return '<div class="st346-tabs">'+a.map(x=>'<button class="st346-tab '+(state.tab===x[0]?'active':'')+'" data-st346-tab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
