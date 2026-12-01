@@ -1,6 +1,6 @@
 /* RESANTA CRM · Routes Director 360 · 02.11.2026
  * Director-only presentation layer. Reuses the approved manual day editor.
- * No writes, no route automation, no changes to GPS, 1C or workflows.
+ * The calendar saves and clears individual office-day markers.
  */
 (function(w){
 'use strict';
@@ -190,7 +190,7 @@ function visibleDay(s){
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(p);
  });
- const cards=[...groups.values()];
+ const cards=[...groups.values()].sort((a,b)=>Number(Boolean(b[0].is_office_day))-Number(Boolean(a[0].is_office_day)));
  const manager=S.manager==='all'?S.dayManager:S.manager;
  const status=data.managerCounts?.find(entry=>entry.manager===manager);
  const chooser=S.manager==='all'?'<label>Менеджер <select data-day-manager aria-label="Менеджер выбранного дня"><option value="">Выберите менеджера</option>'+
@@ -210,7 +210,12 @@ function visibleDay(s){
   const label=p.is_office_day?'Офис':legalNames.size===1?[...legalNames][0]:(p.client_name||p.city||'Точка');
   const detail=rows.length>1?' · '+rows.length+' карточки по одному адресу':'';
   const warning=legalNames.size>1?' · проверьте разные юрлица':'';
-  return '<div class="rd-list-row"><span><b>'+h(label)+'</b><small style="display:block;color:#64748b">'+h(p.address||'')+h(detail+warning)+'</small></span><span>'+h(p.city||'')+' · '+h(p.manager_name||'')+'</span></div>';
+  const canClear=p.is_office_day&&d>=today()&&rows.every(row=>!row.visited&&!row.linked_visit_id&&row.link_status!=='verified_visit');
+  const clear=canClear?'<button type="button" data-action="clear-office" data-date="'+h(d)+'" data-manager="'+h(p.manager_name)+
+   '" data-markers="'+h([...new Set(rows.map(row=>row.id))].sort().join(','))+'" aria-label="Отменить офисный день · '+h(p.manager_name)+'"'+
+   (S.officeBusy?' disabled':'')+'>Отменить офисный день</button>':'';
+  return '<div class="rd-list-row"><span><b>'+h(label)+'</b><small style="display:block;color:#64748b">'+h(p.address||'')+h(detail+warning)+'</small></span>'+
+   '<span>'+[p.city,p.manager_name].filter(Boolean).map(h).join(' · ')+'</span>'+clear+'</div>';
  }).join('')+'</div>':'<div class="rd-sub">На этот день пока нет точек. Можно добавить визиты в редакторе.</div>')+'</div>';
 }
 function missingRows(s){
@@ -270,23 +275,31 @@ function openEditor(d,manager=S.manager){
  else document.getElementById('mrl-load')?.click();
  document.getElementById('manual-route-lite')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
-async function markOffice(day,manager){
+async function setOfficeDay(day,manager,markers){
  if(!boss()||!day||!manager||manager==='all'||S.officeBusy)return;
- const actor=currentProfile.id,key=[actor,manager,day].join('|'),request=officeRequests.get(key)||w.crypto.randomUUID();
- officeRequests.set(key,request);S.officeBusy=true;S.officeMessage='Сохраняю офисный день…';render();
+ const clearing=Boolean(markers?.length);
+ const actor=currentProfile.id,key=[actor,manager,day,markers?.join(',')||''].join('|');
+ const request=officeRequests.get(key)||w.crypto.randomUUID();
+ officeRequests.set(key,request);
+ S.officeBusy=true;S.officeMessage=clearing?'Отменяю офисный день…':'Сохраняю офисный день…';render();
  try{
-  const {data,error}=await db.rpc('crm_route_mark_office_v1',{p_manager:manager,p_day:day,p_request:request});
+  const args={p_manager:manager,p_day:day,p_request:request};
+  if(clearing)args.p_marker_ids=markers;
+  const {data,error}=await db.rpc(clearing?'crm_route_clear_office_v1':'crm_route_mark_office_v1',args);
   if(error)throw error;
-  if(!data?.office_confirmation||!Array.isArray(data.rows))throw Error('ROUTE_OFFICE_RESPONSE');
+  if(!(clearing?data?.office_removed:data?.office_confirmation)||!Array.isArray(data.rows))throw Error('ROUTE_OFFICE_RESPONSE');
   officeRequests.delete(key);
   if(currentProfile?.id!==actor)return;
   allRoutePlans=allRoutePlans.filter(row=>row.manager_name!==manager||row.visit_date!==day).concat(data.rows);
-  if(S.day===day)S.officeMessage=manager+' · офисный день сохранён.';
+  if(S.day===day)S.officeMessage=manager+(clearing?' · офисный день отменён.':' · офисный день сохранён.');
  }catch(error){
   if(currentProfile?.id!==actor||S.day!==day)return;
-  S.officeMessage=error?.message==='ROUTE_OFFICE_HAS_VISITS'
-   ?'В этот день есть маршрут или визиты. Они сохранены в истории.'
-   :'Не удалось сохранить офисный день. Повторите попытку.';
+  S.officeMessage=({
+   ROUTE_OFFICE_HAS_VISITS:'В этот день есть маршрут или визиты. Они сохранены в истории.',
+   ROUTE_OFFICE_CHANGED:'Отметка уже изменилась. Обновите календарь.',
+   ROUTE_OFFICE_PROTECTED:'К отметке привязан визит. Откройте историю дня.',
+   ROUTE_PAST_READ_ONLY:'Прошедший день доступен для просмотра.'
+  })[error?.message]||(clearing?'Не удалось отменить офисный день. Повторите попытку.':'Не удалось сохранить офисный день. Повторите попытку.');
  }finally{S.officeBusy=false;if(currentProfile?.id===actor)render();}
 }
 let auditRequest=0;
@@ -339,7 +352,8 @@ function attach(){
   }
   else if(action==='day'){S.day=btn.dataset.date;S.officeMessage='';S.editor=false;render();}
   else if(action==='edit-day'){openEditor(btn.dataset.date,S.manager==='all'?S.dayManager:S.manager);}
-  else if(action==='office-day'){void markOffice(btn.dataset.date,btn.dataset.manager);}
+  else if(action==='office-day'){void setOfficeDay(btn.dataset.date,btn.dataset.manager);}
+  else if(action==='clear-office'){void setOfficeDay(btn.dataset.date,btn.dataset.manager,btn.dataset.markers.split(','));}
   else if(action==='missing'){S.missingOpen=true;el.querySelector('#rd360-missing').open=true;el.querySelector('#rd360-missing').scrollIntoView?.({behavior:'smooth',block:'nearest'});}
   else if(action==='more-clients'){S.missingLimit+=25;el.querySelector('[data-rd-client-rows]').innerHTML=missingRows(snapshot());}
   else if(action==='add-client'){

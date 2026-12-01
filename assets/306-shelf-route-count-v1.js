@@ -121,7 +121,8 @@
    sessions.set(key,state);
   }
   const mounted=hostElements.get(host);
-  if (mounted?.key===key && mounted.revision===state.revision) {
+  const inWorkspace=Boolean(context.inWorkspace);
+  if (mounted?.key===key && mounted.revision===state.revision && mounted.inWorkspace===inWorkspace) {
    if(context.inVisit)void mounted.load();
    return;
   }
@@ -129,7 +130,7 @@
   const panel = document.createElement('details');
   panel.className='visit-sku-panel crm-shelf-count';
   const hasDraft=Object.keys(state.draft.items).length>0||state.draft.note||state.draft.transcript||state.draft.photos.length;
-  panel.open=Boolean(hasDraft||(!context.inVisit&&!state.context?.saved?.at));
+  panel.open=Boolean(hasDraft||inWorkspace||(!context.inVisit&&!state.context?.saved?.at));
   panel.innerHTML='<summary><strong>'+(context.inVisit?'Пересчёт полки':'Сверка полки · SKU')+'</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
    '<details data-shelf-rotation hidden><summary>Товары для ротации</summary><div data-shelf-rotation-items></div></details>'+
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
@@ -156,7 +157,7 @@
    '<button type="button" class="btn-secondary" data-shelf-action="empty">Наших товаров на полке нет</button></div></div>';
   host.replaceChildren(panel);
   host.hidden=false;
-  hostElements.set(host,{key,revision:state.revision,load});
+  hostElements.set(host,{key,revision:state.revision,inWorkspace,load});
   const get = attr => panel.querySelector('[data-shelf-'+attr+']');
   const button = action => panel.querySelector('[data-shelf-action="'+action+'"]');
   const current = () => profile()?.id===actor.id && hostElements.get(host)?.key===key;
@@ -265,20 +266,27 @@
    const due=data?.shelf_due??data?.month_due;
    const completed=due===false;
    get('body').hidden=completed;
-   get('month').hidden=!completed;
    const rotation=Array.isArray(data?.rotation)?data.rotation:[];
    get('rotation').hidden=!rotation.length;
    get('rotation-items').innerHTML=rotation.map(item=>'<p><strong>'+esc(item.sku)+' · '+esc(item.product||'')+'</strong><br>'+
     (item.rotation_reason==='marked_slow'?'Отмечен «Неликвид»':'Одинаковый остаток на сверках с интервалом от 60 дней')+
     '. Проверьте движение и обсудите замену с клиентом.</p>').join('');
-   const monthlyItems=data?.monthly_items||data?.saved?.items||[];
    const lastScan=data?.last_scan_at||data?.monthly_at||data?.saved?.at;
-   get('month').innerHTML=completed
+   const savedHere=data?.saved?.at&&Array.isArray(data.saved.items)?data.saved:null;
+   const monthlyItems=Array.isArray(data?.monthly_items)?data.monthly_items:[];
+   const receipt=savedHere||(lastScan&&monthlyItems.length?{at:lastScan,items:monthlyItems}:null);
+   const showResult=completed||Boolean(inWorkspace&&lastScan);
+   get('month').hidden=!showResult;
+   get('month').innerHTML=showResult
     ?(lastScan?'<p>Последний пересчёт · '+esc(labelDate(lastScan))+'</p>':'')+
       (data.next_due_on?'<p>Следующий пересчёт · '+esc(labelDate(data.next_due_on))+'</p>':'')+
-      (monthlyItems.length?'<details><summary>Результат сверки · '+monthlyItems.length+' SKU</summary>'+
-       monthlyItems.map(item=>'<p>'+esc(item.sku)+' · '+esc(item.product||'')+' · '+esc(statusLabel(item))+
-        (item.shelf_qty==null?'':' · '+esc(item.shelf_qty)+' шт.')+'</p>').join('')+'</details>':'')
+      (receipt?'<details><summary>'+(savedHere?'Результат сверки за этот визит':'Результат последней сверки этой ТТ')+
+       (receipt.items.length?' · '+receipt.items.length+' SKU':'')+'</summary><p>'+esc(labelDate(receipt.at))+'</p>'+
+       (receipt.items.map(item=>'<p>'+esc(item.sku)+' · '+esc(item.product||'')+' · '+esc(statusLabel(item))+
+        (item.shelf_qty==null?'':' · на полке '+esc(item.shelf_qty)+' шт.')+
+        (item.reserve_qty==null?'':' · в запасе '+esc(item.reserve_qty)+' шт.')+'</p>').join('')||
+        '<p>Сверка сохранена без позиций.</p>')+
+       (receipt.note?'<p>'+esc(receipt.note)+'</p>':'')+'</details>':'')
     :'';
    const badge=get('badge');
    const showReminder=statusKnown&&due===true;
@@ -287,9 +295,11 @@
    badge.title=showReminder&&data.next_due_on?'Срок с '+labelDate(data.next_due_on):'';
    if(get('excel-box'))get('excel-box').hidden=!(data?.excel_enabled??(Number(client.sku_count)>=100));
    get('source').textContent=data?.legal_history
-    ?'Отгрузки 1С по юрлицу. Отметки сохраняются для этой торговой точки.'
-    :'История отгрузок из 1С. Отметки сохраняются для этой торговой точки.';
-   get('address').textContent=data?.address||route.address||client.address||'';
+    ?'Отгрузки 1С по юрлицу. Остатки для этой ТТ указывает менеджер.'
+    :'Ранее отгруженные товары из 1С. Остатки для этой ТТ указывает менеджер.';
+   const address=data?.address||route.address||client.address||'';
+   get('address').textContent=address;
+   get('address').hidden=!address||(inWorkspace&&address===route.address);
    get('previous').hidden=!data?.previous?.items?.length;
    if (data?.previous?.items?.length) {
     get('history').innerHTML='<p>'+esc(labelDate(data.previous.at))+'</p>'+data.previous.items.map(item=>

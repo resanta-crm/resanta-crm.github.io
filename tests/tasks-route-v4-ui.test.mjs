@@ -34,6 +34,50 @@ function harness(role='boss',extra={}){
 }
 test('route client shows explicit SKU plan/fact and has no manual fulfillment',async()=>{const h=harness();await h.settle();assert.match(h.document.getElementById('tasks-route-v4').textContent,/75\/6\/1/);assert.match(h.document.getElementById('tasks-route-v4').textContent,/Факт: 1/);assert.ok(!h.document.querySelector('[data-tr="done"]'));});
 test('assigned manager sees own route, not another manager',async()=>{const h=harness('manager');await h.settle();assert.doesNotMatch(h.document.getElementById('tasks-route-v4').textContent,/ЧУЖОЙ КЛИЕНТ/);});
+test('shelf filters combine manager, name, address and route date without mixing trading points',async()=>{
+ const h=harness();
+ h.ctx.allClients.push({id:'other',name:'Ёлка ООО',client_status:'Рабочий',manager_name:'Шкуран'});
+ h.data.route_plans[1].address='Лесная улица, 9';
+ h.data.route_plans.push({...h.data.route_plans[1],id:'second-outlet',visit_date:'2026-11-19',address:'Лесная улица, 19'});
+ const mounts=[];
+ h.window.crmShelfCount={eligible:c=>Boolean(c),mount:(_host,{client,route})=>mounts.push([client.id,route.id]),stopRecording(){}};
+ const find=key=>h.document.querySelector('[data-tr-shelf-'+key+']');
+ const change=(select,value)=>{
+  const option=[...select.options].find(x=>x.value===value);
+  assert.ok(option,value);
+  option.selected=true;
+  select.dispatchEvent(new h.window.Event('change',{bubbles:true}));
+ };
+ await h.settle();
+ const week=h.document.querySelector('[data-tr-week]');
+ week.value='2026-11-18';
+ week.dispatchEvent(new h.window.Event('change',{bubbles:true}));
+ await h.settle();
+ await h.click('view','shelf');
+ assert.equal(h.document.querySelector('[data-tr-manager]'),null);
+ assert.match(find('route').textContent,/Тест Клиент/);
+ change(find('manager'),'Шкуран');
+ assert.doesNotMatch(find('route').textContent,/Тест Клиент/);
+ assert.equal(find('host'),null);
+ const search=find('search');
+ search.value='елка лесная';
+ search.dispatchEvent(new h.window.Event('input',{bubbles:true}));
+ assert.equal(find('search'),search);
+ assert.match(find('route').textContent,/Лесная улица, 9.*Лесная улица, 19/);
+ change(find('day'),'2026-11-19');
+ assert.deepEqual([...find('route').options].map(option=>option.value),['','second-outlet']);
+ change(find('route'),'second-outlet');
+ assert.deepEqual(mounts.at(-1),['other','second-outlet']);
+ const selected=find('host');
+ search.value='елка 19';
+ search.dispatchEvent(new h.window.Event('input',{bubbles:true}));
+ assert.equal(find('host'),selected);
+ search.value='нет такого клиента';
+ search.dispatchEvent(new h.window.Event('input',{bubbles:true}));
+ assert.equal(find('host'),null);
+ assert.ok(find('route').disabled);
+ assert.match(find('status').textContent,/торговых точек нет/);
+});
 test('voice transcript is reviewed before shelf is saved with route and client',async()=>{const h=harness();await h.settle();await h.click('shelf');h.input('transcript','75/6/1 две штуки');await h.click('parse-shelf');assert.equal(h.calls.filter(c=>c.name==='crm_shelf_save_v4').length,0);await h.click('save-shelf');const call=h.calls.find(c=>c.name==='crm_shelf_save_v4');assert.equal(call.args.p_client,cid);assert.equal(call.args.p_route,rid);assert.equal(call.args.p_items[0].reserve_qty,null);});
 test('manager report keeps next action/date and never closes shipment',async()=>{const h=harness('manager');await h.settle();await h.click('report');h.input('fact','Закупщик согласовал часть заказа');h.input('next','Уточнить вторую позицию');h.input('nextDate','2026-11-19');await h.click('save-report');const c=h.calls.find(c=>c.name==='crm_task_report_v4');assert.equal(c.args.p_next,'Уточнить вторую позицию');assert.equal(c.args.p_next_date,'2026-11-19');assert.ok(!Object.hasOwn(c.args,'done'));});
 test('the manager report does not offer director-only prospect completion',async()=>{

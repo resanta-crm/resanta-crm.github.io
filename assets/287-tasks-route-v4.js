@@ -67,23 +67,50 @@ function visitSkuPlan(t,date){
 }
 const network=r=>!!(r.is_network_point||r.network_point_id);
 const routeIds=r=>[...new Set([r.client_id,...(r.linked_client_ids||[])].filter(Boolean))];
-function currentRoutes(){const weekEnd=plus(S.week,6);return values('routes').filter(r=>r.visit_date>=S.week&&r.visit_date<=weekEnd&&!r.removed&&!r.is_office_day&&(r.approved||r.review_status==='approved')&&ownManager(r)&&(!S.manager||r.manager_name===S.manager));}
+function currentRoutes(manager=S.manager){const weekEnd=plus(S.week,6);return values('routes').filter(r=>r.visit_date>=S.week&&r.visit_date<=weekEnd&&!r.removed&&!r.is_office_day&&(r.approved||r.review_status==='approved')&&ownManager(r)&&(!manager||r.manager_name===manager));}
 function routeClient(r){return r.client_id||null;}
 function shelfRoute(route, c){return w.crmShelfCount?.eligible(c,route)||false;}
 const shelfHost=(r,c)=>'<div data-tr-shelf-host data-route="'+esc(r.id)+'" data-client="'+esc(c.id)+'"></div>';
-let shelfRouteId='';
-function shelfWorkspace(routes){
- const points=routes.map(route=>({route,c:client(route.client_id)}))
-  .filter(({route,c})=>shelfRoute(route,c)&&(!S.kind||kindOf({c})===S.kind))
+const shelfFilters={routeId:null,day:'',search:''};
+const shelfSearch=value=>String(value??'').toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
+const shelfOption=(value,label,selected)=>'<option value="'+esc(value)+'"'+(selected?' selected':'')+'>'+esc(label)+'</option>';
+function shelfWorkspace(){
+ const managers=[...new Set([...S.managers.map(m=>m.name),...currentRoutes('').map(r=>r.manager_name)].filter(Boolean))];
+ const days=Array.from({length:7},(_,i)=>plus(S.week,i));
+ return '<section class="tr-panel tr-stack tr-shelf-workspace"><h3>Сверка полки</h3><div class="tr-shelf-filters">'+
+  (boss()?'<label>Менеджер<select data-tr-shelf-manager><option value="">Все менеджеры</option>'+
+   managers.sort((a,b)=>a.localeCompare(b,'ru')).map(name=>shelfOption(name,name,name===S.manager)).join('')+'</select></label>':'')+
+  '<label>Дата визита<select data-tr-shelf-day><option value="">Все дни недели</option>'+
+  days.map(date=>shelfOption(date,pretty(date),date===shelfFilters.day)).join('')+'</select></label>'+
+  '<label>Клиент<input type="search" data-tr-shelf-search autocomplete="off" placeholder="Название или адрес" value="'+esc(shelfFilters.search)+'"></label></div>'+
+  '<label>Торговая точка<select data-tr-shelf-route></select></label>'+
+  '<p class="tr-sub" data-tr-shelf-status role="status" hidden></p><div data-tr-shelf-result></div></section>';
+}
+function updateShelfWorkspace(root,previous=root.querySelector('[data-tr-shelf-host]')){
+ const query=shelfSearch(shelfFilters.search).split(/\s+/).filter(Boolean);
+ const points=currentRoutes().map(route=>({route,c:client(route.client_id)}))
+  .filter(({route,c})=>shelfRoute(route,c)&&(!S.kind||kindOf({c})===S.kind)&&
+   (!shelfFilters.day||shelfFilters.day===route.visit_date)&&
+   query.every(word=>shelfSearch([c.name,route.client_name,route.city,route.address].join(' ')).includes(word)))
   .sort((a,b)=>a.route.visit_date.localeCompare(b.route.visit_date)||(a.route.sort_order||0)-(b.route.sort_order||0));
- const selected=points.find(x=>x.route.id===shelfRouteId)||points.find(x=>x.route.visit_date===day())||points[0];
- if(!selected)return '<section class="tr-panel">На выбранную неделю нет точек для сверки полки.</section>';
- shelfRouteId=selected.route.id;
- return '<section class="tr-panel tr-stack"><h3>Сверка полки</h3><label>Торговая точка<select data-tr-shelf-route>'+
-  points.map(({route,c})=>'<option value="'+esc(route.id)+'"'+(route.id===shelfRouteId?' selected':'')+'>'+
-   esc(pretty(route.visit_date)+' · '+c.name+(route.address?' · '+route.address:'')+
-    (S.scans.some(scan=>scan.route_id===route.id&&scan.client_id===c.id)?' · Сверена':''))+'</option>').join('')+
-  '</select></label>'+shelfHost(selected.route,selected.c)+'</section>';
+ let selected=points.find(x=>String(x.route.id)===shelfFilters.routeId);
+ if(shelfFilters.routeId===null&&!query.length&&!shelfFilters.day)selected=points.find(x=>x.route.visit_date===day())||points[0];
+ if(selected||shelfFilters.routeId!==null)shelfFilters.routeId=String(selected?.route.id??'');
+ const scans=new Set(S.scans.map(scan=>scan.route_id+'|'+scan.client_id));
+ const select=root.querySelector('[data-tr-shelf-route]');
+ select.innerHTML=shelfOption('','Выберите торговую точку',!selected)+points.map(({route,c})=>
+  shelfOption(route.id,[pretty(route.visit_date),c.name,route.address,!S.manager&&route.manager_name,
+   scans.has(route.id+'|'+c.id)&&'Сверена'].filter(Boolean).join(' · '),String(route.id)===shelfFilters.routeId)).join('');
+ select.disabled=!points.length;
+ const status=root.querySelector('[data-tr-shelf-status]');
+ status.hidden=Boolean(points.length);
+ status.textContent=S.busy?'Загружаю торговые точки…':'По выбранным фильтрам торговых точек нет.';
+ const result=root.querySelector('[data-tr-shelf-result]');
+ const slot=result.firstElementChild;
+ if((slot?.dataset.route??'')!==String(selected?.route.id??'')||(slot?.dataset.client??'')!==String(selected?.c.id??'')){
+  result.innerHTML=selected?shelfHost(selected.route,selected.c):'';
+ }
+ mountShelf(root,previous);
 }
 function mountShelf(root, previous){
  const slot=root.querySelector('[data-tr-shelf-host]');
@@ -93,8 +120,8 @@ function mountShelf(root, previous){
  const c=client(slot.dataset.client);
  const r=route(slot.dataset.route);
  const host=same?previous:slot;
- if(same)slot.replaceWith(previous);
- w.crmShelfCount?.mount(host,{client:c,route:r,onSaved:()=>w.dispatchEvent(new w.Event('crm-shelf-saved'))});
+ if(same&&slot!==previous)slot.replaceWith(previous);
+ w.crmShelfCount?.mount(host,{client:c,route:r,inWorkspace:S.view==='shelf',onSaved:()=>w.dispatchEvent(new w.Event('crm-shelf-saved'))});
 }
 function scopedTasks(){const source=S.loaded?S.rows:[];return source.filter(t=>ownManager(t)&&(boss()?S.managers.some(m=>m.name===t.manager_name):true));}
 function allEntries(){return scopedTasks().filter(t=>!S.manager||t.manager_name===S.manager).map(t=>{const a=assignment(t),c=client(t.client_id)||{id:t.client_id,name:t.client_name||'Карточка клиента недоступна',manager_name:t.manager_name};return {key:'t:'+t.id,a,t,c,r:route(a?.route_id||contract(t)?.route_id)||null};});}
@@ -170,21 +197,24 @@ function paint(){const page=document.getElementById('page-tasks');if(!page)retur
  const managers=S.managers.map(x=>x.name);
  const batchScroll=root.querySelector('.tr-modal')?.scrollTop||0,listScroll=root.querySelector('.tr-list')?.scrollTop||0;
  const batchFocus=document.activeElement?.dataset?.batchField?{field:document.activeElement.dataset.batchField,row:document.activeElement.dataset.row,item:document.activeElement.dataset.item,caret:document.activeElement.selectionStart}:null;
- const focused=document.activeElement?.hasAttribute?.('data-tr-search'),caret=focused?document.activeElement.selectionStart:null;
- root.innerHTML='<div class="tr-row tr-between"><h2>Задачи</h2><div class="tr-row">'+(boss()?button('Сформировать из маршрута','generate',true):'')+button('Обновить','refresh')+'</div></div><div class="tr-row"><label>Неделя<input type="date" data-tr-week value="'+S.week+'"></label>'+(boss()?'<label>Менеджер<select data-tr-manager><option value="">Все менеджеры</option>'+managers.map(m=>'<option'+(m===S.manager?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>':'')+'<label>Тип клиента<select data-tr-kind><option value="">Все</option><option value="work"'+(S.kind==='work'?' selected':'')+'>Рабочие</option><option value="potential"'+(S.kind==='potential'?' selected':'')+'>Потенциальные</option></select></label></div><div class="tr-row">'+[['tasks','Задачи'],...(w.crmShelfCount?[['shelf','Сверка полки']]:[]),['control','Контроль'],['history','История']].map(([k,n])=>'<button data-tr="view" data-value="'+k+'" class="'+(S.view===k?'tr-selected':'')+'">'+n+'</button>').join('')+'</div>'+(S.view==='control'?summary:'<details class="tr-summary"'+(S.summaryOpen?' open':'')+'><summary>Выполнение за неделю · графики и проценты</summary>'+summary+'</details>')+
+ const focused=document.activeElement;
+ const searchField=['data-tr-search','data-tr-shelf-search'].find(attr=>focused?.hasAttribute?.(attr));
+ const caret=searchField?[focused.selectionStart,focused.selectionEnd]:null;
+ root.innerHTML='<div class="tr-row tr-between"><h2>Задачи</h2><div class="tr-row">'+(boss()?button('Сформировать из маршрута','generate',true):'')+button('Обновить','refresh')+'</div></div><div class="tr-row"><label>Неделя<input type="date" data-tr-week value="'+S.week+'"></label>'+(boss()&&S.view!=='shelf'?'<label>Менеджер<select data-tr-manager><option value="">Все менеджеры</option>'+managers.map(m=>'<option'+(m===S.manager?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select></label>':'')+'<label>Тип клиента<select data-tr-kind><option value="">Все</option><option value="work"'+(S.kind==='work'?' selected':'')+'>Рабочие</option><option value="potential"'+(S.kind==='potential'?' selected':'')+'>Потенциальные</option></select></label></div><div class="tr-row">'+[['tasks','Задачи'],...(w.crmShelfCount?[['shelf','Сверка полки']]:[]),['control','Контроль'],['history','История']].map(([k,n])=>'<button data-tr="view" data-value="'+k+'" class="'+(S.view===k?'tr-selected':'')+'">'+n+'</button>').join('')+'</div>'+(S.view==='control'?summary:'<details class="tr-summary"'+(S.summaryOpen?' open':'')+'><summary>Выполнение за неделю · графики и проценты</summary>'+summary+'</details>')+
  (S.feedReady&&!S.feed?'<div class="tr-sub">Нет подтверждённых данных отчёта 1С</div>':'')+
  (S.error?'<div class="tr-error" role="alert">'+esc(S.error)+'</div>':'')+(S.message?'<div class="tr-ok" role="status">'+esc(S.message)+'</div>':'')+
- (S.view==='shelf'?shelfWorkspace(routes):routeAgenda(routes,all)+listFilters()+
+ (S.view==='shelf'?shelfWorkspace():routeAgenda(routes,all)+listFilters()+
  (S.view==='control'?'<section class="tr-panel tr-stack"><h3>Контроль выполнения</h3>'+controlTable(rows)+'</section>':'')+
  '<div class="tr-grid"><section class="tr-panel tr-stack tr-client-panel"><h3>'+esc(S.view==='history'?'История всех задач':S.status==='overdue'?'Просроченные задачи':S.status==='unfinished'?'Незавершённые задачи':'Задачи')+' · '+(!S.loaded&&!S.error?'…':rows.length)+'</h3><div class="tr-list">'+rows.slice(0,S.limit).map(x=>'<button class="tr-client '+(x.key===S.selected?'tr-selected':'')+'" data-tr="select" aria-current="'+(x.key===S.selected?'true':'false')+'" data-value="'+esc(x.key)+'"><b>'+esc(x.c.name)+'</b><span class="tr-client-title">'+esc(x.t.title||String(x.t.text||'Задача').slice(0,160))+'</span><span class="tr-sub">'+esc(x.t.manager_name)+(contract(x.t)?' · проверка 1С к ':' · срок ')+esc(pretty(controlDate(x)))+'</span>'+label(x)+'</button>').join('')+(rows.length>S.limit?button('Показать ещё 50','more'):'')+(rows.length?'':'<div class="tr-sub">'+(S.busy||needsData()&&!S.error?'Загружаю задачи…':S.error?'Не удалось загрузить задачи. Нажмите «Обновить».':'По выбранным условиям задач нет. Измените фильтры.')+'</div>')+'</div></section>'+detail(e,rows)+'</div>')+batchHtml();
- mountShelf(root,previousShelf);
+ if(S.view==='shelf')updateShelfWorkspace(root,previousShelf);
+ else mountShelf(root,previousShelf);
  const slot=root.querySelector('[data-tr-visit-review]');
  if(slot&&previousReview?.dataset.trVisitReview===slot.dataset.trVisitReview)slot.replaceWith(previousReview);
  else if(slot)w.crmVisitReviewV2.mount(slot,{taskId:slot.dataset.trVisitReview});
  const modal=root.querySelector('.tr-modal');if(modal)modal.scrollTop=batchScroll;
  if(batchFocus){const f=[...root.querySelectorAll('[data-batch-field]')].find(x=>x.dataset.batchField===batchFocus.field&&x.dataset.row===batchFocus.row&&x.dataset.item===batchFocus.item);if(f){f.focus({preventScroll:true});try{f.setSelectionRange(batchFocus.caret,batchFocus.caret)}catch{}}}
  const list=root.querySelector('.tr-list');if(list)list.scrollTop=listScroll;
- if(focused){const input=root.querySelector('[data-tr-search]');input?.focus();if(caret!=null)input?.setSelectionRange?.(caret,caret);} 
+ if(searchField){const input=root.querySelector('['+searchField+']');input?.focus({preventScroll:true});if(caret[0]!=null)input?.setSelectionRange?.(...caret);}
  if(needsData()&&!S.error)void refresh();}
 // Route preparation is a separate review window; the task list only contains assigned work.
 const emptyBatchCost=()=>({input_tokens:0,output_tokens:0,cached_input_tokens:0,model_calls:0,cost_usd:0,reported:false});
@@ -266,6 +296,7 @@ function resetTaskActor(){
  refreshController?.controller.abort();overviewFlight?.abort();overviewFlight=null;
  S.busy=false;S.loadingAll=false;stopRecording();
  S.uid=currentProfile.id;S.rows=[];S.clientRows=[];S.events.clear();S.drafts.clear();S.pendingClips=[];
+ Object.assign(shelfFilters,{routeId:null,day:'',search:''});
  B.open=false;B.stop=true;B.rows=[];B.saved.clear();
  Object.assign(S,{contracts:[],assignments:[],scans:[],shelfPlans:[],feed:null,feedReady:false,managers:[],assortmentFilter:'',
   loaded:false,selected:'',brief:'',manager:boss()?'':currentProfile.name,view:'tasks',kind:'',range:'week',status:boss()?'unfinished':'',
@@ -452,8 +483,23 @@ function bind(root){root.addEventListener('toggle',ev=>{if(!ev.target.isConnecte
  const opened=ev.target.open;
  if(ev.target.matches?.('.tr-summary')&&S.summaryOpen!==opened){S.summaryOpen=opened;if(opened)paint();}
  if(ev.target.matches?.('.tr-route-agenda')&&boss()&&S.agendaOpen!==opened){S.agendaOpen=opened;if(opened)paint();}
-},true);root.addEventListener('keydown',ev=>{if(ev.target.hasAttribute?.('data-tr-search')&&ev.key==='Enter'){ev.preventDefault();clearTimeout(searchTimer);applySearch(root);}});root.addEventListener('input',ev=>{const el=ev.target;if(el.closest?.('[data-tr-visit-review]'))return;if(el.hasAttribute('data-tr-assortment')){S.assortmentFilter=el.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>applySearch(root),250);return;}if(el.hasAttribute('data-tr-search')){S.search=el.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>applySearch(root),250);return;}if(el.dataset.batchField){const row=B.rows[Number(el.dataset.row)];if(row?.plan&&B.phase!=='approve'&&!row.busy){if(el.dataset.batchField==='onShelf'){row.onShelf=el.checked;row.catalog=[];row.error='';paint();}else if(el.dataset.batchField==='selected')row.selected=el.checked;else if(['query','request','exception'].includes(el.dataset.batchField))row[el.dataset.batchField]=el.value;else if(el.dataset.batchField==='qty')row.plan.items[Number(el.dataset.item)].qty=Number(el.value);else row.plan[el.dataset.batchField]=el.value;}return;}const e=selected();if(!e)return;const d=draft(e);if(el.dataset.trField){d[el.dataset.trField]=el.type==='checkbox'?el.checked:el.value;if(el.dataset.trField.startsWith('plan'))d.agentProposal=null;if(el.dataset.trField==='transcript')d.parsedTranscript=null;if(el.dataset.trField==='question')d.agentProposal=null;}if(el.dataset.planQty!==undefined){d.plan.items[Number(el.dataset.planQty)].qty=Number(el.value);d.agentProposal=null;}if(el.dataset.trItem!==undefined){const x=d.items[Number(el.dataset.trItem)];if(x)x[el.dataset.trQty]=el.value===''?null:Number(el.value);}saveDraft(e);});
- root.addEventListener('change',ev=>{const el=ev.target;if(el.hasAttribute('data-tr-shelf-route')){shelfRouteId=el.value;paint();return;}if(el.hasAttribute('data-tr-status')||el.hasAttribute('data-tr-range')){S[el.hasAttribute('data-tr-status')?'status':'range']=el.value;S.selected='';S.limit=50;paint();}else if(el.hasAttribute('data-tr-kind')){S.kind=el.value;S.selected='';S.brief='';paint();}else if(el.hasAttribute('data-tr-week')){stopRecording();S.week=monday(el.value);S.date='';S.selected='';S.brief='';S.loaded=false;paint();}else if(el.hasAttribute('data-tr-manager')){stopRecording();S.manager=el.value;S.selected='';S.brief='';S.date='';paint();}else if(el.hasAttribute('data-tr-photo')){void run(async()=>{await uploadPhotos(selected(),Array.from(el.files||[]));});}});
+},true);root.addEventListener('keydown',ev=>{if(ev.target.hasAttribute?.('data-tr-search')&&ev.key==='Enter'){ev.preventDefault();clearTimeout(searchTimer);applySearch(root);}});root.addEventListener('input',ev=>{const el=ev.target;
+ if(el.hasAttribute('data-tr-shelf-search')){
+  shelfFilters.search=el.value;
+  updateShelfWorkspace(root);
+  return;
+ }
+ if(el.closest?.('[data-tr-visit-review]'))return;if(el.hasAttribute('data-tr-assortment')){S.assortmentFilter=el.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>applySearch(root),250);return;}if(el.hasAttribute('data-tr-search')){S.search=el.value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>applySearch(root),250);return;}if(el.dataset.batchField){const row=B.rows[Number(el.dataset.row)];if(row?.plan&&B.phase!=='approve'&&!row.busy){if(el.dataset.batchField==='onShelf'){row.onShelf=el.checked;row.catalog=[];row.error='';paint();}else if(el.dataset.batchField==='selected')row.selected=el.checked;else if(['query','request','exception'].includes(el.dataset.batchField))row[el.dataset.batchField]=el.value;else if(el.dataset.batchField==='qty')row.plan.items[Number(el.dataset.item)].qty=Number(el.value);else row.plan[el.dataset.batchField]=el.value;}return;}const e=selected();if(!e)return;const d=draft(e);if(el.dataset.trField){d[el.dataset.trField]=el.type==='checkbox'?el.checked:el.value;if(el.dataset.trField.startsWith('plan'))d.agentProposal=null;if(el.dataset.trField==='transcript')d.parsedTranscript=null;if(el.dataset.trField==='question')d.agentProposal=null;}if(el.dataset.planQty!==undefined){d.plan.items[Number(el.dataset.planQty)].qty=Number(el.value);d.agentProposal=null;}if(el.dataset.trItem!==undefined){const x=d.items[Number(el.dataset.trItem)];if(x)x[el.dataset.trQty]=el.value===''?null:Number(el.value);}saveDraft(e);});
+ root.addEventListener('change',ev=>{const el=ev.target;
+ if(el.hasAttribute('data-tr-shelf-route')){shelfFilters.routeId=el.value;updateShelfWorkspace(root);return;}
+ if(el.hasAttribute('data-tr-shelf-day')){shelfFilters.day=el.value;updateShelfWorkspace(root);return;}
+ if(el.hasAttribute('data-tr-shelf-manager')&&boss()){
+  S.manager=el.value;
+  paint();
+  root.querySelector('[data-tr-shelf-manager]')?.focus({preventScroll:true});
+  return;
+ }
+ if(el.hasAttribute('data-tr-status')||el.hasAttribute('data-tr-range')){S[el.hasAttribute('data-tr-status')?'status':'range']=el.value;S.selected='';S.limit=50;paint();}else if(el.hasAttribute('data-tr-kind')){S.kind=el.value;S.selected='';S.brief='';paint();}else if(el.hasAttribute('data-tr-week')){if(!el.value){el.value=S.week;return;}stopRecording();shelfFilters.day='';shelfFilters.routeId=null;S.week=monday(el.value);S.date='';S.selected='';S.brief='';S.loaded=false;paint();}else if(el.hasAttribute('data-tr-manager')){stopRecording();S.manager=el.value;S.selected='';S.brief='';S.date='';paint();}else if(el.hasAttribute('data-tr-photo')){void run(async()=>{await uploadPhotos(selected(),Array.from(el.files||[]));});}});
  root.addEventListener('click',ev=>{const b=ev.target.closest('[data-tr]');if(!b)return;ev.preventDefault();
  const a=b.dataset.tr;
  if(a==='batch-close'){B.open=false;B.stop=true;paint();return;}
