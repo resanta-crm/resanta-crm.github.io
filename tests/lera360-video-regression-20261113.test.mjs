@@ -179,6 +179,44 @@ test('client search prefers the visible registry and preserves the name',()=>{
  assert.deepEqual(f.inputEvents,['input']);
 });
 
+test('explicit client lookup survives the native anti-autofill reset',()=>{
+ const f=commandFixture();
+ f.addPage('clients');
+ let apply,query='';
+ f.window.RESANTA_V2262={isolatedClientSearchState:true};
+ f.window.crmSchedulePageHook=(page,callback,delay)=>{
+  assert.equal(page,'clients');
+  assert.ok(delay>5);
+  apply=callback;
+ };
+ const field=f.addControl('clients','#uc-search, #client-search',{
+  id:'client-search',dataset:{crmActivated:'0'},readOnly:true,dispatchEvent:event=>{
+   assert.equal(event.type,'input');
+   if(field.dataset.crmActivated==='1')query=field.value;
+   else field.value='';
+  }
+ });
+ assert.equal(f.submit('Найди клиента Старовойтов'),true);
+ assert.equal(field.value,'');
+ assert.equal(f.answers.length,0);
+ apply();
+ assert.equal(query,'Старовойтов');
+ assert.equal(field.readOnly,false);
+ assert.match(f.answers[0],/Старовойтов/);
+});
+
+test('Lera uses the actual Triovist tabs mounted alongside its page',()=>{
+ const f=commandFixture();
+ f.addPage('triovist');
+ let selected=false;
+ f.addControl('document','#tr14-shell [data-tr14="groups"]',{
+  click:()=>{selected=true;},classList:{contains:state=>state==='on'&&selected}
+ });
+ assert.equal(f.submit('Открой товарные группы Триовиста'),true);
+ assert.equal(selected,true);
+ assert.match(f.answers[0],/Открыла раздел «Товарные группы Триовиста»/);
+});
+
 test('staff sees available commands and cannot navigate to route approval or finance',()=>{
  const f=commandFixture('manager');
  f.addPage('tasks');
