@@ -293,7 +293,7 @@ async function loadForPage(page,epoch){
       return true;
     }
     if(p==='payment-registry')return await loadPaymentRegistry();
-    if(p==='payments'||p==='debt')return await load('assets/12-finance-data-root-v2349.js','perf-finance-v23671','RESANTA_FINANCE_DATA_ROOT_V2349');
+    if(p==='payments'||p==='debt')return await load('assets/12-finance-data-root-v2349.js','perf-finance-20261201','RESANTA_FINANCE_DATA_ROOT_V2349');
     if(p==='managers'){
       await load('assets/07-ai-manager-plans.js','perf-manager-ai-v23671','RESANTA_AI_MANAGER_PLANS_V2320');
       await load('assets/08-manager-gap-sources.js','perf-manager-gap-v23671','RESANTA_MANAGER_GAP_SOURCES_V2322');
