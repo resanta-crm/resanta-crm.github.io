@@ -57,16 +57,9 @@
  // start a microphone on the CRM login screen or when the tab is hidden.
  const MIC_CONSENT_KEY='resanta-ai360-microphone-optin-v1';
  const AUTO_WAKE_KEY='resanta-ai360-wake-window-optin-v1';
- // A user-initiated foreground dialogue may skip the wake phrase while the
- // window is visible. The preference is saved ONLY after an explicit click.
- const DIRECT_DIALOG_KEY='resanta-ai360-continuous-dialog-optin-v1';
- let directDialogWanted=false;
- try{directDialogWanted=window.localStorage?.getItem(DIRECT_DIALOG_KEY)==='yes';}catch(_){}
- function saveDirectDialog(v){
-   directDialogWanted=!!v;
-   try{if(v)window.localStorage?.setItem(DIRECT_DIALOG_KEY,'yes');
-       else window.localStorage?.removeItem(DIRECT_DIALOG_KEY);}catch(_){}
- }
+ // Persist permission, not an instruction to start a new microphone session.
+ // Only a conversation already active in this open panel can resume briefly.
+ const canResume=()=>resumeConversationUntil>Date.now()&&acceptedWakeUntil>Date.now();
  let autoWakeWanted=false,autoAttemptedThisOpen=false,lastOpen=false,autoWakeBlocked=false;
  try{autoWakeWanted=window.localStorage?.getItem(AUTO_WAKE_KEY)==='yes';}catch(_){}
  try{userOptIn=autoWakeWanted||window.localStorage?.getItem(MIC_CONSENT_KEY)==='yes';}
@@ -93,10 +86,9 @@
  function controls(){
    if(wake){
      wake.textContent=mode==='wake'?'■ Завершить разговор':
-       autoWakeWanted?'◉ Включить постоянный режим':'◉ Включить «Привет, Ресанта»';
+       '◉ Включить «Привет, Ресанта»';
      wake.setAttribute('aria-pressed',String(mode==='wake'));
-     wake.title=autoWakeWanted?'Автоматически включать при открытии окна помощника (можно выключить)':
-       'После разрешения запомнить режим на этом компьютере';
+     wake.title=mode==='wake'?'Выключить микрофон':'Начать ожидание фразы в открытом помощнике';
    }
    if(mic){
      mic.textContent=mode==='wake'?'🎤 Слушаю постоянно':mode==='manual'?'■ Остановить запись':'🎤 Начать разговор';
@@ -432,7 +424,7 @@
      info('Постоянный режим уже слушает. Просто задай вопрос.');
      return;
    }
-   if(automatic && (!autoWakeWanted || autoWakeBlocked || !visiblePanel()))return;
+   if(automatic && (!autoWakeWanted || autoWakeBlocked || !canResume() || !visiblePanel()))return;
    if(mode===newMode){
      // A second manual click completes a phrase and sends it; never silently
      // discard speech already recorded by cancelling the session.
@@ -469,8 +461,7 @@
        }
      }
    }
-   const continueConversation=automatic&&newMode==='wake'&&resumeConversationUntil>Date.now()&&
-     acceptedWakeUntil>Date.now()&&isOwner()&&visiblePanel();
+   const continueConversation=automatic&&newMode==='wake'&&canResume();
    const nativeStart=nativeAndroidVoice();
    starting=true;
    const cleanup=stopAll();
@@ -479,11 +470,11 @@
    // stopAll releases Android ownership before awaiting context.close(). A
    // later Stop, hidden panel, logout or newer start wins over this old click.
    // Do not clear a newer session's starting/mode flags from a stale continuation.
-   if(nativeStart&&(cleanupEpoch!==listenEpoch||!nativeAndroidVoice()||!isOwner()||!visiblePanel()))return;
+   if(cleanupEpoch!==listenEpoch||!isOwner()||!visiblePanel()||(nativeStart&&!nativeAndroidVoice()))return;
    starting=true;
    mode=newMode;listenEpoch++;const epoch=listenEpoch;wakeStart=Date.now();clipCount=0;
-   wakeHeard=!!continueConversation||(newMode==='wake'&&(directDialogue||(automatic&&directDialogWanted)));controls();
-   if(newMode==='wake'&&!automatic){saveAutoWake(true);saveDirectDialog(!!directDialogue);}
+   wakeHeard=!!continueConversation||(newMode==='wake'&&directDialogue);controls();
+   if(newMode==='wake'&&!automatic)saveAutoWake(true);
    window.speechSynthesis?.cancel();
    try{await permission(epoch);if(epoch!==listenEpoch)return;starting=false;
      if(newMode==='manual'){info('Слушаю вопрос и ожидаю естественного завершения речи.');manualLoop(epoch);}
@@ -509,11 +500,11 @@
    send=panel.querySelector('.rva-send');
    if(!mic||!wake||!status||!field||!send)return false;
    const note=panel.querySelector('.rva-note');
-   if(note)note.textContent='«Начать разговор» — один раз разрешите микрофон, дальше Лера слушает последовательные вопросы без новых нажатий и без повторного приветствия. «Привет, Ресанта» — альтернативный режим с пробуждением по фразе. «Завершить разговор» выключает микрофон. При закрытии окна, сворачивании или скрытии вкладки запись прекращается. Расходы и лимиты распознавания остаются действующими; аудиозаписи в CRM не сохраняются.';
+   if(note)note.textContent='Нажмите «Начать разговор», чтобы включить микрофон и задавать вопросы подряд. «Привет, Ресанта» включает ожидание фразы. «Завершить разговор» или «Стоп» выключают микрофон.';
    mic.addEventListener('click',e=>{
      e.stopImmediatePropagation();e.preventDefault();
      // One explicit click starts a foreground *continuous* conversation.
-     // A second click ends it. It never opens a second recorder.
+     // Repeated clicks never open a second recorder.
      autoWakeBlocked=false;
      void start('wake',false,true);
    },true);
@@ -528,8 +519,12 @@
  // Mini-player is output-only: never keep a hot microphone while collapsed.
  window.crmResantaVoiceSuspendV2=()=>{
    resumeConversationUntil=0;acceptedWakeUntil=0;
-   if(mode)void stopAll('Микрофон остановлен: помощник свёрнут.');
+   if(mode||starting)void stopAll('Микрофон остановлен: помощник свёрнут.');
    autoAttemptedThisOpen=false;
+ };
+ window.crmResantaVoiceEndConversationV2=()=>{
+   resumeConversationUntil=0;acceptedWakeUntil=0;
+   if(mode||starting)void stopAll();
  };
  document.addEventListener('visibilitychange',()=>{
    if(document.hidden){
@@ -557,8 +552,8 @@
        resumeConversationUntil=0;acceptedWakeUntil=0;
      }
      if(mode)void stopAll();
-   }else if(autoWakeWanted && !autoAttemptedThisOpen && mode!=='wake' && !starting && !autoWakeBlocked){
-     autoAttemptedThisOpen=true; // At most one automatic getUserMedia request per open.
+   }else if(autoWakeWanted && canResume() && !autoAttemptedThisOpen && mode!=='wake' && !starting && !autoWakeBlocked){
+     autoAttemptedThisOpen=true; // At most one microphone recovery for an active session.
      void start('wake',true);
    }
    lastOpen=open;

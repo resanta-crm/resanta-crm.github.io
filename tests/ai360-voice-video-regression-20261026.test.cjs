@@ -42,6 +42,7 @@ function harness(){
   localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v),removeItem:k=>local.delete(k)},
   speechSynthesis:{speaking:false,cancel(){}},MediaRecorder:Recorder,
   crmResantaVoiceHasConsentV3:()=>true,crmResantaVoiceAuthorizeV3:()=>true,
+  crmAI360GreetingV1:()=>({id:'544fb1e2-ef70-44de-bc62-e0e1596a4bfc'}),
   crmEnsureFreshSessionV236166:async()=>({access_token:'mock'}),
   confirm:()=>true,setTimeout:()=>1,clearTimeout(){},
   setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length;},
@@ -58,16 +59,18 @@ function harness(){
  async function settle(){for(let i=0;i<24;i++)await Promise.resolve();}
  async function tick(){for(const i of intervals.filter(i=>i.ms===650))i.fn();await settle();}
  function visibility(hidden){doc.hidden=hidden;for(const fn of listeners.visibilitychange||[])fn();}
- return {panel,win,counts,tick,settle,visibility,close};
+ return {panel,win,counts,tick,settle,visibility,close,wake};
 }
 (async()=>{
- assert(loader.includes('135-resanta-voice-capture-fix-v2.js?v=13'),'new capture must be cache busted');
+ assert.match(loader,/135-resanta-voice-capture-fix-v2\.js[^'\n]*leraConversation=20261201-2/,'new capture must be cache busted');
  const h=harness(),test=h.win.__ai360Test;
  await h.tick();
  assert.equal(h.counts.mic,0,'no microphone before panel opened');
  h.panel.hidden=false;
  await h.tick();
- assert.equal(h.counts.mic,1,'only open director panel captures');
+ assert.equal(h.counts.mic,0,'opening the text panel never captures');
+ h.wake.click();await h.settle();
+ assert.equal(h.counts.mic,1,'an explicit click in the open director panel starts capture');
  assert.equal(test.wakeCommand('Лера, предложи три поручения для Руднева',0),
    'предложи три поручения для Руднева');
  assert.equal(test.wakeCommand('Привет, Ресанта, предложи поручения',0),'предложи поручения');
@@ -91,11 +94,12 @@ function harness(){
  now+=3*60*1000+1;
  h.visibility(false);await h.tick();
  assert.equal(test.state().wakeHeard,false,'expired window requires new wake');
+ assert.equal(h.counts.mic,2,'expired session does not reopen the mic');
  test.accept();h.close.click();await h.settle();
  assert.equal(test.state().acceptedWakeUntil,0,'close revokes lease');
  assert.equal(test.state().resumeConversationUntil,0,'close revokes recovery');
- assert(source.includes('capture(9,epoch)'),'9s voice limit');
- assert(source.includes("mode==='wake'?1700:1450"),'natural speech pause');
- assert(source.includes('if (/Android/i.test(navigator.userAgent'),'Android remains excluded');
- console.log('AI360 video regression: Lera wake, tab recovery, expiry, close and 9s capture PASS');
+ assert(source.includes('capture(12,epoch)'),'voice segments have a capture limit');
+ assert(source.includes('crmAI360TurnTakingV1?.pauseMs||3300'),'natural speech pause');
+ assert(source.includes('if (/Android/i.test(navigator.userAgent'),'Android requires native opt-in');
+ console.log('AI360 video regression: deliberate voice start, tab recovery, expiry and close PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});

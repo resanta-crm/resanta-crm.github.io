@@ -502,6 +502,7 @@
     window.crmAI360UnifiedCancelV1?.();
     window.crmAI360NavigationCancelV1?.();
     window.crmResantaVoiceStopV3?.();
+    window.crmResantaVoiceEndConversationV2?.();
     window.speechSynthesis?.cancel();
     state.speaking=false;
     textStatus('Ответ остановлен. Можно задать следующий вопрос.');
@@ -608,7 +609,7 @@
         // One short greeting per deliberate opening, without unsolicited reports.
         const hello=window.crmAI360GreetingV1?.();
         if(hello)answer(hello.greeting);
-        textStatus('Лера готова к вопросу. Говори или напиши.');
+        textStatus('Напиши вопрос или нажми «Начать разговор».');
       }
     });
     root.querySelector('.rva-close').addEventListener('click',closePanel);
