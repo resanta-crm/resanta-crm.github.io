@@ -13,6 +13,7 @@ on:
     branches: [main]
     paths:
       - 'sync_sales_unified.py'
+      - 'branch_sales_cut.py'
       - 'import_sales.py'
       - 'triovist_import_core.py'
       - '.github/workflows/import-sales-unified.yml'

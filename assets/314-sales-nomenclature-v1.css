@@ -49,7 +49,7 @@
 #sales360-root .s360-branch-channels th:first-child{text-align:left}
 #sales360-root .s360-branch-channels thead{color:var(--sub,#64748b)}
 #sales360-root .s360-branch-channels thead small{display:block;font-weight:400}
-#sales360-root .s360-branch-channels tbody tr:last-child{font-weight:700;background:var(--bg,#f4f7fb)}
+#sales360-root .s360-branch-channels tbody [data-branch-total]{font-weight:700;background:var(--bg,#f4f7fb)}
 #sales360-root .s360-product-comparison :is(.s360-product-columns,summary,.s360-product-row){display:grid;grid-template-columns:minmax(0,1.8fr) repeat(3,minmax(0,1fr));align-items:center;gap:.55rem;padding:.65rem}
 #sales360-root .s360-product-comparison .s360-product-level{margin-left:0;margin-right:0}
 #sales360-root .s360-product-comparison summary b::before{content:"▸ ";color:var(--a,#185fa5)}

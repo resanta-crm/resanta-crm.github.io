@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 import import_sales as field
+from branch_sales_cut import parse_vitebsk_cut
 from triovist_import_core import check_current_or_previous, parse_current_report
 
 VERSION = "v23.6.435"
@@ -96,6 +97,40 @@ def get_import_statuses() -> dict[str, dict]:
 
 def status_stamp(row: dict | None) -> datetime | None:
     return parse_iso((row or {}).get("source_message_at"))
+
+
+def capture_vitebsk_cut(content: bytes, sent: datetime) -> None:
+    """Save totals from the original report even when SKU imports are pending."""
+    payload = parse_vitebsk_cut(content, sent)
+    if payload is None:
+        log("Оборот по всем ТТ пропущен: файл не подтвердил полный охват Витебского филиала.")
+        return
+    response = requests.post(
+        f"{field.SUPABASE_URL}/rest/v1/rpc/crm_record_vitebsk_sales_cut_v1",
+        headers=api_headers(), json=payload, timeout=20,
+    )
+    response.raise_for_status()
+    log(f"Оборот Витебского филиала сохранён за срез {payload['p_day']}.")
+
+
+def update_branch_only(mail, headers: list[dict]) -> None:
+    """Retry a missed totals capture from the newest file without rewriting SKU history."""
+    latest = next((meta for meta in headers if is_target_slice(meta)), None)
+    if latest is None:
+        return
+    sent = normalize_dt(latest["sent"])
+    response = requests.get(
+        f"{field.SUPABASE_URL}/rest/v1/crm_vitebsk_sales_cuts_v1",
+        headers=api_headers(),
+        params={"select": "source_at", "order": "source_at.desc", "limit": 1},
+        timeout=20,
+    )
+    response.raise_for_status()
+    previous = next(iter(response.json()), {})
+    stamp = parse_iso(previous.get("source_at"))
+    if stamp is None or sent > stamp:
+        _, content = fetch_full_message(mail, latest)
+        capture_vitebsk_cut(content, sent)
 
 
 def record_hourly_check(result: str) -> None:
@@ -398,6 +433,10 @@ def main() -> None:
         statuses = get_import_statuses()
         selected = choose_pending_slice(headers, statuses)
         if selected is None:
+            try:
+                update_branch_only(mail, headers)
+            except Exception as exc:
+                log(f"⚠️ Срез по всем ТТ не обновился: {exc}")
             latest=(headers[0].get("sent") if headers else None)
             latest_txt=normalize_dt(latest).astimezone(MINSK).strftime("%d.%m.%Y %H:%M") if latest else "нет подходящих писем"
 
@@ -420,6 +459,10 @@ def main() -> None:
         local = sent.astimezone(MINSK)
         log(f"ВЫБРАН единый срез: {local:%d.%m.%Y %H:%M} — {selected['subject']}")
         filename, content = fetch_full_message(mail, selected)
+        try:
+            capture_vitebsk_cut(content, sent)
+        except Exception as exc:
+            log(f"⚠️ Срез по всем ТТ не обновился: {exc}")
 
         month, field_rows = field.parse_sales(content)
         _report_start, report_end = field.parse_report_bounds(content)
