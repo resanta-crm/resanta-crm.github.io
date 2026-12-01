@@ -160,7 +160,7 @@ test('sales module stays isolated after original analytics and keeps core unchan
  assert.doesNotMatch(src,/\b(?:db|supabase)\.(?:from|insert|update|delete|upsert)\(/);
  assert.doesNotMatch(src,/\bfetch\s*\(/);
 });
-test('branch comparison keeps both sales channels and requires verified 1C ranges', async ()=>{
+test('branch comparison shows the independent 1C total before both channels', async ()=>{
  const branchFile='assets/305-branch-sales-periods-v1.js';
  assert.ok(index.indexOf(branchFile)>0 && index.indexOf(branchFile)<index.indexOf('assets/190-sales-director360-v1.js'));
  const ranges=[{dataset:{branchRange:'0'}},{dataset:{branchRange:'1'}}];
@@ -175,12 +175,12 @@ test('branch comparison keeps both sales channels and requires verified 1C range
  const window={};
  vm.runInNewContext(read(branchFile),{window});
  const complete=(pos,month,end,field,triovist,full_months)=>({
-  pos,from_date:month+'-01',to_date:month+'-'+end,complete:true,field,triovist,total:field+triovist,
+  pos,from_date:month+'-01',to_date:month+'-'+end,complete:true,field,triovist,total:field+triovist+50000,imvbrb:50000,
   months:1,full_months,missing:[]
  });
  const november=complete(1,'2026-11','26',230359.94,861855.06,false);
  const missing={pos:2,from_date:'2025-11-01',to_date:'2025-11-26',complete:false,
-  missing:[{from:'2025-11-01',to:'2025-11-26'}]};
+  missing:[{from:'2025-11-01',to:'2025-11-26',branch:false,field:false,triovist:false}]};
  const october=[complete(1,'2026-10','31',316927.84,798475.54,true),
   complete(2,'2025-10','31',298849.17,522519.67,true)];
  const db={async rpc(name,args){
@@ -197,12 +197,13 @@ test('branch comparison keeps both sales channels and requires verified 1C range
  assert.match(dialog.innerHTML,/Выберите период сравнения/);
  assert.equal((dialog.innerHTML.match(/data-calendar-month=/g)||[]).length,24);
  assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
- assert.match(results.innerHTML,/Весь филиал · полевые продажи и Триовист/);
+ assert.match(results.innerHTML,/Витебский филиал · все торговые точки/);
  assert.match(results.innerHTML,/Продажи по каналам/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>861\s855,06 BYN<\/td><td>—<\/td>/);
- assert.match(results.innerHTML,/<th scope="row">Витебский филиал<\/th><td>1\s092\s215,00 BYN<\/td><td>—<\/td>/);
+ assert.match(results.innerHTML,/<tbody><tr data-branch-total><th scope="row">Витебский филиал<\/th><td>1\s142\s215,00 BYN<\/td><td>—<\/td>/);
+ assert.match(results.innerHTML,/В том числе ИМВБРБ · Период 1 · 50\s000,00 BYN/);
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid/);
- assert.match(results.innerHTML,/Нет полного среза 1С за 01\.11\.2025 — 26\.11\.2025/);
+ assert.match(results.innerHTML,/01\.11\.2025 — 26\.11\.2025 · нет отчёта по всем ТТ/);
  assert.doesNotMatch(results.innerHTML,/%/);
  assert.equal(ranges[1].textContent,'Ноя 2025');
  click(closed);

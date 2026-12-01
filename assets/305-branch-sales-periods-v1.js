@@ -11,31 +11,34 @@
 
  function renderResult(data) {
   const missing = data.periods.flatMap(period => period.missing || []);
-  const gaps = missing.slice(0, 3).map(slice => rangeLabel(slice.from, slice.to)).join(', ');
-  const scope = data.include_triovist ? 'Весь филиал · полевые продажи и Триовист' :
+  const scope = data.include_triovist ? 'Витебский филиал · все торговые точки' :
    'Полевые продажи' + (data.manager ? ' · ' + data.manager : '');
   const cut = new Intl.DateTimeFormat('ru-RU', {
    dateStyle:'short', timeStyle:'short', timeZone:'Europe/Minsk'
   });
-  const stamps=[['Полевые продажи 1С',data.source_message_at],['Отчёт Триовиста',data.shop_source_message_at]];
+  const stamps=data.include_triovist
+   ? [['Последняя выгрузка по всем ТТ',data.branch_source_message_at]]
+   : [['Полевые продажи 1С',data.source_message_at]];
+  const imvbrb=data.periods.filter(p=>p.imvbrb!=null).map(p=>'Период '+p.pos+' · '+amount(p.imvbrb));
   const source=esc(scope)+stamps.filter(([,date])=>date).map(([label,date])=>'<p>'+label+' · '+esc(cut.format(new Date(date)))+'</p>').join('')+
-   (data.include_triovist?'<p>«Триовист» в этой таблице — оборот канала интернет-продаж. В списке клиентов «Триовист ООО» — контрагент по отгрузкам 1С.</p>':'');
-  const gapsNote=missing.length?'Нет полного среза 1С'+(gaps?' за '+esc(gaps):'')+
-   (missing.length>3?' и ещё '+(missing.length-3):'')+'.':'';
-  const help=w.crmWorkspaceHelp?.('Источники продаж',source+(gapsNote?'<p>'+gapsNote+'</p>':''))||
-   '<details><summary>Источники продаж</summary>'+source+(gapsNote?'<p>'+gapsNote+'</p>':'')+'</details>';
+   (data.include_triovist?'<p>Первая строка берётся из «Итого» отчёта 1С по подразделению Витебск. Триовист, полевые продажи и ИМВБРБ входят в общий оборот. Срезы детализации по клиентам обновляются отдельной загрузкой.</p>'+
+    (imvbrb.length?'<p>В том числе ИМВБРБ · '+esc(imvbrb.join(' / '))+'</p>':''):'');
+  const gapsNote=missing.filter(slice=>!slice.field||!slice.triovist||slice.branch===false).slice(0,3).map(slice=>
+   '<p>'+esc(rangeLabel(slice.from,slice.to))+' · '+(slice.branch===false?'нет отчёта по всем ТТ':'нет полного среза 1С по каналам')+'.</p>').join('');
+  const help=w.crmWorkspaceHelp?.('Источники продаж',source+gapsNote)||
+   '<details><summary>Источники продаж</summary>'+source+gapsNote+'</details>';
   if(!data.include_triovist)return help;
   const [first,second]=data.periods;
   const comparable=first.full_months&&second.full_months&&first.months===second.months;
   const percent=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
-  const channels=[['Полевые продажи','field'],['Триовист','triovist'],['Витебский филиал','total']];
+  const channels=[['Витебский филиал','total'],['Триовист','triovist'],['Полевые продажи','field']];
   const rows=channels.map(([label,key])=>{
    const current=first[key],previous=second[key];
    const growth=comparable&&current!=null&&previous>0?percent.format((current-previous)/previous):'—';
-   return '<tr><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
+   return '<tr'+(key==='total'?' data-branch-total':'')+'><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
   }).join('');
   return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
-   '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Канал</th>'+
+   '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Показатель</th>'+
    data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(rangeLabel(p.from_date,p.to_date))+'</small></th>').join('')+
    '<th scope="col">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
  }
@@ -166,7 +169,8 @@
     if(!Array.isArray(data?.periods)||data.periods.length!==2)throw Error('Invalid branch sales result');
     if(!active())return;
     session.today=data.today;
-    if(data.source_message_at)session.salesDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',
+    if(data.current_cutoff_date)session.salesDay=data.current_cutoff_date;
+    else if(data.source_message_at)session.salesDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',
      year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(data.source_message_at));
     session.periods=data.periods;
     session.selected=datesOf(data.periods);
