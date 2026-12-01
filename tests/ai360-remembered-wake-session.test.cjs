@@ -84,7 +84,9 @@ function harness(saved=false,yandex=true){
   h.panel.hidden=true;await h.tick();
   assert.equal(h.counts.stopped,1,'closing assistant releases mic');
   h.panel.hidden=false;await h.tick();
-  assert.equal(h.counts.microphone,2,'opening assistant auto-starts after saved consent');
+  assert.equal(h.counts.microphone,1,'opening the panel with saved permission does not connect a mic');
+  h.mic.click();await h.settle();
+  assert.equal(h.counts.microphone,2,'the user can explicitly start a new continuous conversation');
   h.document.hidden=true;
   for(const fn of h.document.listeners.visibilitychange||[])fn();
   await h.settle();
@@ -103,15 +105,17 @@ function harness(saved=false,yandex=true){
  {
   const h=harness(true,false);
   h.panel.hidden=false;await h.tick();
-  assert.equal(h.counts.microphone,0,'autostart requires existing Yandex consent');
-  assert(h.status.textContent.includes('разреши Яндекс'),'visible instructions when consent missing');
+  assert.equal(h.counts.microphone,0,'opening the panel waits for the microphone button');
+  assert.equal(h.counts.consent,0,'opening never prompts for voice permissions');
   h.wake.click();await h.settle();
   assert.equal(h.counts.microphone,1,'user click can recover without background confirmation prompt');
  }
  {
   const h=harness(true,true);
   h.panel.hidden=false;await h.tick();
-  assert.equal(h.counts.microphone,1,'saved consent connects when panel opens');
+  assert.equal(h.counts.microphone,0,'saved consent still waits for the microphone button');
+  h.mic.click();await h.settle();
+  assert.equal(h.counts.microphone,1,'one click starts the microphone');
   h.panel.classList.add('rva-mini');
   h.window.crmResantaVoiceSuspendV2();
   await h.settle();await h.tick();
@@ -119,7 +123,11 @@ function harness(saved=false,yandex=true){
   assert.equal(h.counts.microphone,1,'mini player never reconnects mic');
   h.panel.classList.remove('rva-mini');
   await h.tick();
-  assert.equal(h.counts.microphone,2,'restoring panel reconnects after remembered consent');
+  assert.equal(h.counts.microphone,1,'restoring the panel leaves microphone off');
+  h.mic.click();await h.settle();
+  h.window.crmResantaVoiceEndConversationV2();await h.settle();await h.tick();
+  assert.equal(h.counts.microphone,2,'explicit stop never reconnects a microphone');
+  assert.equal(h.counts.stopped,2,'explicit stop releases the current track');
  }
  assert(code.includes("resumeConversationUntil")&&code.includes("RESUME_WINDOW_MS=3*60*1000"),
    'tab return keeps only three-minute ephemeral conversation state');

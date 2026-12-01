@@ -9,8 +9,8 @@ if((android&&!nativeAndroid)||window.__resantaAI360LazyLaunchV1)return;
 window.__resantaAI360LazyLaunchV1=true;
 let button=null,loading=false,ready=false;
 const scripts=[
- './assets/134-resanta-voice-ai360-pilot-v1.js?v=21&lera=20261113&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&dialogueRelease=20261113-v2&leraGrounded=20261201-1&leraCommands=20261201-1&leraConversation=20261201-1',
- './assets/135-resanta-voice-capture-fix-v2.js?v=21&lera=20261113-turntaking&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&videoRelease=20261113-v3&tasksAudio=20261115&networkRelease=20261116-5',
+ './assets/134-resanta-voice-ai360-pilot-v1.js?v=21&lera=20261113&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&dialogueRelease=20261113-v2&leraGrounded=20261201-1&leraCommands=20261201-1&leraConversation=20261201-2',
+ './assets/135-resanta-voice-capture-fix-v2.js?v=21&lera=20261113-turntaking&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&videoRelease=20261113-v3&tasksAudio=20261115&networkRelease=20261116-5&leraConversation=20261201-2',
  './assets/136-resanta-voice-quality-v3.js?v=19&lera=20261112-naturalvoice&videoRelease=20261113-v3&networkRelease=20261116-5',
  './assets/139-resanta-ai360-staff-resolver-v1.js?v=1',
  './assets/140-resanta-ai360-task-drafts-preview-v1.js?v=7',
@@ -23,7 +23,7 @@ const scripts=[
 // Android director: text and authenticated navigation first. Audio is optional
 // and must never start automatically just because the AI panel was opened.
 const nativeTextScripts=[
- './assets/134-resanta-voice-ai360-pilot-v1.js?v=21&lera=20261113&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&dialogueRelease=20261113-v2&leraGrounded=20261201-1&leraCommands=20261201-1&leraConversation=20261201-1',
+ './assets/134-resanta-voice-ai360-pilot-v1.js?v=21&lera=20261113&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&dialogueRelease=20261113-v2&leraGrounded=20261201-1&leraCommands=20261201-1&leraConversation=20261201-2',
  './assets/139-resanta-ai360-staff-resolver-v1.js?v=1',
  './assets/142-resanta-ai360-director-proactive-brief-v1.js?v=4',
  './assets/138-resanta-ai360-sales-bridge-v1.js?v=8',
@@ -33,7 +33,7 @@ const nativeTextScripts=[
 ];
 const nativeAudioScripts=[
  './assets/136-resanta-voice-quality-v3.js?v=19&lera=20261112-naturalvoice&videoRelease=20261113-v3&networkRelease=20261116-5',
- './assets/135-resanta-voice-capture-fix-v2.js?v=21&lera=20261113-turntaking&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&videoRelease=20261113-v3&tasksAudio=20261115&networkRelease=20261116-5'
+ './assets/135-resanta-voice-capture-fix-v2.js?v=21&lera=20261113-turntaking&release=continuous-gps-1&leraRelease=20261113-stable-dialog2&videoRelease=20261113-v3&tasksAudio=20261115&networkRelease=20261116-5&leraConversation=20261201-2'
 ];
 let androidAudioReady=false,androidAudioLoading=false;
 // Create and resume the output context synchronously within the explicit

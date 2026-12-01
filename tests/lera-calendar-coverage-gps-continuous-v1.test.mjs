@@ -15,8 +15,8 @@ const coverage=read('supabase/functions/crm-ai360-meeting-coverage-v1/index.ts')
 test('one-click foreground dialogue uses existing continuous capture, not one-shot manual',()=>{
  assert.match(voice,/void start\('wake',false,true\)/);
  assert.match(voice,/wakeHeard=!!continueConversation\|\|\(newMode==='wake'/);
- assert.match(voice,/DIRECT_DIALOG_KEY/);
- assert.match(voice,/saveDirectDialog\(\!\!directDialogue\)/);
+ assert.match(voice,/const canResume=\(\)=>resumeConversationUntil>Date.now\(\)&&acceptedWakeUntil>Date.now\(\)/);
+ assert.match(voice,/autoWakeWanted && canResume\(\)/);
  assert.match(voice,/wake\.textContent=mode==='wake'\?'■ Завершить разговор'/);
  assert.match(voice,/void start\('wake',true\)/);
  assert.match(voice,/stopAll\('Микрофон выключен: вкладка скрыта/);

@@ -26,7 +26,7 @@ const normalize=x=>String(x??'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').
 const text=x=>String(x??'').replace(/[\u0000-\u001f]+/g,' ').trim().slice(0,180);
 const amount=x=>Number(x||0).toLocaleString('ru-RU',{maximumFractionDigits:0})+' белорусских рублей';
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
-let launcher=null,panel=null,log=null,field=null,status=null,send=null,mic=null,mute=null;
+let launcher=null,panel=null,log=null,field=null,status=null,send=null,mic=null,mute=null,wakeButton=null;
 let busy=false,verified=false,recognition=null,muted=false,epoch=0;
 let lastAnswer=null;
 let last={domain:'',manager:null,month:null,offset:0,client_name:'',group:'',subgroup:'',level:'groups'};
@@ -304,7 +304,8 @@ async function read(q){
 function stopAnswer(){
  root.crmAI360BranchUnifiedCancelV1?.();
  root.crmAI360NavigationCancelV1?.();
- root.crmAI360BranchPremiumVoiceV1?.stopSpeech?.();
+ root.crmAI360BranchPremiumVoiceV1?.stop();
+ if(wakeButton)wakeButton.textContent='◉ Привет, Лера';
  if(busy){epoch++;busy=false;if(send)send.disabled=false;if(mic)mic.disabled=false;}
  setStatus('Ответ остановлен. Можно задать следующий вопрос.');
 }
@@ -388,7 +389,7 @@ function buildPanel(){
   muted=!muted;mute.textContent=muted?'🔇 Голос выключен':'🔊 Лера · Яндекс';
   root.crmAI360BranchPremiumVoiceV1?.setMuted(muted);
  });
- const wake=document.createElement('button');wake.type='button';
+ const wake=document.createElement('button');wake.type='button';wakeButton=wake;
  wake.textContent='◉ Привет, Лера';
  wake.addEventListener('click',()=>{
   const active=root.crmAI360BranchPremiumVoiceV1?.toggleWake()||false;
@@ -433,7 +434,7 @@ function buildPanel(){
 async function open(){
  if(!allowed())return;
  buildPanel();panel.hidden=false;
- if(verified){setStatus('Подключено · только чтение');const hello=personalGreeting();if(hello)show(hello);root.crmAI360BranchPremiumVoiceV1?.resumeWakeIfApproved?.();return;}
+ if(verified){setStatus('Напиши вопрос или включи микрофон');const hello=personalGreeting();if(hello)show(hello);return;}
  const seq=++epoch;setStatus('Проверяю права доступа…');
  try{
   const session=typeof root.crmEnsureFreshSessionV236166==='function'?
@@ -452,7 +453,6 @@ async function open(){
   const hello=personalGreeting();
   if(hello)show(hello); // speak via existing authorised Yandex voice after capability checks
   else show('Привет! Чем помочь?',{speak:false});
-  root.crmAI360BranchPremiumVoiceV1?.resumeWakeIfApproved?.();
  }catch(e){if(panelVisible()&&seq===epoch){setStatus('Не удалось подтвердить права доступа');show('Доступ к защищённой аналитике сейчас не подтверждён. Ничего не менялось.',{speak:false});}}
 }
 function mount(){
