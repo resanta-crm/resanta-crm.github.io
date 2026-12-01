@@ -11,7 +11,6 @@ const $=id=>d.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
 const money=v=>num(v).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
-const count=v=>Number(v||0).toLocaleString('ru-RU');
 const norm=v=>String(v||'').trim().toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/gi,' ').trim().replace(/\s+/g,' ');
 function dateOnly(v){return String(v||'').slice(0,10)}
 function monthKey(v){
@@ -20,7 +19,6 @@ function monthKey(v){
  const ru=str.match(/^(\d{2})[.\/]?(\d{2})[.\/]?(\d{4})/);return ru?ru[3]+'-'+ru[2]:'';
 }
 function dateRu(v){const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'.'+m[2]+'.'+m[1]:'—'}
-function priorMonth(v){if(!/^\d{4}-\d{2}$/.test(v))return '';const [y,m]=v.split('-').map(Number);return (m===1?y-1:y)+'-'+String(m===1?12:m-1).padStart(2,'0')}
 function receipts(){try{return Array.isArray(allCashReceipts)?allCashReceipts:[]}catch(_){return Array.isArray(w.allCashReceipts)?w.allCashReceipts:[]}}
 function filters(){
  return{month:$('payments-month')?.value||'all',report:$('payments-period')?.value||'all',manager:$('payments-manager')?.value||'all',search:$('payments-search')?.value||''};
@@ -48,30 +46,13 @@ function byManager(rows){
 const style=[
 '#'+ID+'{font-family:inherit;color:var(--text);display:grid;gap:12px;margin:0 0 16px}',
 '#'+ID+' *,#'+ID+' *:before,#'+ID+' *:after{box-sizing:border-box}',
-'#'+ID+' .p360-top,#'+ID+' .p360-splithead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}',
-'#'+ID+' .p360-h1{font-size:21px;font-weight:850;letter-spacing:-.5px}',
 '#'+ID+' .p360-muted{color:var(--sub);font-size:11px;line-height:1.55}',
-'#'+ID+' .p360-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}',
+'#'+ID+' .p360-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}',
 '#'+ID+' .p360-kpi,#'+ID+' .p360-panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;min-width:0}',
 '#'+ID+' .p360-kpi small{display:block;color:var(--sub);font-size:11px}',
 '#'+ID+' .p360-kpi strong{display:block;font-size:24px;font-weight:820;letter-spacing:-.6px;margin:6px 0 3px;overflow-wrap:anywhere}',
-'#'+ID+' .p360-kpi em{display:block;font-size:10px;color:var(--sub);font-style:normal}',
-'#'+ID+' .p360-cols{display:grid;grid-template-columns:1.05fr 1fr;gap:12px}',
 '#'+ID+' .p360-panel h3{font-size:14px;font-weight:780;margin:0 0 12px}',
-'#'+ID+' .p360-note{padding:9px 0;border-bottom:1px solid var(--border)}',
-'#'+ID+' .p360-note:last-child{border-bottom:0}',
-'#'+ID+' .p360-note b{display:block;font-size:12px;margin:3px 0}',
-'#'+ID+' .p360-caps{font-size:10px;font-weight:800;color:var(--a);letter-spacing:.04em;text-transform:uppercase}',
-'#'+ID+' .p360-bars{display:grid;gap:10px}',
-'#'+ID+' .p360-bar{display:grid;grid-template-columns:minmax(70px,1fr) minmax(80px,2fr) minmax(110px,1fr);align-items:center;gap:10px}',
-'#'+ID+' .p360-bar button{background:none;border:0;text-align:left;color:var(--text);font-weight:650;font-size:12px;cursor:pointer;padding:2px;overflow-wrap:anywhere}',
-'#'+ID+' .p360-bar button:hover{text-decoration:underline}',
-'#'+ID+' .p360-track{height:12px;border-radius:5px;background:var(--bg);overflow:hidden}',
-'#'+ID+' .p360-track i{display:block;height:100%;background:var(--a);border-radius:5px}',
-'#'+ID+' .p360-bar b{text-align:right;font-size:12px}',
-'#'+ID+' .p360-chips{display:flex;gap:7px;flex-wrap:wrap;margin:11px 0}',
-'#'+ID+' .p360-chip,#'+ID+' .p360-btn{border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-size:12px;font-weight:650}',
-'#'+ID+' .p360-chip[aria-pressed="true"]{background:var(--ab);border-color:var(--a);color:var(--at)}',
+'#'+ID+' .p360-btn{border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);padding:9px 11px;cursor:pointer;font-size:12px;font-weight:650}',
 '#'+ID+' .p360-btn.primary{background:var(--a);color:#fff;border-color:var(--a)}',
 '#'+ID+' button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}',
 '#'+ID+' .p360-manager{border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:10px}',
@@ -84,12 +65,17 @@ const style=[
 '#'+ID+' .p360-docs{padding:5px 12px 12px;background:var(--card)}',
 '#'+ID+' .p360-docline{display:grid;grid-template-columns:95px minmax(95px,1fr) 120px;gap:9px;align-items:center;border-top:1px solid var(--border);padding:9px 0;font-size:11px}',
 '#'+ID+' .p360-docline b{text-align:right}',
-'#'+ID+' .p360-legacy-note{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}',
+'#'+ID+' .p360-managers{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}',
+'#'+ID+' .p360-manager-choice{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px;min-height:44px;background:var(--card);border:1px solid var(--border);border-radius:9px;color:var(--text);font:inherit;text-align:left;cursor:pointer}',
+'#'+ID+' .p360-manager-choice[aria-pressed=true]{background:var(--ab);border-color:var(--a);color:var(--at)}',
+'#'+ID+' .p360-source-status{margin:0;padding:12px;border-radius:10px;background:var(--ab);color:var(--text)}',
+'#'+ID+' .p360-panel h3{margin:0}',
+'@media(max-width:560px){#'+ID+' .p360-docline{grid-template-columns:1fr auto}#'+ID+' .p360-docline span:nth-child(2){grid-column:1}#'+ID+' .p360-docline b{grid-column:2;grid-row:1 / span 2}}',
 '#payments-list.p360-hide-legacy,#payments-kpi.p360-hide-legacy{display:none}',
-'@media(max-width:900px){#'+ID+' .p360-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#'+ID+' .p360-cols{grid-template-columns:1fr}}',
-'@media(max-width:560px){#'+ID+' .p360-h1{font-size:18px}#'+ID+' .p360-kpi strong{font-size:20px}#'+ID+' .p360-bar{grid-template-columns:85px 1fr;gap:5px}#'+ID+' .p360-bar b{grid-column:2;text-align:left}#'+ID+' .p360-docline{grid-template-columns:1fr auto}#'+ID+' .p360-docline span:nth-child(2){grid-column:1}#'+ID+' .p360-docline b{grid-column:2;grid-row:1 / span 2}}'
 ].join('');
-let legacyOpen=false, expandedGroups=new Set(), dataClients=new Map(), wrapped=false, baseRender=null, installing=false;
+const help=(label,content)=>w.crmWorkspaceHelp?.(label,content,{floating:true,question:true})||
+ '<details class="crm-workspace-help"><summary aria-label="'+esc(label)+'">?</summary><div class="crm-workspace-help-body">'+content+'</div></details>';
+let expandedGroups=new Set(), dataClients=new Map(), wrapped=false, baseRender=null, installing=false;
 function mount(){
  const anchor=$('payments-kpi'),old=$('payments-list');
  if(!anchor||!old)return null;
@@ -101,7 +87,9 @@ function mount(){
   root.addEventListener('click',onClick);
  }
  anchor.classList.add('p360-hide-legacy');
- old.classList.toggle('p360-hide-legacy',!legacyOpen);
+ old.classList.add('p360-hide-legacy');
+ const freshness=$('payments-freshness');
+ if(freshness)freshness.hidden=true;
  return root;
 }
 function availableManagers(){
@@ -114,6 +102,7 @@ function managerChosen(name){
  el.value=name;
  expandedGroups.clear();
  if(typeof w.renderPayments==='function')w.renderPayments();
+ $('p360-by-client')?.scrollIntoView?.({block:'start'});
 }
 function detailDocs(group){
  let s='<div role="region" aria-label="Документы клиента">';
@@ -145,12 +134,7 @@ function onClick(e){
  }
  const more=t.closest?.('[data-p360-more]');
  if(more){expandedGroups.add(more.dataset.p360More);render();return}
- if(t.closest?.('[data-p360-legacy]')){
-  legacyOpen=!legacyOpen;
-  const old=$('payments-list');if(old)old.classList.toggle('p360-hide-legacy',!legacyOpen);
-  const b=$(ID)?.querySelector('[data-p360-legacy]');
-  if(b){b.setAttribute('aria-expanded',String(legacyOpen));b.textContent=legacyOpen?'Скрыть исходный список':'Открыть исходный список'}
- }
+
 }
 function render(){
  const root=mount();if(!root)return false;
@@ -159,21 +143,21 @@ function render(){
  const opts=availableManagers(),canAll=opts.some(x=>x.value==='all');
  const allowedNames=new Set(opts.filter(x=>x.value!=='all').map(x=>x.value));
  const groups=byManager(rawManagers).filter(m=>canAll||allowedNames.has(m.name)||m.name===f.manager);
- const max=Math.max(1,...groups.map(x=>Math.max(0,x.amount)));
- const bar=groups.map(m=>'<div class="p360-bar"><button type="button" data-p360-manager="'+esc(m.name)+'">'+esc(m.name)+'</button><span class="p360-track"><i style="width:'+Math.max(0,m.amount)/max*100+'%"></i></span><b>'+esc(money(m.amount))+'</b></div>').join('')||'<p class="p360-muted">Нет поступлений за выбранный период.</p>';
- const top=byManager(rows)[0],topClient=rows.slice().sort((a,b)=>num(b.amount)-num(a.amount))[0];
- let comparison='Сравнение не показывается: нет подтверждённого сопоставимого периода.';
- if(f.month!=='all'&&f.report==='all'){
-  const prev=priorMonth(f.month),previous=selected(source,{...f,month:prev});
-  if(previous.length){
-   const v=summary(previous).amount,delta=s.amount-v;
-   comparison='К предыдущему месяцу в имеющихся данных 1С: '+(delta>=0?'+':'')+money(delta)+
-     (v>0?' ('+(delta/v*100).toFixed(1).replace('.',',')+'%)':'')+'.';
-  }
- }
- const tile=(label,value,desc)=>'<div class="p360-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong><em>'+esc(desc)+'</em></div>';
- const allManagers=(opts.length?opts:[{value:'all',label:'Все менеджеры'}]);
- const chips=allManagers.map(o=>'<button type="button" class="p360-chip" data-p360-manager="'+esc(o.value)+'" aria-pressed="'+String(f.manager===o.value)+'">'+esc(o.label)+'</button>').join('');
+ const managerList=groups.map(m=>'<button type="button" class="p360-manager-choice" data-p360-manager="'+esc(m.name)+
+  '" aria-pressed="'+String(f.manager===m.name)+'"><b>'+esc(m.name)+'</b><strong>'+esc(money(m.amount))+'</strong></button>').join('');
+ const tile=(label,value)=>'<div class="p360-kpi"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
+ const [year,month]=f.month.split('-').map(Number);
+ const monthEnd=monthKey(f.month)?f.month+'-'+new Date(Date.UTC(year,month,0)).getUTCDate():'';
+ const importStatus=typeof crmImportStatus==='function'?crmImportStatus('payments'):null;
+ const reportedPeriod=importStatus?.last_success_at&&String(importStatus.report_period||'').match(/\d{4}-\d{2}-\d{2}/g);
+ const periods=source.map(row=>[dateOnly(row.period_start),dateOnly(row.period_end)]);
+ if(reportedPeriod?.length===2)periods.push(reportedPeriod);
+ const latestReport=periods.reduce((latest,[,end])=>end>latest?end:latest,'');
+ const coversMonth=periods.some(([start,end])=>start&&end&&(f.month==='all'||(start<=monthEnd&&end>=f.month+'-01')));
+ const sourceInfo='<p>'+(latestReport?'Последний отчёт загружен по '+esc(dateRu(latestReport))+'.':'Период загруженного отчёта 1С пока неизвестен.')+'</p>'+
+  '<p>Месяц платежа определяется датой документа 1С.</p>'+
+  (importStatus?.status==='error'?'<p>Последняя попытка загрузки завершилась с ошибкой.</p>':'');
+ const reportMissing=!rows.length&&!coversMonth;
  dataClients.clear();let nextId=0;
  let rowsHtml='';
  const chosenGroups=byManager(rows);
@@ -185,37 +169,29 @@ function render(){
    const x=map.get(k);x.rows.push(r);x.amount+=num(r.amount);
   });
   const clients=[...map.values()].sort((a,b)=>b.amount-a.amount||a.name.localeCompare(b.name,'ru'));
-  const shown=expandedGroups.has(m.name)?clients:clients.slice(0,7);
+  const shown=expandedGroups.has(m.name)?clients:clients.slice(0,8);
   const html=shown.map(c=>{
    const id=String(++nextId);dataClients.set(id,c);
-   const docs=new Set(c.rows.map(docKey)).size;
    return '<div class="p360-client"><button type="button" class="p360-clientbutton" aria-expanded="false" data-p360-open="'+id+'">'+
-     '<span><strong>'+esc(c.name)+'</strong><span class="p360-muted">'+count(docs)+' докум. · '+count(c.rows.length)+' записей 1С</span></span>'+
+     '<span><strong>'+esc(c.name)+'</strong></span>'+
      '<b>'+esc(money(c.amount))+' <span aria-hidden="true">⌄</span></b></button>'+
      '<div class="p360-docs" hidden></div></div>';
   }).join('');
-  rowsHtml+='<div class="p360-manager"><div class="p360-managerhead"><span>'+esc(m.name)+' · '+count(clients.length)+' клиентов</span><span>'+esc(money(m.amount))+'</span></div>'+
-    html+(clients.length>shown.length?'<div style="padding:10px 12px"><button class="p360-btn" data-p360-more="'+esc(m.name)+'" type="button">Показать ещё '+count(clients.length-shown.length)+' клиентов</button></div>':'')+'</div>';
+  rowsHtml+='<div class="p360-manager"><div class="p360-managerhead"><span>'+esc(m.name)+'</span><span>'+esc(money(m.amount))+'</span></div>'+
+    html+(clients.length>shown.length?'<div style="padding:10px 12px"><button class="p360-btn" data-p360-more="'+esc(m.name)+'" type="button">Показать ещё '+(clients.length-shown.length)+' клиентов</button></div>':'')+'</div>';
  });
- if(!rowsHtml)rowsHtml='<div class="p360-panel p360-muted">Поступлений по выбранным фильтрам нет. Исходные фильтры и документы 1С сохранены.</div>';
- const topLabel=top?top.name+' — '+money(top.amount):'Нет поступлений по менеджерам';
- const topClientLabel=topClient?(topClient.client_name||'Клиент без названия')+' · '+money(topClient.amount):'Нет подтверждённых документов';
+ if(!rowsHtml)rowsHtml='<p class="p360-muted">'+(reportMissing?'За выбранный месяц отчёт 1С ещё не загружен.':
+  'По выбранным фильтрам платежей нет.')+'</p>';
+ const missing=reportMissing?'<p class="p360-source-status" role="status">'+
+  (f.month==='all'?'Отчёт 1С ещё не загружен':'За '+esc(f.month)+' ещё нет отчёта 1С')+
+  (latestReport?' · последний по '+esc(dateRu(latestReport)):'')+'</p>':'';
  root.innerHTML=
-  '<div class="p360-top"><div><div class="p360-h1">Поступления</div><div class="p360-muted">Клиенты · менеджеры · документы 1С · суммы BYN</div></div>'+
-  '<div class="p360-muted">Фактические документы · '+(f.month==='all'?'все месяцы':esc(f.month))+'</div></div>'+
-  '<div class="p360-kpis">'+tile('Поступило',money(s.amount),'По выбранным фильтрам')+
-   tile('Клиентов оплатили',count(s.clients),'Уникальных плательщиков')+
-   tile('Документов',count(s.docs),'По номерам и датам 1С')+
-   tile('Последний платёж',dateRu(s.latest),'Дата документа, не дата импорта')+'</div>'+
-  '<div class="p360-cols"><div class="p360-panel"><h3>✦ ИИ · Директорский брифинг</h3>'+
-   '<div class="p360-note"><span class="p360-caps">Общая картина</span><b>'+esc(money(s.amount))+' · '+count(s.docs)+' документов · '+count(s.clients)+' клиентов</b><div class="p360-muted">Факт поступлений из 1С, без прогнозов или обещаний оплат</div></div>'+
-   '<div class="p360-note"><span class="p360-caps">Приоритет контроля</span><b>'+esc(topLabel)+'</b><div class="p360-muted">Менеджер с наибольшим поступлением в выбранной выборке</div></div>'+
-   '<div class="p360-note"><span class="p360-caps">Крупнейший документ</span><b>'+esc(topClientLabel)+'</b><div class="p360-muted">'+esc(comparison)+' Долги и просрочки проверяются отдельно в ПДЗ.</div></div></div>'+
-   '<div class="p360-panel"><h3>Поступления по менеджерам</h3><div class="p360-muted" style="margin-bottom:12px">BYN · те же месяц и отчёт 1С, сравнение менеджеров</div><div class="p360-bars">'+bar+'</div></div></div>'+
-  '<div class="p360-panel"><div class="p360-splithead"><div><h3 style="margin:0">Клиенты и документы</h3><div class="p360-muted">Нажмите на клиента, чтобы открыть фактические платежи и карточку CRM</div></div><div class="p360-muted">Детали по раскрытию</div></div>'+
-   '<div class="p360-chips">'+chips+'</div>'+rowsHtml+'</div>'+
-  '<div class="p360-legacy-note"><span class="p360-muted">Источник: существующий реестр 1С. Фильтры и дата импорта выше сохранены.</span>'+
-   '<button type="button" class="p360-btn" data-p360-legacy aria-expanded="'+String(legacyOpen)+'">'+(legacyOpen?'Скрыть исходный список':'Открыть исходный список')+'</button></div>';
+  '<div class="p360-kpis">'+tile('Поступило',reportMissing?'—':money(s.amount))+
+   tile('Последний платёж',dateRu(s.latest))+'</div>'+missing+
+  (managerList?'<section class="p360-panel"><div class="crm-workspace-heading"><h3>Поступления по менеджерам</h3>'+
+   help('Период и источник 1С',sourceInfo)+'</div><div class="p360-managers">'+managerList+'</div></section>':'')+
+  '<section class="p360-panel" id="p360-by-client"><div class="crm-workspace-heading"><h3>Платежи по клиентам</h3>'+
+   (managerList?'':help('Период и источник 1С',sourceInfo))+'</div>'+rowsHtml+'</section>';
  return true;
 }
 function install(){
@@ -233,6 +209,6 @@ function install(){
   if($('payments-kpi')&&$('payments-list'))render();
  }finally{installing=false}
 }
-w.RESANTA_PAYMENTS360_V1=Object.freeze({version:'20261109.1',readOnly:true,usesExistingFinanceData:true,filterRows:selected,summary});
+w.RESANTA_PAYMENTS360_V1=Object.freeze({version:'20261201.receipts',readOnly:true,usesExistingFinanceData:true,filterRows:selected,summary});
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })(window,document);

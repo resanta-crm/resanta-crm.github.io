@@ -8,7 +8,7 @@ const index=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 
 test('registry new UI is syntactically valid, keeps existing operations and correct numbers',()=>{
  assert.doesNotThrow(()=>new vm.Script(source));
- assert.match(source,/function overview\(d\)/);
+ assert.match(source,/function paymentHelp\(d\)/);
  assert.match(source,/function historyView\(result\)/);
  assert.match(source,/function openHistory\(id\)/);
  assert.match(source,/payment_registry_history_v1/);
@@ -18,11 +18,12 @@ test('registry new UI is syntactically valid, keeps existing operations and corr
  assert.match(source,/payment_registry_mark_paid_v1/);
  assert.match(source,/payment_registry_list_v2/);
  assert.match(source,/payment_registry_dashboard_v2/);
- assert.match(source,/pr-360-bar/);
+ assert.match(source,/pr-status-filter/);
  assert.match(source,/pr-rows-toggle/);
  assert.match(source,/data-history/);
  assert.match(source,/role="dialog" aria-modal="true"/);
- assert.match(source,/Отметка «Оплачено» отражает действие ответственного/);
+ assert.match(source,/Оплачено · <b>/);
+ assert.doesNotMatch(source,/Лера · Что важно|Этапы оплаты/);
  assert.match(index,/38-payment-registry-v23623\.js\?v=20261111-history360-1/);
 });
 
@@ -113,7 +114,7 @@ test('executor initial login opens the approved queue and survives a failed refr
  assert.equal(f.document.getElementById('pr-retry'),null);
 });
 
-test('payment follows in-page confirmation once and then appears on the paid tab',async()=>{
+test('payment follows in-page confirmation once and then appears under the paid status filter',async()=>{
  const f=executorFixture();await f.start();
  f.document.querySelector('#pr-body [data-paid]').onclick();
  assert.equal(f.calls.filter(([name])=>name==='payment_registry_mark_paid_v1').length,0);
@@ -123,7 +124,10 @@ test('payment follows in-page confirmation once and then appears on the paid tab
  await settle();
  assert.equal(f.calls.filter(([name])=>name==='payment_registry_mark_paid_v1').length,1);
  assert.equal(f.document.querySelector('#pr-body [data-paid]'),null);
- f.document.querySelector('[data-status="paid"]').onclick();
+ const filter=f.document.getElementById('pr-status-filter');
+ filter.querySelector('[value="paid"]').setAttribute('selected','');
+ filter.querySelector('[value="approved"]').removeAttribute('selected');
+ filter.onchange();
  await settle();
  assert.match(f.document.getElementById('pr-body').textContent,/Проверочный счёт/);
 });

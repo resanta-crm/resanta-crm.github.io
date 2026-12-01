@@ -594,7 +594,7 @@ install();
     let text='Последняя загрузка поступлений: <b>'+crmDateTime(st.last_success_at)+'</b> · период: <b>'+esc(st.report_period||'—')+'</b> · документов: <b>'+(st.row_count??'—')+'</b>';
     if(failed)return banner('var(--rb)','var(--r)','⚠️ '+text+'<br>'+esc(st.error_text||'Ошибка импорта'));
     if(rep===cur)return banner('var(--gb)','var(--g)','✅ '+text);
-    if(rep===prev)return banner('var(--amb)','var(--am)','🕒 '+text+'<br>Новый месяц начался. Август появится автоматически после первого отчёта поступлений 1С за август.');
+    if(rep===prev)return banner('var(--amb)','var(--am)','🕒 '+text+'<br>Данные нового месяца появятся после первой выгрузки поступлений из 1С.');
     return banner('var(--rb)','var(--r)','⚠️ '+text+'<br>Период отчёта устарел.');
   };
 
@@ -3088,6 +3088,13 @@ window.addEventListener('pageshow',function(){
     if(reportSel){
       const old=reportSel.value||'all';
       const periods=typeof v20ReceiptPeriods==='function'?v20ReceiptPeriods():[];
+      const meta=typeof crmImportStatus==='function'?crmImportStatus('payments'):null;
+      const reportDates=meta?.last_success_at&&String(meta.report_period||'').match(/\d{4}-\d{2}-\d{2}/g);
+      if(reportDates?.length===2){
+        const [start,end]=reportDates,key=start+'|'+end;
+        if(!periods.some(p=>p.key===key))periods.push({start,end,key});
+      }
+      periods.sort((a,b)=>b.end.localeCompare(a.end)||b.start.localeCompare(a.start));
       reportSel.innerHTML='<option value="all">Все отчёты 1С</option>'+periods.map(p=>'<option value="'+escHtml(p.key)+'">'+escHtml(p.start)+' — '+escHtml(p.end)+'</option>').join('');
       reportSel.value=(old==='all'||periods.some(p=>p.key===old))?old:'all';
     }

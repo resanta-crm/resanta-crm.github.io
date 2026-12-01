@@ -31,7 +31,9 @@ test('1C shipment proxy stays scoped to registered exact SKU and monthly precisi
 });
 test('existing inventory and histories remain reachable, UI has executive view and two photo sources',()=>{
  assert.match(shell,/overview360/);
- assert.match(shell,/Действующие \/ ОС/);
+ assert.match(shell,/Размещения и договоры/);
+ assert.match(shell,/Учёт и документы/);
+ assert.doesNotMatch(shell,/Логика ИИ · ДФС|Внутренняя логика/);
  assert.match(loader,/268-stands360-uniai-unix-v2/);
  assert.match(ui,/Прислал продавец/);
  assert.match(ui,/Маршрут и GPS не обязательны|GPS не нужен/);

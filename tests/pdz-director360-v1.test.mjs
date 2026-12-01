@@ -23,7 +23,7 @@ const sample={
  previous_amount:8000.52,day_change:5730,client_id:null,last_comment:null,promised_date:null}]
 };
 function fake(id){
- const node={id,events:{},style:{},dataset:{},classList:{contains:()=>true,toggle(){}},_innerHTML:'',
+ const node={id,events:{},style:{},dataset:{},classList:{contains:()=>true,toggle(){},add(){}},_innerHTML:'',
   addEventListener(t,fn){this.events[t]=fn},insertAdjacentElement(){},
   setAttribute(){},getAttribute(){return null},
   querySelector(){return null},scrollIntoView(){},appendChild(){},prepend(){},
@@ -57,44 +57,42 @@ test('PDZ 360 mounts independently and calls only authenticated daily debt RPC',
  assert.equal(x.calls[0].args.p_days,30);
  const html=x.nodes['pdz360-root'].innerHTML;
  assert.match(html,/<h2>Задолженность<\/h2>/);
- assert.match(html,/Динамика ПДЗ · день к дню/);
+ assert.doesNotMatch(html,/Динамика ПДЗ|Директорский брифинг|Лера/);
  assert.match(html,/52\s*462,66 BYN/);
  assert.match(html,/61\s*396,33 BYN/);
  assert.match(html,/[-−]8[\s\u00a0]*933,67 BYN/);
  assert.doesNotMatch(html,/к октябрю|к 10 окт|к прошлому месяцу/i);
- assert.match(html,/В комментариях пока не зафиксировано/);
+ assert.match(html,/Данные отчёта 1С/);
  assert.match(html,/Без контакта в CRM/);
  assert.doesNotMatch(html,/Структура ПДЗ по срокам/);
  assert.doesNotMatch(html,/data-pdz-legacy>Исходный отчёт/);
- assert.match(html,/Показаны 2 приоритетных клиентов из 2/);
- assert.match(html,/font-weight="700" text-anchor="middle"/);
-});
-test('day selector changes visual history without changing report-date truth or requery',async()=>{
- const x=fixture();await settle();
- const root=x.nodes['pdz360-root'],click=dataset=>root.events.click({target:{closest(sel){return sel==='button'?{dataset}:null}}});
- click({pdzDays:'7'});assert.equal(x.calls.length,1);
- assert.match(root.innerHTML,/7 дн./);
- click({pdzView:'debtors'});assert.equal(x.calls.length,1);
- assert.match(root.innerHTML,/Ежедневная динамика задолженности/);
+ assert.equal((html.match(/data-pdz-focus/g)||[]).length,2);
+ assert.doesNotMatch(html,/id="pdz360-detail"|<svg/);
 });
 test('manager is server-scoped and never sees director selector',async()=>{
  const x=fixture('manager');await settle();
  assert.equal(x.calls[0].args.p_manager,null);
  const html=x.nodes['pdz360-root'].innerHTML;
- assert.match(html,/только закреплённые клиенты/);
+ assert.match(html,/Клиенты с задолженностью/);
  assert.doesNotMatch(html,/data-pdz-manager/);
 });
-test('client focus and comments use only confirmed exact CRM client ID',async()=>{
+test('client click opens full-page detail and back restores the list without a new query',async()=>{
  const x=fixture();await settle();
- const right=fake('pdz360-detail');x.nodes['pdz360-detail']=right;
  const root=x.nodes['pdz360-root'];
- root.events.click({target:{closest(sel){return sel==='button'?{dataset:{pdzFocus:'Клиент А'}}:null}}});
- assert.match(right.innerHTML,/Клиент А/);
- assert.match(right.innerHTML,/Добавить комментарий/);
- root.events.click({target:{closest(sel){return sel==='button'?{dataset:{pdzFocus:'Клиент Б'}}:null}}});
- assert.match(right.innerHTML,/Клиент Б/);
- assert.doesNotMatch(right.innerHTML,/data-pdz-comment=/);
- assert.match(right.innerHTML,/Точная карточка клиента/);
+ const click=dataset=>root.events.click({target:{closest(sel){return sel==='button'?{dataset}:null}}});
+ const target=row=>JSON.stringify([row.client_id||'',row.client_name,row.manager_name]);
+ click({pdzFocus:target(sample.rows[0])});
+ assert.match(root.innerHTML,/id="pdz360-detail"/);
+ assert.match(root.innerHTML,/Клиент А/);
+ assert.match(root.innerHTML,/Записать договорённость/);
+ assert.doesNotMatch(root.innerHTML,/Клиент Б|Динамика ПДЗ|id="pdz360-list"/);
+ click({pdzClose:''});
+ assert.match(root.innerHTML,/Клиент Б/);
+ click({pdzFocus:target(sample.rows[1])});
+ assert.match(root.innerHTML,/Клиент Б/);
+ assert.doesNotMatch(root.innerHTML,/data-pdz-comment=/);
+ assert.match(root.innerHTML,/нет подтверждённой связи/);
+ assert.equal(x.calls.length,1);
 });
 test('isolated implementation preserves importer, originals, task writes and legal approvals',()=>{
  assert.match(index,/193-pdz-director360-v1\.js/);

@@ -101,8 +101,9 @@ function paintStatus(page,state,source){
   }
   const stale=stalePaymentsStatus(st,source);
   if(stale){
+    if(document.getElementById('payments360-director-v1')){box.remove();return;}
     box.style.cssText='margin:0 0 12px;padding:10px 12px;border-radius:9px;background:#FFF7ED;border:1px solid #FDBA74;color:#9A3412;font-size:12px;line-height:1.55';
-    box.innerHTML='<b>⚠️ 1С прислала устаревший отчёт поступлений.</b> Последний успешно загруженный файл содержит период <b>'+esc(monthRu(stale.reportMonth))+'</b>, а сейчас уже <b>'+esc(monthRu(stale.currentMonth))+'</b>.<br>Сентябрьские поступления в этот файл не вошли. CRM сохраняет последний корректный срез и автоматически уберёт это предупреждение после первого успешного отчёта 1С за текущий месяц.';
+    box.innerHTML='<b>Последний отчёт поступлений 1С · '+esc(monthRu(stale.reportMonth))+'</b><br>Данные за '+esc(monthRu(stale.currentMonth))+' появятся после загрузки отчёта.';
     return;
   }
   box.remove();

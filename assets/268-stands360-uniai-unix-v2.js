@@ -14,14 +14,21 @@ const rows=x=>Array.isArray(x)?x:[];
 const money=x=>Number(x||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN';
 const date=x=>x?str(x).slice(0,10).split('-').reverse().join('.'):'—';
 const low=x=>str(x).toLocaleLowerCase('ru-RU');
-const photo=p=>p.last_control_photo_path||p.installation_photo_path||'';
+const photo=p=>p.evidence_photo_path||p.last_control_photo_path||p.installation_photo_path||'';
+const photoDate=p=>p.evidence_photo_date||p.last_control_at||p.installed_at;
+const brands=['Ресанта','Вихрь','Huter','Eurolux'];
+const brandName=brand=>({Huter:'Хютер',Eurolux:'Евролюкс'}[brand]||brand);
 const dataOk=p=>p.sales_confidence==='verified_monthly_client_shipments';
 const standRows=()=>rows(state.data?.stands);
-const photoNeedsUpdate=p=>!photo(p)||(p.photo_days!=null&&Number(p.photo_days)>30);
+const photoNeedsUpdate=p=>!photo(p)||(p.photo_days==null||Number(p.photo_days)>30);
 const help=(label,content)=>window.crmWorkspaceHelp?.(label,content,{floating:true})||
  '<details><summary>✦ '+esc(label)+'</summary>'+content+'</details>';
 function shipmentState(p){
- if(dataOk(p)&&p.ship_6m!=null)return money(p.ship_6m);
+ if(dataOk(p)&&p.ship_6m!=null){
+  if(Number(p.ship_rows_6m)===0)return 'Нет отгрузок по артикулам стенда';
+  return money(p.ship_6m)+(p.ship_units_6m!=null?' · '+Number(p.ship_units_6m).toLocaleString('ru-RU')+' шт.':'');
+ }
+ if(p.sales_confidence==='period_incomplete')return 'В 1С загружены не все месяцы';
  if(p.client_history_rows===0)return 'Сверить контрагента 1С';
  if(p.unresolved_skus>0||p.registered_skus===0)return 'Уточнить артикулы';
  return 'Отгрузки 1С не подтверждены';
@@ -41,20 +48,13 @@ const stateOf=p=>messages[p.priority_code]||messages.maintain;
 function attachCSS(){
  if(el('s268-css-link'))return;
  const l=document.createElement('link');l.id='s268-css-link';l.rel='stylesheet';
- l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261201-branch-stands';
+ l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261201-stands-visits';
  document.head.appendChild(l);
- const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-branch-stands';document.head.appendChild(extra);
+ const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-stands-visits';document.head.appendChild(extra);
 }
 async function rpc(fn,args){
  const d=dbclient();if(!d)throw new Error('Нет подключения к CRM');
  const {data,error}=await d.rpc(fn,args||{});if(error)throw error;return data;
-}
-function nav(){
- const old=[['placements','Действующие / ОС'],['requests','Заявки'],['history','История и архив']];
- if(['df','dfs'].includes(state.data?.actor_role))old.push(['os','Реестр имущества'],['recommendations','Кандидаты']);
- if(state.data?.actor_role==='dfs')old.push(['internal','Внутренняя логика']);
- return '<div class="s268-nav"><h2>Стенды филиала</h2><details class="s268-docs"><summary>Учёт и документы</summary>'+
- '<div class="s268-docsmenu">'+old.map(x=>'<button data-st346-tab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div></details></div>';
 }
 function hero(){
  const p=standRows();
@@ -91,7 +91,7 @@ async function loadThumbs(){
 function filteredRows(){
  const search=low(state.search.trim());
  return standRows().filter(p=>{
-  if(state.filter==='issues'&&p.priority_code==='maintain')return false;
+  if(state.filter==='issues'&&p.priority_code==='maintain'&&!p.remind_on_visit)return false;
   if(state.filter==='data'&&dataOk(p))return false;
   if(state.filter==='photo'&&!photoNeedsUpdate(p))return false;
   if(state.manager!=='all'&&p.manager_name!==state.manager)return false;
@@ -103,34 +103,35 @@ function filteredRows(){
 function table(){
  const all=standRows(),selected=filteredRows();
  const managers=[...new Set(all.map(x=>x.manager_name).filter(Boolean))].sort();
- const brands=[...new Set(all.map(x=>x.stand_brand).filter(Boolean))].sort();
+ const visibleBrands=[...new Set([...brands,...all.map(x=>x.stand_brand).filter(Boolean)])];
  const select=(key,opts)=>'<select aria-label="'+key+'" data-s268-select="'+key+'">'+opts.map(o=>
   '<option value="'+esc(o[0])+'" '+(state[key]===o[0]?'selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>';
- return '<section class="s268-panel"><div class="s268-panelhead"><h3>Управление стендами <span class="s268-pill info">'+all.length+' записей</span></h3>'+
+ return '<section class="s268-panel"><div class="s268-panelhead"><h3>Управление стендами</h3>'+
  '<div class="s268-tools">'+
  select('filter',[['all','Все статусы'],['issues','Требуют действий'],['data','Неполные данные'],['photo','Без актуального фото']])+
  select('manager',[['all','Все менеджеры'],...managers.map(x=>[x,x])])+
- select('brand',[['all','Все бренды'],...brands.map(x=>[x,x])])+
+ select('brand',[['all','Все бренды'],...visibleBrands.map(x=>[x,brandName(x)])])+
  '<input id="s268-search" aria-label="Поиск" placeholder="Клиент, ID или ОС" value="'+esc(state.search)+'">'+
  '<button class="s268-secondary" data-s268-search>Найти</button></div></div>'+
  '<div class="s268-tablewrap"><table class="s268-table"><thead><tr><th>Торговая точка</th><th>Инвентарный номер</th>'+
- '<th>Фото стенда</th><th>Что сделать</th></tr></thead><tbody>'+
+ '<th>Фото стенда</th><th>Следующий визит</th><th>Что сделать</th></tr></thead><tbody>'+
  selected.map(p=>{
-  const action=!p.asset_code?'Сверить с реестром ОС':photoNeedsUpdate(p)?(photo(p)?'Обновить фото':'Добавить фото'):
+  const action=!p.asset_code?'Подтвердить инвентарный номер':(p.remind_on_visit||photoNeedsUpdate(p))?(photo(p)?'Обновить фото':'Добавить фото'):
    !dataOk(p)?shipmentState(p):stateOf(p)[0];
   return '<tr data-s268-detail="'+esc(p.id)+'" tabindex="0">'+
-   '<td><b>'+esc(p.client_name)+'</b><small>'+esc([p.manager_name,p.address].filter(Boolean).join(' · '))+'</small></td>'+
-   '<td>'+esc(p.asset_code||'Не привязан')+'</td>'+
-   '<td>'+esc(photo(p)?date(p.last_control_at||p.installed_at):'Нет фото')+'</td>'+
-   '<td><b class="s268-action">'+esc(action)+'</b></td></tr>';
+   '<td><b>'+esc(p.client_name)+'</b><small>'+esc([brandName(p.stand_brand),p.manager_name,p.address].filter(Boolean).join(' · '))+'</small></td>'+
+   '<td data-label="Инвентарный номер">'+esc(p.asset_code||'Не привязан')+'</td>'+
+   '<td data-label="Фото стенда">'+esc(photo(p)?date(photoDate(p)):'Нет фото')+'</td>'+
+   '<td data-label="Следующий визит">'+esc(p.next_visit_date?date(p.next_visit_date):p.point_ambiguous?'Уточнить ТТ':'—')+'</td>'+
+   '<td data-label="Что сделать"><b class="s268-action">'+esc(action)+'</b></td></tr>';
  }).join('')+'</tbody></table>'+(selected.length?'':'<p class="s268-muted">По выбранным условиям стендов нет.</p>')+'</div></section>';
 }
 function paint(){
  const root=el('st360-root');if(!root)return;attachCSS();
  if(state.loading){root.innerHTML='<div class="s268-panel">Загружаю стенды филиала…</div>';return}
  if(state.error){root.innerHTML='<div class="s268-panel">Новый обзор временно недоступен: '+esc(state.error)+
- '. Прежний реестр и документы сохранены. <button class="s268-secondary" data-s268-refresh>Повторить</button></div>';return}
- root.innerHTML='<div class="s268">'+nav()+hero()+table()+'</div>';
+ '<button class="s268-secondary" data-s268-refresh>Повторить</button></div>';return}
+ root.innerHTML='<div class="s268">'+hero()+table()+'</div>';
 }
 async function refresh(){
  if(state.loading)return;state.loading=true;paint();
@@ -150,82 +151,88 @@ function modal(title,subtitle,body,footer){
 }
 function explain(p){
  const actions=[];
- if(!p.asset_code)actions.push('Сверить инвентарный номер стенда с реестром основных средств.');
- if(photoNeedsUpdate(p))actions.push(photo(p)?'Обновить фото при ближайшем визите или запросить у продавца.':'Добавить актуальное фото стенда.');
+ if(!p.asset_code)actions.push('Руководителю — сверить инвентарный номер этого стенда в реестре ОС.');
+ if(p.point_ambiguous)actions.push('Указать точную торговую точку для проверки визитов.');
+ if(p.photo_requested)actions.push('Запрос фото зарегистрирован. Загрузить снимок, когда продавец его пришлёт.');
+ if(p.remind_on_visit)actions.push('Обновить фото '+date(p.next_visit_date)+'. Напоминание появится в маршруте и форме визита менеджера.');
+ else if(p.status!=='return_requested'&&photoNeedsUpdate(p)){
+  actions.push(p.vision_status==='bad_photo'?'Сделать новый снимок стенда.':
+   'Обновить фото или запросить у продавца. Напоминание появится после утверждения визита.');
+ }
  if(!dataOk(p))actions.push(shipmentState(p)+'.');
  if(!actions.length)actions.push(stateOf(p)[2]);
  return '<section class="s268-panel s268-next"><h3>Что сделать по стенду</h3><ul>'+
   actions.map(action=>'<li>'+esc(action)+'</li>').join('')+'</ul></section>';
 }
-async function lastVisit(clientId){
- if(!clientId)return '';
- const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Minsk'});
- try{
-  const {data,error}=await dbclient().from('visits').select('date').eq('client_id',clientId).lte('date',today)
-   .or('is_duplicate.is.null,is_duplicate.eq.false').not('result','in','(call,phone)')
-   .not('result','ilike','*звонок*').order('date',{ascending:false}).limit(1);
-  return error?'Недоступно':rows(data)[0]?.date?date(rows(data)[0].date):'Нет записи';
- }catch(_){return 'Недоступно';}
-}
 function photoHTML(p,source){
- const pic=rows(source).slice(0,2);
- if(!pic.length&&photo(p))pic.push({storage_path:photo(p),captured_at:p.last_control_at||p.installed_at});
- state.photoPaths=pic.map(x=>x.storage_path).filter(Boolean);
+ const pic=[];
+ if(photo(p))pic.push({storage_path:photo(p),captured_at:photoDate(p)});
+ const older=rows(source).find(x=>x.storage_path&&x.storage_path!==photo(p));
+ if(older)pic.push(older);
+ state.photoPaths=pic.map(x=>x.storage_path);
  return '<div class="s268-photos">'+pic.map((x,i)=>'<div class="s268-photo"><b>'+
- (i?'Предыдущее фото':'Актуальное фото')+'</b><img alt="Фото стенда" data-s268-path="'+esc(x.storage_path)+'" data-s268-full="'+esc(x.storage_path)+'" title="Нажмите для увеличения">'+
- '<button class="s268-secondary" data-s268-full="'+esc(x.storage_path)+'">⛶ Увеличить</button><small>'+date(x.captured_at)+'</small></div>').join('')+
- (pic.length===0?'<div class="s268-muted">Фото пока не предоставлено.</div>':'')+'</div>';
+ (i?'Предыдущее фото':photoNeedsUpdate(p)?'Последнее фото':'Актуальное фото')+'</b>'+
+ '<img alt="Фото стенда" data-s268-path="'+esc(x.storage_path)+'" data-s268-full="'+esc(x.storage_path)+'" title="Нажмите для увеличения">'+
+ '<button class="s268-secondary" data-s268-full="'+esc(x.storage_path)+'">Увеличить</button><small>'+date(x.captured_at)+'</small></div>').join('')+
+ (pic.length===0?'<p class="s268-muted">У этого стенда пока нет фотографии.</p>':'')+'</div>';
 }
 async function detail(id){
  const p=standRows().find(x=>x.id===id);if(!p)return;
  state.detailId=id;
- modal(p.client_name,[p.manager_name,p.address].filter(Boolean).join(' · '),'<div class="s268-panel">Сверяю фотографии, SKU и историю 1С…</div>',
+ modal(p.client_name,[brandName(p.stand_brand),p.asset_code,p.manager_name,p.address].filter(Boolean).join(' · '),'<div class="s268-panel">Сверяю фотографии, SKU и историю 1С…</div>',
  '<button class="s268-primary" data-s268-photo="'+esc(id)+'">📷 Новое фото</button>'+
- '<button class="s268-secondary" data-s268-request="'+esc(id)+'">Запросить фото у продавца</button>'+ 
+ '<button class="s268-secondary" data-s268-request="'+esc(id)+'">'+(p.photo_requested?'Скопировать запрос фото':'Запросить фото у продавца')+'</button>'+
  '<button class="s268-secondary" data-s268-client="'+esc(id)+'">Юрлицо / торговая точка</button>'+ 
  (['dfs','df'].includes(state.data?.actor_role)?'<button class="s268-secondary" data-s268-asset="'+esc(id)+'">Учёт ОС</button>':'')+
  '<button class="s268-secondary" data-s268-close>Закрыть</button>');
  try{
-  const [s,ph,vr,visit]=await Promise.all([
+  const [s,ph,vr]=await Promise.all([
    rpc('crm_stands_360_skus_v3',{p_placement_id:id}),
    dbclient().from('stand_photos_v236346').select('storage_path,captured_at')
-    .eq('placement_id',id).order('captured_at',{ascending:false}).limit(2),
-   dbclient().from('stand_vision_checks_v236347').select('stand_present,fill_pct,own_brand_share_pct,photo_quality_score,summary,created_at,storage_path').eq('placement_id',id).order('created_at',{ascending:false}).limit(1).maybeSingle(),
-   lastVisit(p.client_id)
+    .eq('placement_id',id).in('stage',['control','install','installation']).order('captured_at',{ascending:false}).limit(2),
+   dbclient().from('stand_vision_checks_v236347').select('stand_present,fill_pct,own_brand_share_pct,photo_quality_score,summary,created_at,storage_path').eq('placement_id',id).order('created_at',{ascending:false}).limit(1).maybeSingle()
   ]);
-  if(ph.error)throw ph.error;
+
   const host=el('s268-modalbody');if(!host||state.detailId!==id)return;
   state.skuRows=rows(s?.rows);
   const metric=[
    ['Инвентарный номер в реестре ОС',p.asset_code||'Не привязан'],
-   ['Фото стенда',photo(p)?date(p.last_control_at||p.installed_at):'Нет фото'],
+   ['Фото стенда',photo(p)?date(photoDate(p)):'Нет фото'],
    ['Подтверждённые SKU',p.sku_selected+' / '+p.sku_expected],
-   ['Последний визит в эту ТТ',visit||'Нет записи']];
+   ['Последний визит',p.last_visit_date?date(p.last_visit_date):'Нет подтверждённой записи'],
+   ['Следующий визит',p.next_visit_date?date(p.next_visit_date):p.point_ambiguous?'Уточнить торговую точку':'Маршрут пока не утверждён']];
   const rowsHTML=state.skuRows.map((x,i)=>{
    const isValid=!['unresolved','partial'].includes(x.sku_state);
-   const multi=/[2-9][0-9]*\s*скю/i.test(str(x.raw_sku));
-   return '<tr><td><b>'+esc(x.raw_sku)+'</b>'+(x.chosen?'<div class="s268-muted">'+esc(x.chosen)+' из '+esc(x.expected)+' подтверждено</div>':'')+
+   const multi=Number(x.expected)>1;
+   let shipment='—';
+   if(isValid&&x.chosen&&Number(s?.client_history_rows)>0&&Number(s?.months_loaded)===6){
+    shipment=Number(x.ship_rows_6m)===0?'Нет отгрузок':money(x.ship_6m)+' · '+Number(x.ship_units_6m||0).toLocaleString('ru-RU')+' шт.';
+   }
+   return '<tr><td><b>'+esc(x.raw_sku)+'</b>'+(x.product_name?'<small class="s268-muted">'+esc(x.product_name)+'</small>':'')+(multi?'<small class="s268-muted">'+esc(x.chosen)+' из '+esc(x.expected)+' подтверждено</small>':'')+
     (rows(x.multi_skus).length?'<div class="s268-muted">'+esc(x.multi_skus.join(', '))+'</div>':'')+'</td>'+
     '<td><span class="s268-pill '+(isValid?'good':'warn')+'">'+
     esc(isValid?'Артикулы подтверждены':x.sku_state==='partial'?'Сверка не завершена':multi?'Несколько SKU':'SKU не определён')+'</span></td>'+
-    '<td>'+esc(dataOk(p)&&x.chosen&&x.ship_6m!=null?money(x.ship_6m):'—')+'</td>'+
-    '<td>'+(isValid&&x.sku_state==='exact_catalog'?'✓':
+    '<td>'+esc(shipment)+'</td>'+
+    '<td>'+(isValid&&x.exact_sku&&!x.legacy_sku&&!rows(x.multi_skus).length?'✓':
     '<button class="s268-secondary" data-s268-match="'+i+'">'+
     (multi?'Выбрать несколько':x.sku_state==='verified_multi'?'Изменить состав':'Уточнить SKU')+'</button>')+'</td></tr>';
   }).join('');
   const dataNote=p.client_history_rows===0
    ?'По текущей привязке нет отчётов 1С. Сверьте контрагента, на которого оформляли накладные.'
-   :'Отгрузки клиенту по подтверждённым артикулам стенда за шесть месяцев.';
+   :'Шесть закрытых месяцев. Суммы и количество из 1С по подтверждённому контрагенту и артикулам стенда.';
   const source='<p>'+esc(dataNote)+'</p><p>Торговая точка · '+esc(p.client_code||p.client_id)+
-   '</p><p>Контрагент 1С · '+esc(p.legal_client_name||'Требуется сверка')+'</p>';
+   '</p><p>Контрагент 1С · '+esc(p.legal_client_name||'Требуется сверка')+'</p>'+
+   '<p>Загружено месяцев в 1С · '+esc(p.months_loaded??'—')+' из 6.</p>';
+  const period=p.sales_from&&p.sales_to?date(p.sales_from)+'–'+date(p.sales_to):'';
   host.innerHTML='<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
    explain(p)+
-   '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph.data)+
+   '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph?.data)+
    '<div class="s268-reviewtools"><button class="s268-secondary" data-s268-vision="'+esc(p.id)+'">Проверить фото с ИИ</button></div>'+
    help('Источник фото и результат проверки','<p>Источник · '+esc(p.photo_origin==='seller'?'продавец':p.photo_origin==='manager'?'менеджер':'нет записи')+
     '</p><p>'+esc(p.vision_summary||'Проверка фото пока не записана.')+'</p>')+'</section>'+
-   '<details class="s268-detailsection s268-technical"><summary>✦ Артикулы и отгрузки 1С</summary>'+
-   '<div class="crm-workspace-heading"><b>'+esc(shipmentState(p))+'</b>'+help('Источник отгрузок 1С',source)+'</div>'+
+   '<details class="s268-detailsection s268-technical"><summary>Артикулы и отгрузки 1С</summary>'+
+   '<div class="crm-workspace-heading"><div><b>'+esc(shipmentState(p))+'</b>'+
+   (period?'<div class="s268-muted">'+esc(period)+'</div>':'')+'</div>'+help('Источник отгрузок 1С',source)+'</div>'+
    '<div class="s268-skus"><table><thead><tr><th>Артикул</th><th>Подтверждение</th><th>Отгрузки за 6 мес.</th><th>Действие</th></tr></thead><tbody>'+
    rowsHTML+'</tbody></table></div></details>'+
    scoreCard(p,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,own_brand_share_pct:p.vision_own_brand_pct,photo_quality_score:p.vision_photo_quality_score,storage_path:p.vision_photo_evidence_path});
@@ -245,22 +252,26 @@ function scoreCard(p,v){
  const fill=Number(v?.fill_pct),own=Number(v?.own_brand_share_pct),quality=Number(v?.photo_quality_score);
  const photoCondition=usable&&v.fill_pct!=null&&v.own_brand_share_pct!=null&&v.photo_quality_score!=null?
   25*(.35*fill+.45*own+.20*quality)/100:null;
- add('Состояние и бренд',25,photoCondition,'Заполненность, доля целевого бренда, качество фото');
+ add('Состояние и бренд',25,photoCondition,photoCondition==null?'Нужна проверка текущего фото':
+  'Заполненность '+fill+'%, доля бренда '+own+'%, качество фото '+quality+'/100');
  const current=Number(p.ship_6m),previous=Number(p.ship_prev_6m);
  let sales=null;
- if(dataOk(p)&&p.ship_6m!=null&&p.ship_prev_6m!=null&&Number(p.sku_expected)>0&&Number(p.client_history_rows)>0){
-  sales=previous>0?35*Math.min(1.2,current/previous)/1.2:current>0?31:7;
+ if(dataOk(p)&&p.ship_6m!=null&&p.ship_prev_6m!=null&&Number(p.sku_expected)>0&&Number(p.client_history_rows)>0&&Number(p.previous_months_loaded)===6){
+  sales=previous>0?35*Math.min(1.2,current/previous)/1.2:current>0?31:0;
  }
- add('Отгрузки SKU · 1С',35,sales,'Косвенный коммерческий сигнал, не розничные продажи со стенда');
+ add('Отгрузки SKU · 1С',35,sales,sales==null?'Нужна сверка клиента, артикулов и обоих периодов 1С':
+  'Косвенный коммерческий сигнал. За последние шесть закрытых месяцев '+money(current)+
+  ', за предыдущие шесть '+money(previous)+'.');
  const days=Number(p.photo_days);
- add('Актуальность контроля',15,photo(p)&&p.photo_days!=null?(days<=30?15:days<=60?9:3):null,'Дата последнего контрольного снимка');
+ add('Актуальность контроля',15,photo(p)&&p.photo_days!=null?(days<=30?15:days<=60?9:3):null,photo(p)&&p.photo_days!=null?'Фото от '+date(photoDate(p))+' · '+days+' дн. назад':'Нужна дата снимка');
  const hasScore=available===100;
  const scoreLabel=hasScore?Math.round(total)+'/100':sales==null?'Ожидается сверка 1С':'Нужны данные по стенду';
  const points=metrics.map(x=>'<p><b>'+esc(x.name)+' · '+(x.earned==null?'Нужны данные':x.earned+' / '+x.weight+' баллов')+
   '</b><br>'+esc(x.why)+'</p>').join('');
  return '<section class="s268-score"><div class="s268-scoremain"><b>Эффективность стенда</b>'+
   '<strong>'+esc(scoreLabel)+'</strong>'+help('Из чего складывается оценка',points+
-   '<p>Давность фото: до 30 дней — 15 баллов, от 31 до 60 — 9, старше — 3.</p>')+'</div></section>';
+   '<p>Давность фото: до 30 дней — 15 баллов, от 31 до 60 — 9, старше — 3.</p>'+
+   '<p>Учёт ОС · '+(p.asset_code?esc(p.asset_code):'требуется подтверждение номера руководителем')+'.</p>')+'</div></section>';
 }
 async function rerunVision(id,btn){
  const p=standRows().find(x=>x.id===id);if(!p)return;
@@ -321,8 +332,8 @@ async function openOriginalPhoto(path){
 }
 async function assetForm(id){
  const p=standRows().find(x=>x.id===id);if(!p||!['dfs','df'].includes(state.data?.actor_role))return;
- modal('Сверка имущества · '+p.client_name,'Не влияет на коммерческую оценку стенда',
- '<p class="s268-muted">Выбирайте только ОС, уже закреплённые в учёте за этим клиентом, типом стенда и менеджером. Свободное имущество и чужие ОС нельзя назначить автоматически.</p>'+
+ modal('Сверка имущества · '+p.client_name,[brandName(p.stand_brand),p.address].filter(Boolean).join(' · '),
+ '<p class="s268-muted">Подтвердите инвентарный номер по записи этого клиента в реестре ОС.</p>'+
  '<div id="s268-asset-results">Ищу подходящие ОС…</div>',
  '<button class="s268-secondary" data-s268-detail="'+esc(id)+'">Назад к стенду</button>');
  try{
@@ -417,7 +428,7 @@ async function upload(id,btn){
   await rpc('crm_stands_photo_control_v1',{p_placement_id:id,p_photo_path:path,p_origin:origin,p_source_note:note||null});
   btn.textContent='Vision анализирует…';
   const vision=await dbclient().functions.invoke('crm-stands-vision-v236347',{body:{placement_id:id,force:true}});
-  el('s268-overlay')?.remove();await refresh();window.RESANTA_STANDS_V236367?.reload?.();
+  el('s268-overlay')?.remove();window.crmStandPhotoReminders?.invalidate();await refresh();
   alert(vision.error||!vision.data?.ok?'Фото сохранено. Vision пока не завершён, его можно повторить. SKU не изменены.':
    'Фото сохранено и проверено Vision. Исходные SKU остались без изменений.');
  }catch(e){alert('Ошибка сохранения фото: '+str(e?.message||e))}
@@ -429,7 +440,8 @@ async function request(id){
  ' в вашей торговой точке. В кадре нужен стенд целиком, с видимыми товарами и фирменным оформлением. Спасибо!';
  try{
   await rpc('crm_stands_photo_request_v1',{p_placement_id:id,p_request_to:'seller',p_note:'Актуальное фото стенда от продавца'});
-  await refresh();
+  await refresh();await detail(id);
+  window.crmStandPhotoReminders?.invalidate();
   try{await navigator.clipboard.writeText(message);alert('Запрос зарегистрирован. Текст скопирован — отправьте продавцу в мессенджере.')}
   catch(_){prompt('Запрос зарегистрирован. Скопируйте текст:',message)}
  }catch(e){alert('Ошибка запроса: '+str(e?.message||e))}
@@ -540,7 +552,7 @@ function render(){
  attachCSS();if(!el('st360-root'))return;
  if(!state.data&&!state.loading&&!state.error)refresh();else paint();
 }
-window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,version:'stands360-feedback-v3',
+window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,version:'stands360-closed-months',
  gpsRequired:false, skuVerified:true, originalDataUntouched:true});
 if(el('st360-root'))render();
 })();

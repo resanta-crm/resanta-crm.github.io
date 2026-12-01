@@ -4,7 +4,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_STANDS_V236367)return;
-const V='v23.6.395-stands360';
+const V='20261201-stands-workspace';
 const safe=v=>String(v??'');
 const esc=v=>safe(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=Number(v);return Number.isFinite(n)?n:0};
@@ -16,7 +16,7 @@ function clients(){try{return typeof allClients!=='undefined'?(allClients||[]):(
 function profile(){try{return typeof currentProfile!=='undefined'?currentProfile:(window.currentProfile||{})}catch(_){return window.currentProfile||{}}}
 function active(){return document.getElementById('page-stands')?.classList.contains('active')||safe(document.getElementById('app')?.dataset?.activePage)==='stands'}
 function root(){return document.getElementById('stands-v236346-root')}
-const state={boot:null,loading:false,tab:'overview360',sales:null,salesLevel:'category',salesCategory:null,salesSubgroup:null,requestId:null,reqCats:new Set(),dfs:null,catalog:null,catalogSelected:new Map(),catalogLegacy:[],catalogTimer:null};
+const state={boot:null,loading:false,tab:'overview360',sales:null,salesLevel:'category',salesCategory:null,salesSubgroup:null,requestId:null,reqCats:new Set(),brand:'all',error:'',catalog:null,catalogSelected:new Map(),catalogLegacy:[],catalogTimer:null};
 const role=()=>safe(state.boot?.actor?.stand_role);
 const isManager=()=>role()==='manager';
 const isDF=()=>role()==='df';
@@ -128,7 +128,7 @@ async function reload(){
  try{
   let lastError=null;
   for(let attempt=0;attempt<2;attempt++){
-   try{state.boot=await rpc('crm_stands_bootstrap_v236346',{p_limit:150});render();return}
+   try{state.boot=await rpc('crm_stands_bootstrap_v236346',{p_limit:150});state.error='';return}
    catch(e){
     lastError=e;
     const timeout=/57014|statement timeout|canceling statement/i.test(safe(e?.message||e));
@@ -137,61 +137,58 @@ async function reload(){
    }
   }
   if(lastError)throw lastError;
- }catch(e){console.error(V,e);if(root())root().innerHTML='<div class="st346-alert bad">Не удалось открыть раздел «Стенды»: '+esc(e?.message||e)+'</div>'}
- finally{state.loading=false}
+ }catch(e){console.error(V,e);state.error='Не удалось загрузить учёт и документы: '+safe(e?.message||e)}
+ finally{state.loading=false;render()}
 }
-function kpi(label,value,sub=''){return '<div class="st346-kpi"><small>'+esc(label)+'</small><b>'+esc(value)+'</b>'+(sub?'<em>'+esc(sub)+'</em>':'')+'</div>'}
+const help=(title,body)=>window.crmWorkspaceHelp?.(title,body,{floating:true,question:true})||
+ '<details class="crm-workspace-help"><summary aria-label="'+esc(title)+'">?</summary><div class="crm-workspace-help-body">'+body+'</div></details>';
+function tab(id,label,selected){
+ return '<button type="button" class="st346-tab'+(selected?' active':'')+'" aria-pressed="'+selected+'" data-st346-tab="'+id+'">'+label+'</button>';
+}
 function header(){
- const s=state.boot?.summary||{};
- return '<div class="st346-head"><div><h2>🧱 Стенды / ОС</h2><p>Имущество → заявка → ДФ → договор и установка → продажи → рекомендации ИИ. Данные загружаются только внутри этого раздела.</p></div><div class="st346-actions">'+
- (isManager()?'<button class="btn-primary" data-st346-new-request>+ Заявка на стенд</button>':'')+
- ((isDF()||isDFS())?'<button class="btn-primary" data-st365-manual-add>+ Добавить установленный стенд</button>':'')+
- '<button class="btn-secondary" data-st346-refresh>↻ Обновить</button></div></div>'+
- '<div class="st346-kpis">'+
- kpi('ОС по реестру',s.os_units||0,'единиц')+
- kpi(isManager()?'Доступно / мои ОС':'Физически заведено',s.physical_assets||0,isManager()?'видимые единицы':'единиц')+
- kpi('У клиентов',s.installed||0,'сверено с ОС')+
- kpi('Свободно',s.free||0,'можно резервировать')+
- kpi('Не сверено',s.legacy_unreconciled||0,'факт из Excel')+
- kpi('На согласовании',s.pending_df||0,'заявок')+
- kpi('Без акта передачи',s.no_transfer_act||0,'требует контроля')+
- kpi('Фото старше 31 дня',s.stale_photo||0,'требует обновления')+
- kpi('Нужен первичный контроль',s.needs_primary_control||0,'нет фото или SKU')+
- kpi('История / архив',s.history||0,'возвраты и ручной архив')+
- '</div>';
+ const overview=state.tab==='overview360';
+ return '<div class="st346-head"><h2>Стенды филиала</h2><nav aria-label="Разделы стендов" class="st346-tabs">'+
+  tab('overview360','Стенды у клиентов',overview)+tab('documents','Учёт и документы',!overview)+'</nav></div>';
 }
 function tabs(){
- if(state.tab==='overview360')return '';
- const a=[['overview360','Стенды филиала'],['placements','Действующие / ОС'],['requests','Заявки'],['history','История / архив']];
- if(isDF()||isDFS())a.push(['os','ОС / реестр'],['recommendations','ИИ · кандидаты']);
- if(isDFS())a.push(['internal','Логика ИИ · ДФС']);
- return '<div class="st346-tabs">'+a.map(x=>'<button class="st346-tab '+(state.tab===x[0]?'active':'')+'" data-st346-tab="'+x[0]+'">'+x[1]+'</button>').join('')+'</div>';
+ const links=[['requests','Заявки'],['placements','Размещения и договоры'],['history','История']];
+ if(isDF()||isDFS())links.splice(2,0,['os','Реестр ОС']);
+ if(isDF()||isDFS())links.push(['recommendations','Кандидаты']);
+ return '<div class="st346-docbar"><nav aria-label="Учёт и документы" class="st346-tabs">'+
+  links.map(([id,label])=>tab(id,label,state.tab===id)).join('')+'</nav><div class="st346-actions">'+
+  '<button class="btn-secondary" data-st346-refresh>Обновить</button>'+
+  (state.tab==='requests'&&isManager()?'<button class="btn-primary" data-st346-new-request>+ Заявка на стенд</button>':'')+
+  (state.tab==='placements'&&(isDF()||isDFS())?'<button class="btn-primary" data-st365-manual-add>+ Добавить стенд</button>':'')+
+  '</div></div>';
 }
 function render(){
- if(!active()||!root()||!state.boot)return;
- root().innerHTML=(state.tab==='overview360'?'<div id="st360-header"></div>':header())+tabs()+'<div id="st346-body">'+body()+'</div>';
- if(state.tab==='overview360')queueMicrotask(()=>window.RESANTA_STANDS_360_V1?.render?.());
+ const host=root();
+ if(!active()||!host)return;
+ const overview=state.tab==='overview360';
+ host.innerHTML=header()+(overview
+  ?'<div id="st360-root" role="region" aria-label="Стенды у клиентов"><div class="st346-card" role="status">Загружаю стенды филиала…</div></div>'
+  :'<div id="st346-body">'+(state.error?'<div class="st346-card" role="status">'+esc(state.error)+' <button class="btn-secondary" data-st346-refresh>Повторить</button></div>'
+    :state.boot?tabs()+body():'<div class="st346-card" role="status">Загружаю учёт и документы…</div>')+'</div>');
+ if(overview)queueMicrotask(()=>window.RESANTA_STANDS_360_V1?.render?.());
 }
 function body(){
- if(state.tab==='overview360')return '<div id="st360-root"><div class="st346-card">Загружаю обзор эффективности стендов…</div></div>';
  if(state.tab==='requests')return requestsHtml();
  if(state.tab==='history')return historyHtml();
  if(state.tab==='os')return osHtml();
  if(state.tab==='recommendations')return recommendationsHtml();
- if(state.tab==='internal')return internalHtml();
  return placementsHtml();
 }
 function requestsHtml(){
  const rows=arr(state.boot?.requests);
- if(!rows.length)return '<div class="st346-card">Заявок пока нет.</div>';
+ if(!rows.length)return '<div class="st346-card"><h3>Заявки на стенды</h3><p class="st346-meta">Заявок пока нет.</p></div>';
  return '<div class="st346-list">'+rows.map(r=>{
    const t=typeName(r.asset_type_id),assigned=requestAssets(r.id),canEdit=isManager()&&['draft_manager','returned'].includes(r.status);
    let buttons='';
    if(canEdit)buttons+='<button class="btn-secondary" data-st346-edit-request="'+r.id+'">Изменить</button><button class="btn-primary" data-st346-submit-request="'+r.id+'">Отправить ДФ</button>';
    if(isDF()&&r.status==='pending_df')buttons+='<button class="btn-primary" data-st346-request-action="approve" data-id="'+r.id+'">Согласовать</button><button class="btn-secondary" data-st346-request-action="return" data-id="'+r.id+'">На доработку</button><button class="btn-secondary" data-st346-request-action="reject" data-id="'+r.id+'">Отклонить</button>';
    if((isDF()||isManager())&&r.status==='approved')buttons+='<button class="btn-primary" data-st346-install="'+r.id+'">Подтвердить установку</button>';
-   return '<div class="st346-card '+(r.status==='pending_df'?'warnline':'')+'"><div class="st346-row"><div><div class="st346-title">'+esc(r.client_name)+' · '+esc(t)+'</div><div class="st346-meta">'+requestStatus(r.status)+' Менеджер: '+esc(r.manager_name)+' · '+esc(r.requested_qty)+' шт.'+(r.target_address?' · '+esc(r.target_address):'')+'</div></div>'+(r.ai_score!=null?'<div>'+badge('ИИ '+r.ai_score+'/100',r.ai_score>=75?'good':r.ai_score>=55?'warn':'bad')+'</div>':'')+'</div>'+
-   (r.ai_public_summary?'<div class="st346-ai"><strong>'+esc(r.ai_recommendation||'ИИ-анализ')+'</strong><p>'+esc(r.ai_public_summary)+'</p></div>':'')+
+   return '<div class="st346-card '+(r.status==='pending_df'?'warnline':'')+'"><div class="st346-row"><div><div class="st346-title">'+esc(r.client_name)+' · '+esc(t)+'</div><div class="st346-meta">'+requestStatus(r.status)+' Менеджер: '+esc(r.manager_name)+' · '+esc(r.requested_qty)+' шт.'+(r.target_address?' · '+esc(r.target_address):'')+'</div></div>'+''+'</div>'+
+   (r.ai_public_summary?help('Обоснование заявки','<p>'+esc(r.ai_public_summary)+'</p>'):'')+
    (r.df_comment?'<div class="st346-alert '+(r.status==='rejected'?'bad':'warn')+'"><b>Комментарий ДФ:</b> '+esc(r.df_comment)+'</div>':'')+
    (assigned.length?'<div class="st346-note"><b>Зарезервировано:</b> '+assigned.map(esc).join(', ')+'</div>':'')+
    '<div class="st346-buttons"><button class="btn-secondary" data-st346-sales-client="'+r.client_id+'">Продажи клиента</button>'+buttons+'</div></div>';
@@ -226,9 +223,9 @@ function placementsHtml(){
    const incomplete=!photoPath||!its.length;
    const aiBadges=incomplete?badge('Нужен первичный контроль','warn'):((p.ai_score!=null?badge('ИИ '+p.ai_score+'/100',aiTone(p.ai_status)):'')+(p.ai_status?badge(aiLabel(p.ai_status),aiTone(p.ai_status)):''));
    return '<div class="st346-card '+(legacy?'badline':p.ai_status==='return'?'badline':'')+'"><div class="st346-row"><div><div class="st346-title"><span class="st346-link" data-st348-client="'+p.client_id+'" title="Открыть карточку клиента">'+esc(p.client_name)+'</span> · '+esc(typeName(p.asset_type_id))+'</div><div class="st346-meta">'+placementStatus(p)+' '+(p.asset_id?'ОС: '+esc(assetCode(p.asset_id)):'ОС: не сопоставлено')+' · '+esc(p.manager_name)+' · с '+esc(p.installed_at)+'<br>'+esc(p.address)+'</div></div><div>'+aiBadges+'</div></div>'+
-   (legacy?'<div class="st346-alert bad"><b>Расхождение ОС:</b> размещение есть в Excel ДФ, но соответствующая физическая единица Resanta отсутствует в предоставленном реестре ОС. Автоматически к стенду Вихрь не привязываю.</div>':'')+
-   (p.ai_public_summary?'<div class="st346-ai"><strong>'+esc(aiLabel(p.ai_status))+'</strong><p>'+esc(p.ai_public_summary)+'</p></div>':'')+
-   visionBlock(p)+
+   (legacy?'<div class="st346-alert warn">Руководителю нужно подтвердить инвентарный номер этого стенда.</div>':'')+
+   (p.ai_public_summary||p.vision_summary?help('Подробности проверки стенда',
+    (p.ai_public_summary?'<p>'+esc(p.ai_public_summary)+'</p>':'')+visionBlock(p)):'')+
    visionTaskBlock(p)+
    (p.return_comment?'<div class="st346-alert warn"><b>Решение ДФ о возврате:</b> '+esc(p.return_comment)+(p.return_requested_by?' · '+esc(p.return_requested_by):'')+'</div>':'')+
    '<div class="st346-note"><b>Договор:</b> '+(c?esc(c.contract_no||'без номера')+' · '+esc(c.status):'не привязан')+(its.length?' · <b>SKU:</b> '+its.map(x=>esc(x.sku)).join(', '):' · SKU пока не зафиксированы')+'</div>'+
@@ -237,8 +234,8 @@ function placementsHtml(){
 }
 function historyHtml(){
  const rows=arr(state.boot?.history);
- if(!rows.length)return '<div class="st346-card">История пока пустая. Возвращённые и вручную архивированные стенды будут храниться здесь.</div>';
- return '<div class="st346-alert info"><b>История не удаляется.</b> Здесь сохраняются договоры, фото, SKU, причина архива/возврата и связь с клиентом.</div><div class="st346-list">'+rows.map(p=>{
+ if(!rows.length)return '<div class="st346-card">Возвращённых и архивных стендов пока нет.</div>';
+ return '<div class="st346-list">'+rows.map(p=>{
    const c=contractFor(p.contract_id),its=itemsForPlacement(p.id),photoPath=latestStandPhoto(p);
    let actions='<button class="btn-secondary" data-st348-client="'+p.client_id+'">👤 Карточка клиента</button>';
    if(photoPath)actions+='<button class="btn-secondary" data-st365-history-photo="'+p.id+'">📷 Последнее фото</button>';
@@ -252,11 +249,33 @@ function historyHtml(){
  }).join('')+'</div>';
 }
 function osHtml(){
- const lots=arr(state.boot?.os_lots),assets=arr(state.boot?.assets),types=arr(state.boot?.asset_types),unrec=arr(state.boot?.placements).filter(x=>!x.asset_id&&['active','legacy_unreconciled'].includes(x.status));
- return (unrec.length?'<div class="st346-alert bad"><b>Сверка не сходится:</b> по предоставленному ОС заведено 10 настенных стендов Вихрь и 2 стойки Huter, а в Excel ДФ есть '+unrec.length+' размещения стендов Resanta, которых отдельной строкой в этом ОС нет. Они оставлены «не сверено», без подмены ОС.</div>':'')+
- '<div class="st346-card"><div class="card-title">ОС / закупки</div><div class="st346-tablewrap"><table class="st346-table"><thead><tr><th>ОС</th><th>Кол-во</th><th>Дата</th><th>Стоимость/шт</th><th>Источник</th></tr></thead><tbody>'+lots.map(l=>'<tr><td>'+esc(l.os_name)+'</td><td><b>'+esc(l.quantity)+'</b></td><td>'+esc(l.acquired_on||'—')+'</td><td>'+esc(l.unit_cost_byn==null?'не внесена':money(l.unit_cost_byn))+'</td><td>'+esc(l.source_note||'—')+'</td></tr>').join('')+'</tbody></table></div></div>'+
- '<div class="st346-card"><div class="card-title">Типы стендов и товарный охват ИИ</div>'+types.map(t=>'<div class="st346-row" style="padding:7px 0;border-top:1px solid var(--border)"><div><div class="st346-title">'+esc(t.name)+'</div><div class="st346-meta">Группы для поиска кандидатов: '+(arr(t.target_categories).length?arr(t.target_categories).map(esc).join(', '):'все группы клиента')+'</div></div>'+(isDF()?'<button class="btn-secondary" data-st346-type-cats="'+t.id+'">Настроить группы</button>':'')+'</div>').join('')+'</div>'+
- '<div class="st346-card"><div class="card-title">Физические единицы ОС</div><div class="st346-tablewrap"><table class="st346-table"><thead><tr><th>ID</th><th>Тип</th><th>Статус</th><th>Клиент</th><th>Состояние</th></tr></thead><tbody>'+assets.map(a=>'<tr><td><b>'+esc(a.asset_code)+'</b></td><td>'+esc(typeName(a.asset_type_id))+'</td><td>'+esc(a.status)+'</td><td>'+esc(a.current_client_id?byId(clients(),a.current_client_id)?.name||a.current_client_id:'—')+'</td><td>'+esc(a.condition_status)+'</td></tr>').join('')+'</tbody></table></div></div>';
+ if(!(isDF()||isDFS()))return '<div class="st346-card">Реестр ОС доступен руководителю.</div>';
+ const types=arr(state.boot?.asset_types),allAssets=arr(state.boot?.assets),lots=arr(state.boot?.os_lots);
+ const brands=[...new Set(['Ресанта','Вихрь','Huter','Eurolux',...types.map(t=>t.brand).filter(Boolean)])];
+ const brandName=brand=>({Huter:'Хютер',Eurolux:'Евролюкс'}[brand]||brand);
+ const matches=typeId=>state.brand==='all'||byId(types,typeId)?.brand===state.brand;
+ const assets=allAssets.filter(a=>matches(a.asset_type_id));
+ const unlinked=arr(state.boot?.placements).filter(p=>!p.asset_id&&matches(p.asset_type_id)&&['active','legacy_unreconciled'].includes(p.status));
+ const labels={free:'Свободен',installed:'У клиента',reserved:'Зарезервирован',repair:'В ремонте',written_off:'Списан'};
+ const information='<p>Закупки по реестру</p>'+lots.map(l=>'<p>'+esc(l.os_name)+' · '+esc(l.quantity)+' шт.'+
+   (l.acquired_on?' · '+esc(dateRu(l.acquired_on)):'')+(l.unit_cost_byn!=null?' · '+esc(money(l.unit_cost_byn))+' за шт.':'')+'</p>').join('');
+ const rows=assets.map(a=>{
+  const c=byId(clients(),a.current_client_id),p=arr(state.boot?.placements).find(pl=>pl.asset_id===a.id);
+  return '<tr><td><b>'+esc(a.asset_code)+'</b></td><td>'+esc(typeName(a.asset_type_id))+'</td><td>'+esc(labels[a.status]||a.status)+'</td>'+
+   '<td>'+esc(c?.name||p?.client_name||'—')+'</td><td>'+esc(a.current_manager_name||p?.manager_name||'—')+'</td></tr>';
+ }).join('');
+ const typesInView=types.filter(t=>matches(t.id));
+ return '<div class="st346-list"><section class="st346-card"><div class="st346-row st346-account-head">'+
+  '<div class="crm-workspace-heading"><h3>Реестр ОС</h3>'+help('Сведения о закупках',information)+'</div>'+
+  '<label class="st346-brand">Бренд<select id="st346-os-brand" class="form-input"><option value="all">Все бренды</option>'+
+  brands.map(brand=>'<option value="'+esc(brand)+'"'+(state.brand===brand?' selected':'')+'>'+esc(brandName(brand))+'</option>').join('')+'</select></label></div>'+
+  (rows?'<div class="st346-tablewrap"><table class="st346-table"><thead><tr><th>Инвентарный номер</th><th>Тип стенда</th><th>Статус</th><th>Торговая точка</th><th>Менеджер</th></tr></thead><tbody>'+rows+'</tbody></table></div>':
+   '<p class="st346-meta">В реестре '+(state.brand==='all'?'пока нет имущества.':'нет стендов бренда '+esc(brandName(state.brand))+'.')+'</p>')+
+  (unlinked.length?'<p class="st346-meta">Требуют проверки инвентарного номера · '+unlinked.length+'</p>':'')+'</section>'+
+  (typesInView.length?'<details class="st346-card"><summary>Категории товаров для подбора стендов</summary>'+typesInView.map(t=>
+   '<div class="st346-row" style="padding:10px 0"><div><b>'+esc(t.name)+'</b><p class="st346-meta">'+
+   (arr(t.target_categories).length?arr(t.target_categories).map(esc).join(', '):'Все группы клиента')+'</p></div>'+
+   (isDF()?'<button class="btn-secondary" data-st346-type-cats="'+esc(t.id)+'">Настроить группы</button>':'')+'</div>').join('')+'</details>':'')+'</div>';
 }
 function recommendationsHtml(){
  if(!(isDF()||isDFS()))return '<div class="st346-card">Доступно ДФ и ДФС.</div>';
@@ -267,12 +286,6 @@ function recommendationsHtml(){
    if(isDF()&&x.status==='open')buttons='<button class="btn-primary" data-st346-rec="initiative" data-id="'+x.id+'">Обсудить / создать инициативу</button><button class="btn-secondary" data-st346-rec="defer" data-id="'+x.id+'">Отложить</button><button class="btn-secondary" data-st346-rec="reject" data-id="'+x.id+'">Отклонить</button>';
    return '<div class="st346-card"><div class="st346-row"><div><div class="st346-title">'+esc(x.client_name||'Клиент')+' · '+esc(typeName(x.asset_type_id))+'</div><div class="st346-meta">Менеджер: '+esc(x.manager_name||'—')+' · статус: '+esc(x.status)+'</div></div>'+badge('Потенциал '+esc(x.score)+'/100',x.score>=75?'good':x.score>=55?'warn':'info')+'</div><div class="st346-note">'+esc(x.public_summary||'')+'</div>'+(x.df_comment?'<div class="st346-alert info"><b>Комментарий ДФ:</b> '+esc(x.df_comment)+'</div>':'')+'<div class="st346-buttons"><button class="btn-secondary" data-st346-sales-client="'+x.client_id+'">Продажи клиента</button>'+buttons+'</div></div>';
  }).join('')+'</div>':'<div class="st346-card">Кандидаты ещё не сформированы. ДФ выбирает тип стенда и запускает поиск.</div>');
-}
-function internalHtml(){
- if(!isDFS())return '<div class="st346-card">Внутренняя логика доступна только ДФС.</div>';
- if(state.dfs===null)return '<div class="st346-card"><button class="btn-primary" data-st346-load-internal>Загрузить внутреннюю логику ИИ</button><div class="st346-meta">Загружается только по запросу ДФС.</div></div>';
- if(!state.dfs.length)return '<div class="st346-card">Записей ИИ пока нет.</div>';
- return '<div class="st346-alert info"><b>Только ДФС:</b> здесь видны формулы, исходные метрики и компоненты оценки. Менеджерам этот блок не доступен.</div><div class="st346-list">'+state.dfs.map(x=>'<details class="st346-card"><summary><b>'+esc(x.entity_type)+' · '+esc(x.entity_id)+'</b> · '+esc(x.created_at)+'</summary><pre class="st346-json">'+esc(JSON.stringify(x.internal_logic,null,2))+'</pre></details>').join('')+'</div>';
 }
 function ensureModal(){
  let m=document.getElementById('st346-modal');if(m)return m;
@@ -711,14 +724,20 @@ async function editTypeCategories(id){
  try{const {error}=await dbc().from('stand_asset_types_v236346').update({target_categories:cats}).eq('id',id);if(error)throw error;await reload();state.tab='os';render();}
  catch(e){alert('Не удалось сохранить группы: '+safe(e?.message||e))}
 }
-async function loadInternal(){
- try{state.dfs=await rpc('crm_stands_dfs_ai_v236346',{p_limit:150});render();}
- catch(e){alert('Не удалось загрузить внутреннюю логику: '+safe(e?.message||e))}
-}
 function bind(){
  document.addEventListener('click',async e=>{
    if(e.target.closest?.('[data-st346-close]'))return closeModal();
-   const tab=e.target.closest?.('[data-st346-tab]');if(tab){state.tab=tab.dataset.st346Tab;if(state.tab!=='internal')state.dfs=null;render();return}
+   const tab=e.target.closest?.('[data-st346-tab]');
+   if(tab){
+    const wasOverview=state.tab==='overview360';
+    const target=tab.dataset.st346Tab;
+    if(target==='documents'&&!wasOverview)return;
+    state.tab=target==='documents'?'requests':target;
+    render();
+    if(wasOverview&&state.tab!=='overview360')void reload();
+    if(!wasOverview&&state.tab==='overview360')void window.RESANTA_STANDS_360_V1?.refresh?.();
+    return;
+   }
    if(e.target.closest?.('[data-st346-refresh]'))return reload();
    if(e.target.closest?.('[data-st365-manual-add]'))return manualAddForm();
    if(e.target.closest?.('[data-st365-save-manual]'))return saveManualAdd(false);
@@ -751,7 +770,6 @@ function bind(){
    if(e.target.closest?.('[data-st346-generate]'))return generateCandidates();
    const rec=e.target.closest?.('[data-st346-rec]');if(rec)return decideRecommendation(rec.dataset.id,rec.dataset.st346Rec);
    const tc=e.target.closest?.('[data-st346-type-cats]');if(tc)return editTypeCategories(tc.dataset.st346TypeCats);
-   if(e.target.closest?.('[data-st346-load-internal]'))return loadInternal();
    const cat=e.target.closest?.('[data-st346-sales-cat]');if(cat)return loadSales(document.getElementById('st346-client')?.value||state.sales?.client?.id,cat.dataset.st346SalesCat,null);
    const sub=e.target.closest?.('[data-st346-sales-sub]');if(sub)return loadSales(document.getElementById('st346-client')?.value||state.sales?.client?.id,state.salesCategory,sub.dataset.st346SalesSub);
    if(e.target.closest?.('[data-st346-sales-back]')){
@@ -760,6 +778,7 @@ function bind(){
    }
  },true);
  document.addEventListener('change',e=>{
+   if(e.target?.id==='st346-os-brand'){state.brand=e.target.value;render();document.getElementById('st346-os-brand')?.focus();return;}
    if(e.target?.id==='st365-client'){
      const x=byId(clients(),e.target.value),addr=document.getElementById('st365-address');
      if(addr&&!addr.value&&x?.address)addr.value=x.address;
@@ -791,7 +810,7 @@ function bind(){
 }
 function install(){
  css();bind();
- if(active())reload();
+ if(active())render();
 }
 install();
 const STANDS_API=Object.freeze({version:V,reload,render,noPolling:true,lazy:true,fastBootstrap:true,timeoutRetryOnce:true,serverSalesOnly:true,tabletReady:true,manualAdmin:true,history:true,primaryControlGuard:true,serverVision:true,visionFunction:'crm-stands-vision-v236347'});

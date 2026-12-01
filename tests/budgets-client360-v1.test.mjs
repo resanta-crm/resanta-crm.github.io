@@ -46,7 +46,7 @@ test('manager sees own client and overspend, never another manager budget',()=>{
  assert.match(html,/−?100,00 BYN|-100,00 BYN/);
  assert.match(html,/Перерасход/);
  assert.match(html,/Движения бюджета по месяцам/);
- assert.match(html,/Лера · Спроси про бюджет/);
+ assert.doesNotMatch(html,/Спроси про бюджет|data-b360-ask/);
 });
 test('boss gets all clients, but no automated edits or guessed historical reserves',()=>{
  const f=fixture('boss');
@@ -64,7 +64,7 @@ test('lazy budget route updates the new dashboard even when initial page is inac
  assert.equal(f.nodes['budgets360-top'],undefined,'no misleading content before entering budgets');
  f.setActive(true);
  f.listeners.click({target:{closest:selector=>selector.includes('#nav-budgets')?{id:'nav-budgets'}:null}});
- assert.match(f.nodes['budgets360-top'].innerHTML,/Лера · Спроси про бюджет/);
+ assert.match(f.nodes['budgets360-top'].innerHTML,/Детали бюджета/);
  assert.match(f.nodes['budgets360-list'].innerHTML,/Бензоленд|Наш клиент/);
  const info=f.w.RESANTA_BUDGETS360_V1.diagnostics();
  assert.equal(info.wrapped,true);
@@ -73,45 +73,17 @@ test('lazy budget route updates the new dashboard even when initial page is inac
 });
 
 
-function submitLera(f,question){
- const el=f.nodes['budgets360-top'];
- assert.equal(typeof el.events.submit,'function');
- el.events.submit({preventDefault(){},target:{
-  matches:sel=>sel==='[data-b360-ask-form]',
-  querySelector:sel=>sel==='[data-b360-question]'?{value:question}:null
- }});
- return f.nodes['budgets360-top'].innerHTML;
-}
-test('Lera answers exact client amounts from original budget summary, no LLM fabrication',()=>{
+test('manager and client filters update the same totals and overspend rows',()=>{
  const f=fixture('boss');
- const html=submitLera(f,'Какой бюджет у Наш клиент?');
- assert.match(html,/Наш клиент/);
- assert.match(html,/Общий бюджет: 1.000,00 BYN|Общий бюджет: 1 000,00 BYN|Общий бюджет: 1 000,00 BYN/);
- assert.match(html,/Потрачено/);
- const reserve=submitLera(f,'А сколько у него потрачено?');
- assert.match(reserve,/Потрачено: 1.100,00 BYN|Потрачено: 1 100,00 BYN|Потрачено: 1 100,00 BYN/);
+ f.nodes['budgets-manager-filter'].value='Ачинович';
+ f.w.renderBudgetsPage();
+ assert.match(f.nodes['budgets360-list'].innerHTML,/Чужой клиент/);
+ assert.doesNotMatch(f.nodes['budgets360-list'].innerHTML,/Наш клиент/);
+ assert.match(f.nodes['budgets360-top'].innerHTML,/Перерасхода нет/);
+ f.nodes['budgets-search'].value='несуществующий';
+ f.w.renderBudgetsPage();
+ assert.match(f.nodes['budgets360-list'].innerHTML,/клиентских бюджетов нет/);
 });
-test('Lera lists client budgets within role scope only, even if asked for other staff',()=>{
- const f=fixture('manager');
- let html=submitLera(f,'Какие бюджеты у клиентов?');
- assert.match(html,/Наш клиент/);
- assert.doesNotMatch(html,/Чужой клиент/);
- html=submitLera(f,'Какой бюджет у Чужой клиент?');
- assert.doesNotMatch(html,/Чужой клиент<\/b> · Ачинович/);
- assert.doesNotMatch(html,/2.000,00 BYN|2 000,00 BYN|2 000,00 BYN/);
- html=submitLera(f,'У кого перерасход?');
- assert.match(html,/Наш клиент/);
- assert.doesNotMatch(html,/Чужой клиент/);
-});
-test('Lera supports aggregated free balance and named manager budget questions',()=>{
- const f=fixture('boss');
- let html=submitLera(f,'Сколько свободно?');
- assert.match(html,/Свободный остаток/);
- html=submitLera(f,'Какой бюджет у Ачинович?');
- assert.match(html,/Ачинович/);
- assert.match(html,/2.000,00 BYN|2 000,00 BYN|2 000,00 BYN/);
-});
-
 
 test('budget route scheduling renders once per scheduled callback, not twice',()=>{
  const f=fixture('boss');

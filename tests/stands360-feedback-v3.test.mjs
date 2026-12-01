@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
 import {routeMatchesStand,selectDelivery,briefing,assessStand} from '../supabase/functions/crm-stands-telegram-v1/stands-brief.mjs';
 const read=x=>readFileSync(new URL('../'+x,import.meta.url),'utf8');
 const ui=read('assets/268-stands360-uniai-unix-v2.js');
@@ -63,4 +64,35 @@ test('explainable 25/25/35/15 AI and missing evidence not mistaken for negative 
  assert.match(ui,/Ожидается сверка 1С/);
  assert.match(ui,/Косвенный коммерческий сигнал/);
  assert.doesNotMatch(ui,/crm_stands_return_placement/);
+});
+
+test('manager route and quick visit share a photo reminder, scoped to the exact route ID',async()=>{
+ const nodes=[];
+ const element=(route)=>({dataset:{standPhotoRoute:route},hidden:true,isConnected:true,
+  children:[],replaceChildren(){this.children=[];},appendChild(item){this.children.push(item);},closest(){return this;}});
+ const target=element('route-1'),other=element('route-2'),modal=element();
+ const page={classList:{contains:()=>true},querySelectorAll:()=>[target,other]};
+ const document={getElementById:id=>id==='page-route'?page:modal,createElement:()=>({}),
+  querySelectorAll:()=>[target,other,modal]};
+ const window={},currentProfile={role:'manager'},currentUser={id:'manager-1'};
+ const db={async rpc(fn,args){
+  nodes.push({fn,args});
+  return{data:[{route_id:'route-1',stand_brand:'Вихрь',asset_code:'VHR-1'}],error:null};
+ }};
+ vm.runInNewContext(read('assets/stands-route-photo-v1.js'),{window,document,currentProfile,currentUser,db});
+ const api=window.crmStandPhotoReminders;
+ await Promise.all([api.routeList('2026-12-03'),api.visit('2026-12-03','route-1')]);
+ assert.equal(nodes.length,1);
+ assert.equal(nodes[0].fn,'crm_stands_route_reminders_v1');
+ assert.equal(nodes[0].args.p_visit_date,'2026-12-03');
+ assert.match(modal.children[0].textContent,/Обновить фото стенда · Вихрь · VHR-1/);
+ assert.equal(target.hidden,false);
+ assert.equal(other.hidden,true);
+ await api.visit('2026-12-03','route-2');
+ assert.equal(modal.hidden,true);
+ api.invalidate();
+ assert.equal(target.hidden,true);
+ currentProfile.role='boss';
+ await api.routeList('2026-12-03');
+ assert.equal(nodes.length,1);
 });

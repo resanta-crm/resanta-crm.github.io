@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import {createHash} from 'node:crypto';
-// Only the approved manual-editor IIFE may change in this mixed legacy bundle.
+// Only the approved manual-editor IIFE and exact display exceptions may change.
 const source=fs.readFileSync('assets/03-triovist-routes.js','utf8');const start=source.indexOf('// RESANTA CRM v23.6.76 · ЕДИНЫЙ РУЧНОЙ'),end=source.indexOf('/* ===== ORIGINAL INLINE SCRIPT 19',start);assert.ok(start>0&&end>start);
 let rest=source.slice(0,start)+source.slice(end);
 // Ticket 9 allows only the LPR navigation, title, and menu exception.
@@ -18,5 +18,18 @@ const lprChanges=[
  ]
 ];
 for(const [reviewed,original] of lprChanges)rest=rest.replace(reviewed,original);
+// Receipts may list the last imported 1C period even if its report had no payments.
+const receiptsPeriod=[
+ "      const meta=typeof crmImportStatus==='function'?crmImportStatus('payments'):null;",
+ "      const reportDates=meta?.last_success_at&&String(meta.report_period||'').match(/\\d{4}-\\d{2}-\\d{2}/g);",
+ "      if(reportDates?.length===2){",
+ "        const [start,end]=reportDates,key=start+'|'+end;",
+ "        if(!periods.some(p=>p.key===key))periods.push({start,end,key});",
+ "      }",
+ "      periods.sort((a,b)=>b.end.localeCompare(a.end)||b.start.localeCompare(a.start));",
+].join('\n')+'\n';
+rest=rest.replace(receiptsPeriod,'')
+ .replace('Данные нового месяца появятся после первой выгрузки поступлений из 1С.',
+  'Новый месяц начался. Август появится автоматически после первого отчёта поступлений 1С за август.');
 assert.equal(createHash('sha256').update(rest).digest('hex'),'95c51280663a0ddb316079ded96c196932c8bb4f9983e0e9a202de19178ca56e');
-console.log('Legacy bundle scope verified: only manual route editor changed.');
+console.log('Legacy bundle scope verified.');

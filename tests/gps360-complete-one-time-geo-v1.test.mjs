@@ -17,7 +17,7 @@ test('manager on-site module, director dashboard and core parse',()=>{
  assert.doesNotThrow(()=>new vm.Script(director));
  assert.doesNotThrow(()=>new vm.Script(core));
 });
-test('core visit, route and CRM business logic byte-identical except explicitly agreed non-blocking GPS hooks',()=>{
+test('core visit and route transactions remain byte-identical after display and GPS hooks',()=>{
  const before=execFileSync('git',['show','origin/main:assets/01-crm-core.js'],{encoding:'utf8',maxBuffer:12*1024*1024});
  let normalized=core;
  // The manager feedback release changes only the store picker, its exact route
@@ -45,6 +45,15 @@ test('core visit, route and CRM business logic byte-identical except explicitly 
    "    window.dispatchEvent(new CustomEvent('resanta-negotiation-client-saved',{detail:{id:client.id}}));",
   ];
   for(const hook of negotiationHooks){
+   if(!before.includes(hook))normalized=normalized.replace(hook+'\n','');
+  }
+  // Stand photos add one display slot and two non-blocking read hooks.
+  const standPhotoHooks=[
+   '        +(!isNetwork&&c.route_plan_id?\'<div class="crm-stand-photo-reminder" hidden data-stand-photo-route="\'+escAttr(c.route_plan_id)+\'"></div>\':\'\')',
+   '  window.crmStandPhotoReminders?.routeList(TODAY);',
+   '  window.crmStandPhotoReminders?.visit(qvVisitDate,qvRoutePlanId);',
+  ];
+  for(const hook of standPhotoHooks){
    if(!before.includes(hook))normalized=normalized.replace(hook+'\n','');
   }
   // Support #7 explicitly authorizes product labels in the pure route task

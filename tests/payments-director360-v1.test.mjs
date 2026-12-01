@@ -68,12 +68,12 @@ test('only 1C document_at decides payment month; report and manager filters are 
  assert.equal(api.filterRows(rows,{month:'2026-11',report:'all',manager:'Руднев',search:'003'}).length,1);
  assert.equal(api.filterRows(rows,{month:'2026-10',report:'all',manager:'all',search:''}).length,1);
 });
-test('KPI is exact BYN, unique payers and documents; screen never fabricates demo figures',()=>{
+test('KPI shows the exact amount and last payment without duplicate counts or a briefing',()=>{
  const f=load(),root=f.nodes['payments360-director-v1'];
  const text=root.innerHTML;
  assert.equal(f.getCalls(),1,'original finance renderer still executes exactly once');
  assert.match(text,/11\s?006,00 BYN/);
- assert.match(text,/Клиентов оплатили<\/small><strong>2<\/strong>/);
+ assert.doesNotMatch(text,/Клиентов оплатили|>Документов<|Директорский брифинг/);
  assert.match(text,/05\.11\.2026/);
  assert.match(text,/Строймастер УЧП/);
  assert.match(text,/Ремонт &amp; Строй/);
@@ -99,8 +99,20 @@ test('source finance truth and 1C import record remain unchanged',()=>{
  assert.equal(sums.clients,2);
  assert.equal(sums.docs,3);
  assert.equal(sums.latest,'2026-11-05');
- assert.match(src,/Долги и просрочки проверяются отдельно в ПДЗ/);
- assert.match(src,/Дата документа, не дата импорта/);
- assert.match(src,/Открыть исходный список/);
+ assert.match(src,/Месяц платежа определяется датой документа 1С/);
+ assert.match(src,/Последний платёж/);
  assert.match(src,/typeof w\.openClient==='function'/);
+});
+
+test('unloaded December is distinct from an empty confirmed November selection',()=>{
+ const f=load(),root=f.nodes['payments360-director-v1'];
+ f.nodes['payments-month'].value='2026-12';
+ f.window.renderPayments();
+ assert.match(root.innerHTML,/ещё нет отчёта 1С/);
+ assert.match(root.innerHTML,/Поступило<\/small><strong>—<\/strong>/);
+ f.nodes['payments-month'].value='2026-11';
+ f.nodes['payments-search'].value='нет такого клиента';
+ f.window.renderPayments();
+ assert.match(root.innerHTML,/Поступило<\/small><strong>0,00 BYN<\/strong>/);
+ assert.doesNotMatch(root.innerHTML,/ещё нет отчёта 1С/);
 });

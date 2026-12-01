@@ -2,7 +2,7 @@
  'use strict';
  const esc=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
  const hintFor=target=>target?.closest?.('.crm-workspace-help');
- window.crmWorkspaceHelp=(label,content,{floating=false}={})=>'<details class="crm-workspace-help"'+(floating?' data-floating':'')+'><summary aria-label="'+esc(label)+'">✦</summary>'+
+ window.crmWorkspaceHelp=(label,content,{floating=false,question=false}={})=>'<details class="crm-workspace-help"'+(floating?' data-floating':'')+'><summary aria-label="'+esc(label)+'">'+(question?'?':'✦')+'</summary>'+
   '<div class="crm-workspace-help-body"><strong>'+esc(label)+'</strong><div>'+content+'</div></div></details>';
 
  function position(hint){
