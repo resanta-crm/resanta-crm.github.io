@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 
 // The existing CRM Telegram bot credentials are server-side only.
 // This function is a separate authenticated sender, not a new bot/webhook.
@@ -53,6 +54,7 @@ Deno.serve(async(req:Request)=>{
     .eq('order_id',id).eq('event_type','new_pick').eq('recipient_email',order.assignee_email).maybeSingle();
   if(qErr||!queue)return reply({ok:false,error:'NOTIFICATION_NOT_QUEUED'},409);
   if(queue.status==='sent')return reply({ok:true,notification_status:'sent',already_sent:true});
+  if(!(await leraTelegramEnabled(srv)))return reply({ok:false,notification_status:'disabled',error:'TELEGRAM_NOTIFICATIONS_DISABLED'});
   if(queue.status==='failed')return reply({ok:false,notification_status:'failed',error:'RETRIES_EXHAUSTED'});
   const {data:employee}=await srv.from('users').select('id,email').eq('email',queue.recipient_email).maybeSingle();
   if(!employee)return reply({ok:false,notification_status:'pending',error:'EMPLOYEE_NOT_FOUND'});

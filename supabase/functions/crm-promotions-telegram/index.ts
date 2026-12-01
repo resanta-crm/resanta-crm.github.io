@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { personalPromotionAudience, privatePromotionChat } from './audience.mjs';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -175,6 +176,7 @@ async function handleTelegram(req: Request) {
     const { data: b } = await db.from('crm_telegram_bindings').select('user_id,active').eq('chat_id', msg.chat.id).maybeSingle();
     await send(msg.chat.id, b?.active ? '✅ Telegram подключён к Resanta CRM.' : 'Telegram пока не привязан. Откройте CRM → Акции → «Подключить Telegram».');
   } else if (/^\/test(?:@\w+)?$/i.test(text)) {
+    if (!(await leraTelegramEnabled(db))) return json({ok:true,reason:'TELEGRAM_NOTIFICATIONS_DISABLED'});
     const { data: b } = await db.from('crm_telegram_bindings').select('user_id,active').eq('chat_id', msg.chat.id).maybeSingle();
     if (!b?.active) await send(msg.chat.id, 'Сначала подключите Telegram из Resanta CRM → Акции.');
     else {
@@ -198,6 +200,7 @@ async function dispatchPending(req: Request) {
   if (!expected || got !== expected) return json({ ok: false, error: 'FORBIDDEN' }, 403);
 
   await db.rpc('crm_refresh_promotion_notifications_v2');
+  if (!(await leraTelegramEnabled(db))) return json({ok:true,sent_users:0,sent_events:0,deliveries:0,reason:'TELEGRAM_NOTIFICATIONS_DISABLED'});
   const { data: rawRows, error } = await db.from('promotion_notification_queue')
     .select('id,promotion_id,recipient_user_id,event_type,severity,message,action_url,scheduled_at,attempts')
     .eq('status','pending').lte('scheduled_at',new Date().toISOString()).lt('attempts',5)

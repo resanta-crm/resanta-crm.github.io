@@ -2,6 +2,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.95.0';
 import webpush from 'npm:web-push@3.6.7';
 import {SignJWT,importPKCS8} from 'npm:jose@6.1.0';
 import {calendarMessage,summarizeDelivery} from './delivery.mjs';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 const reply=(x:unknown,status=200)=>new Response(JSON.stringify(x),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
 const check=(r:any)=>{if(r.error)throw Error('database_error');return r.data;};
 async function googleToken(){
@@ -16,6 +17,7 @@ Deno.serve(async req=>{
  const secret=await db.from('crm_telegram_runtime').select('value').eq('key','dispatch_secret').maybeSingle();
  if(secret.error||supplied!==String(secret.data?.value?.secret||''))return reply({error:'not_authorized'},403);
  try{
+  const telegramEnabled=await leraTelegramEnabled(db);
   const tasks=check(await db.rpc('crm_calendar_events_claim_v3'))||[];let google:any;const counts:any={claimed:tasks.length,sent:0,partial:0,failed:0,unknown:0,no_channel:0,cancelled:0};
   for(const e of tasks){
    const results:any[]=[];
@@ -27,7 +29,7 @@ Deno.serve(async req=>{
     const organizer=check(await db.from('users').select('name').eq('id',m.owner_id).maybeSingle());
     const message=calendarMessage(e,m,organizer?.name||'Организатор');
     const payload={kind:'calendar',calendar_event:e.kind,meeting_id:e.meeting_id,calendar_day:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(m.starts_at)),account_id:e.recipient_id,delivery_id:e.id,title:message.title,body:message.body,expires_at:new Date(Date.now()+86400000).toISOString()};
-    const binding=check(await db.from('crm_telegram_bindings').select('chat_id').eq('user_id',e.recipient_id).eq('active',true).maybeSingle());
+    const binding=telegramEnabled?check(await db.from('crm_telegram_bindings').select('chat_id').eq('user_id',e.recipient_id).eq('active',true).maybeSingle()):null;
     if(binding?.chat_id>0){
      const token=Deno.env.get('TELEGRAM_BOT_TOKEN');
      if(!token)results.push({channel:'telegram',status:'failed',error:'not_configured'});

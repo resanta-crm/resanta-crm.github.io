@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 
 const SUPABASE_URL=Deno.env.get('SUPABASE_URL')||'';
 const SERVICE_ROLE=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
@@ -39,6 +40,7 @@ Deno.serve(async(req)=>{
     const expected=String(stored?.secret||'');
     const got=req.headers.get('x-crm-dispatch-secret')||'';
     if(!expected||got!==expected)return json({ok:false,error:'FORBIDDEN'},403);
+    if(!(await leraTelegramEnabled(db)))return json({ok:true,sent:0,reason:'TELEGRAM_NOTIFICATIONS_DISABLED'});
 
     const body=await req.json().catch(()=>({}));
     const phase=String(body?.phase||'');
