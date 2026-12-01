@@ -80,6 +80,17 @@ test('an empty past day offers office confirmation without reopening historical 
  assert.doesNotMatch(ctx.dashboard.innerHTML,/data-action="edit-day"/);
 });
 
+test('office cancellation identifies the specific manager and their unused markers',()=>{
+ const day='2026-11-23';
+ const ordinary={id:'office-a',manager_name:'Руднев',visit_date:day,is_office_day:true,approved:true};
+ const protectedOffice={...ordinary,id:'office-b',manager_name:'Шкуран',visited:true};
+ const ctx=app('boss',[ordinary,protectedOffice]);
+ ctx.click('day',{date:day});
+ assert.match(ctx.dashboard.innerHTML,/data-action="clear-office" data-date="2026-11-23" data-manager="Руднев" data-markers="office-a"/);
+ assert.doesNotMatch(ctx.dashboard.innerHTML,/data-markers="office-b"/);
+ assert.doesNotMatch(app('manager',[ordinary]).dashboard?.innerHTML||'',/clear-office/);
+});
+
 test('all-managers dashboard keeps independent daily capacity and office-day counts',()=>{
  const p=[
   ...Array.from({length:10},(_,i)=>route('r'+i,'c'+i,'2026-11-02','point'+i)),

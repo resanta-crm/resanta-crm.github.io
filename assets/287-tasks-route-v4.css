@@ -35,6 +35,12 @@
 #tasks-route-v4 textarea{width:100%;min-height:95px;resize:vertical}
 #tasks-route-v4 label{display:grid;gap:6px;min-width:0}
 #tasks-route-v4 .tr-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#tasks-route-v4 .tr-shelf-workspace{grid-template-columns:minmax(0,1fr)}
+#tasks-route-v4 .tr-shelf-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+#tasks-route-v4 .tr-shelf-workspace :is([data-tr-shelf-route],[data-tr-shelf-manager],[data-tr-shelf-day],[data-tr-shelf-search]){
+ width:100%;min-width:0;min-height:44px;text-overflow:ellipsis
+}
+#tasks-route-v4 .tr-shelf-workspace :is([data-shelf-month],.visit-sku-row){overflow-wrap:anywhere;min-width:0}
 #tasks-route-v4 .tr-shelf-row{display:grid;grid-template-columns:minmax(0,1fr) 85px 85px;gap:9px;align-items:center;padding:10px 0;border-bottom:1px solid var(--tr-line)}
 #tasks-route-v4 .tr-shelf-row input{width:100%}
 #tasks-route-v4 .tr-photo{display:flex;gap:10px;flex-wrap:wrap}
