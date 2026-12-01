@@ -146,7 +146,8 @@ window.crmAI360UnifiedDialogHandleV1=function(text,ui){
    const labels={sales:'продажи',debt:'задолженность',operations:'задачи и маршруты',clients:'клиенты',tasks:'задачи',routes:'маршруты',visits:'визиты',gps:'GPS',triovist:'Триовист',stock:'склад',payments:'платежи',cash:'поступления',promotions:'акции',vip:'ВИП-клиенты',client_detail:'карточка клиента'};
    const names=list=>[...new Set(list.map(x=>labels[x]).filter(x=>typeof x==='string'))].slice(0,3).join(', ')||'часть источников';
    const sourceWarning=isChat?'':[failed.length?'Не удалось проверить: '+names(failed)+'.':'',partial.length?'Показана часть данных: '+names(partial)+'.':''].filter(Boolean).join(' ');
-   if(!isChat)ui.textStatus(sourceWarning?'Лера · источники проверены частично':'Лера · единый агент · данные CRM');
+   const directSource={met_norway_locationforecast:'Лера · прогноз погоды',1c_field_sales:'Лера · полевые продажи 1С'}[data.answer_source];
+   if(!isChat)ui.textStatus(sourceWarning?'Лера · источники проверены частично':directSource||'Лера · единый агент · данные CRM');
    const brief=String(data.brief||data.answer||'').trim();
    const detail=String(data.detail||'').trim();
    const offer=String(data.followup_question||'').trim();

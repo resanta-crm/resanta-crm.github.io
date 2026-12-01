@@ -74,7 +74,7 @@ async function prepare(text,ui){
  try{
   const calendar=root.crmMeetingPlannerPilotV1?.prepareAgentRequest?.(text,{});
   const calendarAction=calendar&&CALENDAR_ACTION.test(normalize(text));
-  const routeRequest=!calendarAction&&/(?:задач|поручен|запиши|сохрани|обнови|внеси)/iu.test(text)?root.RESANTA_TASKS_ROUTE_V4?.prepareAgentTask?.(text):null;
+  const routeRequest=!calendarAction&&selectedTaskIntent(text)?root.RESANTA_TASKS_ROUTE_V4?.prepareAgentTask?.(text):null;
   const data=await (routeRequest||invoke('prepare',{question:text.slice(0,2400),calendar_capabilities_v2:true,calendar_capabilities_v3:true,meeting_context:calendar?.meeting_context||null}));
   if(run!==seq||user!==currentId()||!allowed())return;
   if(data.mode==='needs_details'){
@@ -148,6 +148,18 @@ async function commit(ui){
 }
 const AGENDA=/(?:какие|покажи|назови|список|расписание|что\s+у\s+меня).{0,110}(?:встреч|совещан|календар|расписани)|^(?:мой|мои)\s+(?:встречи|календарь|расписание)$/i;
 const LEAD='(?:(?:лера|пожалуйста|можешь|можно|давай|прошу)\\s+){0,4}';
+const TASK_WRITE=new RegExp('^'+LEAD+'(?:поставь|поставить|создай|создать|назначь|назначить|оформи|оформить|добавь|добавить|запланируй)\\s+.{0,80}?(задач[уи]|поручени[ея])(?=$|\\s)','iu');
+const WORKSPACE_RECORD=/^(?:лера[,\s]+)?(?:сохрани|запиши|обнови|внеси)\s+.{0,100}(?:итог|результат|профил|карточ|договорен|коммент|возражен|полк|визит)/iu;
+function singleTaskIntent(question){
+ const noun=TASK_WRITE.exec(question)?.[1];
+ return noun==='поручение'||noun==='задачу'&&!(/(?:по|из)\s+маршрут/u.test(question)||/недел/u.test(question)&&/по\s+менеджер/u.test(question));
+}
+function selectedTaskIntent(text){
+ const q=normalize(text);
+ if(/(?:встреч|совещан|повестк)/iu.test(q))return false;
+ if(WORKSPACE_RECORD.test(q))return true;
+ return ACTION.test(q)&&/(?:^|\s)(?:этот|этого|этому|этом|этой|выбранн[а-я]+|текущ[а-я]+)\s+(?:клиент|визит|задач|точк|тт)/iu.test(q);
+}
 const REMINDER=new RegExp('^'+LEAD+'(?:напомни|напомнить|напоминай|напоминание)(?:$|\\s)|^'+LEAD+'(?:поставь|поставить|создай|создать|добавь|добавить|запланируй|запланировать)\\s+.{0,45}напоминани','iu');
 const CALENDAR_ACTION=new RegExp('^'+LEAD+'(?:создай|создать|назначь|назначить|запланируй|запланировать|добавь|добавить|поставь|поставить|перенеси|перенести|отмени|отменить|удали|удалить|сохрани|сохранить|запиши|записать)\\s.{0,180}(?:встреч|совещан|повестк|итог)','iu');
 function calendarRange(question){
@@ -209,7 +221,8 @@ function handle(q,ui){
  if(!n)return false;
  const isCalendarAction=CALENDAR_ACTION.test(n)&&!!root.crmMeetingPlannerPilotV1?.prepareAgentRequest?.(text,{});
  const isReminder=REMINDER.test(n);
- const isNewAction=ACTION.test(n)||isCalendarAction||isReminder;
+ const isSingleTask=singleTaskIntent(n);
+ const isNewAction=ACTION.test(n)||isCalendarAction||isReminder||isSingleTask;
  if(working){say(ui,'Я ещё проверяю предыдущую команду.');return true;}
  if(proposal){
   if(NO.test(n)){clearProposal();say(ui,'Хорошо, ничего не создаю.');return true;}
@@ -240,7 +253,7 @@ function handle(q,ui){
   else void reminderCommand(ui,index);
   return true;
  }
- if(isReminder||isCalendarAction){void prepare(text,ui);return true;}
+ if(isReminder||isCalendarAction||isSingleTask){void prepare(text,ui);return true;}
  if(!ACTION.test(n)){
   if(AGENDA.test(n)){
    const range=calendarRange(text);

@@ -537,7 +537,7 @@
     root.innerHTML=`<div class="rva-head">
         <div class="rva-brand"><span class="rva-brand-mark">✦</span><div>
           <div class="rva-brand-title">РЕСАНТА AI 360°</div>
-          <div class="rva-sub">Твой интеллектуальный помощник · только чтение</div>
+          <div class="rva-sub">Ответы и рабочие команды с подтверждением</div>
         </div></div>
         <div class="rva-head-buttons">
           <button class="rva-mini-playback" type="button" title="Пауза или продолжить голос" aria-label="Пауза/продолжить">⏸</button>

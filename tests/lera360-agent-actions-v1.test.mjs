@@ -62,6 +62,18 @@ test('Natural task request only prepares: explicit affirmative then commits once
  assert.ok(f.spoken.some(x=>x.includes('действительно создано')));
  assert.equal(f.root.crmAI360ActionHandleV1('да',f.ui),false,'no repeated confirmation');
 });
+test('a directly assigned task stays independent of the selected route client',async()=>{
+ const f=fixture(prepared);
+ f.root.__resantaLeraDialogueV2=true;
+ f.root.RESANTA_TASKS_ROUTE_V4={prepareAgentTask(){throw Error('wrong workspace');}};
+ assert.equal(f.root.crmAI360ActionHandleV1('Поставь Шкурану задачу на завтра: проверить карточку тестового клиента.',f.ui),true);
+ await tick();
+ assert.deepEqual(f.calls.map(x=>[x.name,x.body.kind]),[['crm-ai360-actions-v1','prepare']]);
+ assert.ok(f.spoken.some(x=>x.includes('Создать?')));
+ assert.equal(f.root.crmAI360ActionHandleV1('отмена',f.ui),true);
+ assert.equal(f.root.crmAI360ActionHandleV1('Поставь задачи по маршруту Шкурану на завтра',f.ui),false);
+ assert.equal(f.calls.length,1);
+});
 test('Cancel and unrelated question never commit an action',async()=>{
  const f=fixture(prepared);
  f.root.crmAI360ActionHandleV1('Создай чат с Рудневым',f.ui);
