@@ -48,7 +48,7 @@ const stateOf=p=>messages[p.priority_code]||messages.maintain;
 function attachCSS(){
  if(el('s268-css-link'))return;
  const l=document.createElement('link');l.id='s268-css-link';l.rel='stylesheet';
- l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261201-stands-visits';
+ l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261201-stands-archive';
  document.head.appendChild(l);
  const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-stands-visits';document.head.appendChild(extra);
 }
@@ -227,6 +227,7 @@ async function detail(id){
   host.innerHTML='<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
    explain(p)+
    '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph?.data)+
+   (photo(p)?'<section class="s268-archive-recognition" data-s268-archive><p class="s268-muted">Загружаю распознавание фото…</p></section>':'')+
    '<div class="s268-reviewtools"><button class="s268-secondary" data-s268-vision="'+esc(p.id)+'">Проверить фото с ИИ</button></div>'+
    help('Источник фото и результат проверки','<p>Источник · '+esc(p.photo_origin==='seller'?'продавец':p.photo_origin==='manager'?'менеджер':'нет записи')+
     '</p><p>'+esc(p.vision_summary||'Проверка фото пока не записана.')+'</p>')+'</section>'+
@@ -236,6 +237,10 @@ async function detail(id){
    '<div class="s268-skus"><table><thead><tr><th>Артикул</th><th>Подтверждение</th><th>Отгрузки за 6 мес.</th><th>Действие</th></tr></thead><tbody>'+
    rowsHTML+'</tbody></table></div></details>'+
    scoreCard(p,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,own_brand_share_pct:p.vision_own_brand_pct,photo_quality_score:p.vision_photo_quality_score,storage_path:p.vision_photo_evidence_path});
+  const recognition=host.querySelector('[data-s268-archive]');
+  if(recognition)import('./stands-archive-recognition-v1.js?v=20261201').then(module=>{
+   if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient());
+  }).catch(()=>{recognition.textContent='Не удалось загрузить распознавание фото.'});
   loadThumbs();
  }catch(e){const host=el('s268-modalbody');if(host&&state.detailId===id)host.innerHTML='<div class="s268-ai">Ошибка открытия: '+esc(e?.message||e)+'</div>'}
 }
