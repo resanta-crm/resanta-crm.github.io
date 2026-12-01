@@ -394,7 +394,7 @@ def main():
         ("inventory", active_inventory_request, process_inventory_request),
         ("order", active_request, process_request),
     )
-    while True:
+    while deadline is None or time.monotonic() < deadline:
         try:
             for queue, fetch, process in queues:
                 row = fetch()
@@ -412,9 +412,10 @@ def main():
                 raise
             print(f"Очередь временно недоступна: {exc}", flush=True)
 
-        if not deadline or time.monotonic() >= deadline:
-            return 0
+        if deadline is None:
+            break
         time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
+    return 0
 
 
 if __name__ == "__main__":
