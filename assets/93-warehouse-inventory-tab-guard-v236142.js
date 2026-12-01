@@ -8,7 +8,9 @@ if(window.RESANTA_WAREHOUSE_INVENTORY_TAB_GUARD_V236142)return;
 const V='v23.6.142';
 let opening=false;
 function activate(tab){
-  document.querySelectorAll('#wc-v23620 .wc-tab').forEach(b=>b.classList.toggle('active',b===tab));
+  const api=window.crmWarehouseControlV1;
+  if(api?.activateTab)api.activateTab('inventory');
+  else document.querySelectorAll('#wc-v23620 .wc-tab').forEach(b=>b.classList.toggle('active',b===tab));
 }
 async function openInventory(tab){
   if(opening)return;

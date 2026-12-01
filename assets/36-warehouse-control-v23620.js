@@ -38,10 +38,10 @@ function ensureCss(){if($('warehouse-v23620-css'))return;const s=document.create
 function ensureDom(){
   ensureCss();
   let nav=$('nav-warehouse-control');
-  if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-warehouse-control';nav.style.display='none';nav.innerHTML='<span class="icon">🏭</span> Склад · перелимит';nav.onclick=()=>{try{goPage('warehouse-control','Склад · перелимит и автозаказ')}catch(_){}setTimeout(open,0)};const anchor=$('nav-gps-control')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
+  if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-warehouse-control';nav.style.display='none';nav.innerHTML='<span class="icon">🏭</span> Склад';nav.onclick=()=>{try{goPage('warehouse-control','Склад')}catch(_){}setTimeout(open,0)};const anchor=$('nav-gps-control')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
   let page=$('page-warehouse-control');
-  if(!page){page=document.createElement('div');page.className='page';page.id='page-warehouse-control';page.innerHTML='<div id="wc-v23620"><div class="page-title">🏭 Склад · перелимит и автозаказ</div><div class="card">Загрузка…</div></div>';($('main-content')||document.querySelector('.main'))?.appendChild(page)}
-  if(nav){nav.style.display=(canSeeWarehouseDashboard()||canReceiving()||canPicking())?'flex':'none';nav.innerHTML=canSeeWarehouseDashboard()?'<span class="icon">🏭</span> Склад · перелимит':canPicking()&&!canReceiving()?'<span class="icon">📦</span> Склад · заказы':'<span class="icon">📥</span> Склад · приёмка'}
+  if(!page){page=document.createElement('div');page.className='page';page.id='page-warehouse-control';page.innerHTML='<div id="wc-v23620"><div class="page-title">Склад</div><div class="card">Загрузка…</div></div>';($('main-content')||document.querySelector('.main'))?.appendChild(page)}
+  if(nav){nav.style.display=(canSeeWarehouseDashboard()||canReceiving()||canPicking())?'flex':'none';nav.innerHTML=canSeeWarehouseDashboard()?'<span class="icon">🏭</span> Склад':canPicking()&&!canReceiving()?'<span class="icon">📦</span> Склад · заказы':'<span class="icon">📥</span> Склад · приёмка'}
   installed=true;
 }
 function setBusy(text='Загрузка…'){
@@ -57,33 +57,74 @@ function setBusy(text='Загрузка…'){
       note.textContent='↻ '+String(text||'Обновляю данные…');
       return;
     }
-    root.innerHTML='<div class="page-title">🏭 Склад · перелимит и автозаказ</div><div class="card">'+esc(text)+'</div>'
+    root.innerHTML='<div class="page-title">Склад</div><div class="card">'+esc(text)+'</div>'
   }
   function clearBusy(){const x=$('wc-inline-busy-v23682');if(x)x.remove()}
   function rpcTimeout(p,ms=12000){return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('Склад отвечает дольше '+Math.round(ms/1000)+' сек. Повторите обновление.')),ms))])}
 function dateRu(v){if(!v)return'—';try{return new Date(String(v)+'T00:00:00').toLocaleDateString('ru-RU')}catch(_){return String(v)}}
 function monthLabel(v){if(!v)return'—';try{return new Date(String(v).slice(0,7)+'-01T00:00:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}catch(_){return String(v)}}
 function monthArg(){return selectedMonth?selectedMonth+'-01':null}
-function kpi(label,val,sub='',cls=''){return `<div class="wc-kpi"><small>${esc(label)}</small><b class="${cls}">${val}</b>${sub?`<div class="sub">${sub}</div>`:''}</div>`}
+function kpi(label,val,sub='',cls='',note=''){return `<div class="wc-kpi"><div class="wc-kpi-label"><small>${esc(label)}</small>${note}</div><b class="${cls}">${val}</b>${sub?`<div class="sub">${sub}</div>`:''}</div>`}
 function renderShell(){
-  const d=dash||{};const over=n(d.current_overlimit_byn),forecast=n(d.forecast_overlimit_byn);const monthOptions=(months||[]).map(x=>{const m=String(x.month||x.report_month||'').slice(0,7);return m?`<option value="${esc(m)}" ${m===selectedMonth?'selected':''}>${esc(monthLabel(m))}</option>`:''}).join('');
-  const alert=over>0?`<div class="wc-alert red"><b>🔴 Склад выше нормы сейчас на ${money(over)} / ${money(d.current_overlimit_rub,'RUB')}.</b><br>Текущий расчёт 1%: <b>${money(d.current_penalty_byn)}</b>. Прогноз к концу месяца: ${money(forecast)} (${money(d.forecast_penalty_byn)} потенциального 1%).</div>`:`<div class="wc-alert green"><b>🟢 По текущей формуле сверхнорматива нет.</b> Прогнозный допустимый запас: ${money(d.forecast_norm_inventory_byn)}.</div>`;
-  const formula=`100 BYN / ${n(d.byn_per_usd).toLocaleString('ru-RU',{minimumFractionDigits:4,maximumFractionDigits:4})} × ${n(d.rub_per_usd).toLocaleString('ru-RU',{maximumFractionDigits:4})} = ${money(100*n(d.rub_per_byn),'RUB')}`;
-  $('wc-v23620').innerHTML=`<div class="wc-head"><div><div class="page-title" style="margin-bottom:4px">🏭 Склад · перелимит и автозаказ</div><div style="font-size:11px;color:var(--sub)">Себестоимость 1С: ${dateRu(d.report_date)} · остаток Витебск: ${dateRu(d.vitebsk_stock_date)} · Чехов: ${dateRu(d.chekhov_stock_date)} · норма месяца ×${n(d.norm_factor).toLocaleString('ru-RU')}</div></div><div class="wc-head-actions"><div class="wc-month-box"><label>Месяц расчёта</label><select id="wc-month-filter">${monthOptions}</select></div><button class="btn-secondary" id="wc-refresh">↻ Обновить</button></div></div>${alert}
-  <div class="wc-kpis">${kpi('Остаток по себестоимости',money(d.closing_cost_byn),money(d.closing_cost_rub,'RUB'))}${kpi('Расход месяца по себестоимости',money(d.expense_cost_byn),`Прогноз: ${money(d.forecast_expense_byn)}`)}${kpi('Сверхнорматив сейчас',money(d.current_overlimit_byn),`1%: ${money(d.current_penalty_byn)}`,over>0?'wc-bad':'wc-good')}${kpi('Прогноз сверхнорматива',money(d.forecast_overlimit_byn),`1%: ${money(d.forecast_penalty_byn)}`,forecast>0?'wc-bad':'wc-good')}${kpi('Нет / заканчивается',String(d.stockout_sku||0)+' SKU',`Нужно заказать: ${d.need_order_sku||0} SKU`,'wc-warn')}${kpi('Излишки',String(d.excess_sku||0)+' SKU','Группа 900 в возврат не предлагается')}${kpi('Свободно до прогнозной нормы',money(d.order_headroom_byn),money(d.order_headroom_rub,'RUB'))}${kpi('Формула курса',n(d.rub_per_byn).toLocaleString('ru-RU',{maximumFractionDigits:4})+' RUB/BYN',formula)}</div>
-  <div class="wc-grid"><div class="wc-card"><h3>🎯 Что делать сегодня</h3><div style="font-size:12px;line-height:1.65"><b>1.</b> «Перелимит» — товары, которые держат лишние деньги на складе, сверху самые дорогие.<br><b>2.</b> «Дефицит» — SKU, которых нет или запаса меньше расчётной потребности.<br><b>3.</b> «Автозаказ Чехов» — только то, что нужно Витебску и реально есть в Чехове, с учётом упаковки.<br><b>4.</b> Заказ всегда утверждает руководитель; CRM пока формирует готовый файл, но сама в ЦО его не отправляет.</div></div><div class="wc-card"><h3>💱 Пересчёт BYN → RUB</h3><div class="wc-form"><div><label>BYN за 1 USD</label><input id="wc-byn-usd" type="number" step="0.0001" value="${n(d.byn_per_usd)}"></div><div><label>RUB за 1 USD</label><input id="wc-rub-usd" type="number" step="0.01" value="${n(d.rub_per_usd)}"></div><button id="wc-save-fx">Сохранить</button></div><div class="wc-muted" style="margin-top:7px">Формула строго по согласованному примеру: BYN / курс BYN/USD × RUB/USD. ${esc(formula)}</div></div></div>
-  <div class="wc-tabs"><button class="wc-tab" data-mode="overview">Обзор</button><button class="wc-tab" data-mode="inventory">📋 Инвентаризация</button><button class="wc-tab" data-mode="receiving">📥 Приёмка товара</button><button class="wc-tab" data-mode="orders">📦 Заказы</button><button class="wc-tab" data-mode="excess">🔴 Перелимит</button><button class="wc-tab" data-mode="stockout">⚠ Нет товара</button><button class="wc-tab" data-mode="order">🚚 Автозаказ Чехов</button><button class="wc-tab" data-mode="all">Все SKU</button></div><div id="wc-body"></div>`;
+  const d=dash||{};
+  const monthOptions=(months||[]).map(x=>{
+    const m=String(x.month||x.report_month||'').slice(0,7);
+    return m?`<option value="${esc(m)}" ${m===selectedMonth?'selected':''}>${esc(monthLabel(m))}</option>`:'';
+  }).join('');
+  const tabs=[['overview','Обзор'],['inventory','Инвентаризация'],['receiving','Приёмка товара'],['orders','Заказы'],
+    ['excess','Перелимит'],['stockout','Нет товара'],['order','Автозаказ'],['all','Все SKU']];
+  const help=window.crmWorkspaceHelp;
+  const source=`Себестоимость 1С · ${esc(dateRu(d.report_date))}. Остаток Витебска · ${esc(dateRu(d.vitebsk_stock_date))}. Остаток Чехова · ${esc(dateRu(d.chekhov_stock_date))}. Норма месяца ×${qty(d.norm_factor)}.`;
+  $('wc-v23620').innerHTML=`<div class="wc-head"><div class="crm-workspace-heading"><div class="page-title">Склад</div>
+    ${help('Отчёты 1С и себестоимость',source)}
+    ${help('Что делать сегодня','<p>Проверьте «Перелимит» и «Нет товара». В «Автозаказе» доступен проект пополнения из Чехова с учётом остатков и упаковки. Проект утверждает руководитель.</p><p>Группа 900 исключена из предложений на возврат.</p>')}
+    <div id="wc-workspace-order" class="wc-workspace-notes" hidden></div>
+  </div><div class="wc-head-actions"><div class="wc-month-box"><label for="wc-month-filter">Месяц расчёта</label><select id="wc-month-filter">${monthOptions}</select></div><button class="btn-secondary" id="wc-refresh">↻ Обновить</button></div></div>
+  <div class="wc-tabs" aria-label="Разделы склада">${tabs.filter(([key])=>key!=='orders'||!isAuditor()).map(([key,label])=>`<button type="button" class="wc-tab" data-mode="${key}">${label}</button>`).join('')}</div>
+  <div id="wc-workspace-status" hidden></div><div id="wc-body"></div>`;
   $('wc-refresh').onclick=()=>open(true);
-  const fxSave=$('wc-save-fx');
-  if(fxSave){if(isAuditor()){fxSave.remove();['wc-byn-usd','wc-rub-usd'].forEach(id=>{const input=$(id);if(input)input.readOnly=true;});}else fxSave.onclick=saveFx;}
-  if(isAuditor())document.querySelector('#wc-v23620 .wc-tab[data-mode="orders"]')?.remove();
-  const mf=$('wc-month-filter');if(mf)mf.onchange=async()=>{const v=String(mf.value||'').slice(0,7);if(!v||v===selectedMonth)return;selectedMonth=v;offset=0;search='';dash=null;await open(true)};
-  document.querySelectorAll('#wc-v23620 [data-mode]').forEach(b=>b.onclick=()=>switchMode(b.dataset.mode));
+  const mf=$('wc-month-filter');
+  mf.onchange=async()=>{const v=String(mf.value||'').slice(0,7);if(!v||v===selectedMonth)return;selectedMonth=v;offset=0;search='';dash=null;await open(true)};
+  document.querySelectorAll('#wc-v23620 .wc-tab').forEach(b=>b.onclick=()=>switchMode(b.dataset.mode));
   switchMode(mode,true);
-  try{window.crmWarehouseVitebsk360V1?.mount?.()}catch(e){console.warn('Vitebsk360 dashboard',e)}
+  document.dispatchEvent(new Event('crm-warehouse-shell-ready'));
 }
-function renderOverview(){const d=dash;$('wc-body').innerHTML=`<div class="wc-grid"><div class="wc-card"><h3>📐 Официальная формула</h3><div style="font-size:12px;line-height:1.6"><b>SN = MAX(0; OT − VF × NO)</b><br>Ноябрь: OT ${money(d.opening_cost_byn)} − VF ${money(d.expense_cost_byn)} × NO ${qty(d.norm_factor)}<br>OT — остаток на начало месяца по себестоимости.<br>VF — расход/выручка месяца по себестоимости.<br>NO — норма Витебска: 1,0; ноябрь/декабрь/март 1,25; январь/февраль 1,5.<br><b>Текущий SN:</b> ${money(d.current_overlimit_byn)} / ${money(d.current_overlimit_rub,'RUB')}.</div></div><div class="wc-card"><h3>📦 Источники</h3><div style="font-size:12px;line-height:1.6">Себестоимость: ${dateRu(d.report_date)} (${d.rows||0} SKU)<br>Остаток Витебск: ${dateRu(d.vitebsk_stock_date)}<br>Остаток Чехов: ${dateRu(d.chekhov_stock_date)}<br>Все тяжёлые расчёты выполняются только при открытии этого раздела.</div></div></div>`}
-async function switchMode(m,skip=false){if(m==='orders'&&!isBoss()&&currentEmail()!=='vitebsk@resanta.ru'&&!canPicking())return;if(canPicking()&&!isBoss()&&!canReceiving()&&m!=='orders')return;if(m==='receiving'&&!isBoss()&&!canReceiving())return;mode=m;offset=0;document.querySelectorAll('#wc-v23620 [data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));if(mode==='overview'){renderOverview();return}if(mode==='inventory'){const body=$('wc-body');if(window.crmWarehouseInventoryV236139?.open){await window.crmWarehouseInventoryV236139.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль инвентаризации…</div>';setTimeout(()=>{if(mode==='inventory'&&window.crmWarehouseInventoryV236139?.open)window.crmWarehouseInventoryV236139.open(body)},400)}return}if(mode==='receiving'){const body=$('wc-body');if(window.crmWarehouseReceivingV236154?.open){await window.crmWarehouseReceivingV236154.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль приёмки…</div>';setTimeout(()=>{if(mode==='receiving'&&window.crmWarehouseReceivingV236154?.open)window.crmWarehouseReceivingV236154.open(body)},400)}return}if(mode==='orders'){const body=$('wc-body');if(!body)return;if(window.crmWarehouseOrdersV1?.open){await window.crmWarehouseOrdersV1.open(body)}else{body.innerHTML='<div class="wc-alert blue">Модуль заказов загружается. Повторите открытие вкладки через секунду.</div>'}return}await loadItems()}
+function renderOverview(){
+ const d=dash;
+ if(!d?.has_data){$('wc-body').innerHTML='<div class="wc-card">Ожидается отчёт 1С по себестоимости.</div>';return}
+ const help=window.crmWorkspaceHelp,over=n(d.current_overlimit_byn),forecast=n(d.forecast_overlimit_byn);
+ const rate=value=>n(value).toLocaleString('ru-RU',{maximumFractionDigits:4});
+ const fx=`100 BYN / ${rate(d.byn_per_usd)} × ${rate(d.rub_per_usd)} = ${money(100*n(d.rub_per_byn),'RUB')}`;
+ const formula=`<p><b>SN = MAX(0; OT − VF × NO)</b></p><p>${esc(monthLabel(d.report_month||d.report_date))} · ${money(d.opening_cost_byn)} − ${money(d.expense_cost_byn)} × ${qty(d.norm_factor)}.</p><p>OT — начальный остаток по себестоимости. VF — расход месяца по себестоимости. NO — коэффициент месячной нормы.</p><p>Коэффициент Витебска — 1,25 в ноябре, декабре и марте, 1,5 в январе и феврале, 1 в остальные месяцы.</p><p>${esc(fx)}</p>`;
+ const adjustment=over>0?`Склад выше нормы на ${money(over)} / ${money(d.current_overlimit_rub,'RUB')}. Расчёт 1% · ${money(d.current_penalty_byn)}. Прогноз · ${money(forecast)}.`:`Прогнозный допустимый запас · ${money(d.forecast_norm_inventory_byn)}.`;
+ $('wc-body').innerHTML=`<div class="wc-kpis">${kpi('Остаток по себестоимости',money(d.closing_cost_byn),money(d.closing_cost_rub,'RUB'))}
+ ${kpi('Расход месяца',money(d.expense_cost_byn),`Прогноз · ${money(d.forecast_expense_byn)}`)}
+ ${kpi('Сверхнорматив',money(over),`1% · ${money(d.current_penalty_byn)}`,over>0?'wc-bad':'',help('Склад выше нормы',adjustment))}
+ ${kpi('Прогноз сверхнорматива',money(forecast),`1% · ${money(d.forecast_penalty_byn)}`,forecast>0?'wc-bad':'',help('Формула расчётов',formula))}
+ ${kpi('Нет / заканчивается',qty(d.stockout_sku)+' SKU',`Нужно заказать · ${qty(d.need_order_sku)} SKU`)}
+ ${kpi('Излишки',qty(d.excess_sku)+' SKU','')}
+ ${kpi('Свободно до прогнозной нормы',money(d.order_headroom_byn),money(d.order_headroom_rub,'RUB'))}</div>
+ <div id="wc-workspace-vitebsk"></div>
+ <details class="wc-workspace-settings"><summary>Курс BYN/RUB</summary>
+ <div class="wc-form"><div><label for="wc-byn-usd">BYN за 1 USD</label><input id="wc-byn-usd" type="number" step="0.0001" value="${n(d.byn_per_usd)}" ${isAuditor()?'readonly':''}></div>
+ <div><label for="wc-rub-usd">RUB за 1 USD</label><input id="wc-rub-usd" type="number" step="0.01" value="${n(d.rub_per_usd)}" ${isAuditor()?'readonly':''}></div>
+ ${isAuditor()?'':'<button id="wc-save-fx">Сохранить</button>'}</div></details>`;
+ const fxSave=$('wc-save-fx');if(fxSave)fxSave.onclick=saveFx;
+ try{window.crmWarehouseVitebsk360V1?.mount?.()}catch(e){console.warn('Склад Витебск',e)}
+}
+function activateTab(m){
+ mode=m;
+ document.querySelectorAll('#wc-v23620 .wc-tabs > .wc-tab').forEach(b=>{
+   const active=b.dataset.mode===mode;
+   b.classList.toggle('active',active);
+   b.setAttribute('aria-pressed',String(active));
+ });
+ const calculation=['overview','order','stockout'].includes(mode);
+ for(const id of ['wc-workspace-status','wc-workspace-order']){
+   const box=$(id);if(box)box.hidden=!calculation;
+ }
+}
+async function switchMode(m,skip=false){if(m==='orders'&&!isBoss()&&currentEmail()!=='vitebsk@resanta.ru'&&!canPicking())return;if(canPicking()&&!isBoss()&&!canReceiving()&&m!=='orders')return;if(m==='receiving'&&!isBoss()&&!canReceiving())return;activateTab(m);offset=0;if(mode==='overview'){renderOverview();return}if(mode==='inventory'){const body=$('wc-body');if(window.crmWarehouseInventoryV236139?.open){await window.crmWarehouseInventoryV236139.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль инвентаризации…</div>';setTimeout(()=>{if(mode==='inventory'&&window.crmWarehouseInventoryV236139?.open)window.crmWarehouseInventoryV236139.open(body)},400)}return}if(mode==='receiving'){const body=$('wc-body');if(window.crmWarehouseReceivingV236154?.open){await window.crmWarehouseReceivingV236154.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль приёмки…</div>';setTimeout(()=>{if(mode==='receiving'&&window.crmWarehouseReceivingV236154?.open)window.crmWarehouseReceivingV236154.open(body)},400)}return}if(mode==='orders'){const body=$('wc-body');if(!body)return;if(window.crmWarehouseOrdersV1?.open){await window.crmWarehouseOrdersV1.open(body)}else{body.innerHTML='<div class="wc-alert blue">Модуль заказов загружается. Повторите открытие вкладки через секунду.</div>'}return}if(mode==='excess'&&window.crmWarehouseSmartExcessV23645){await window.crmWarehouseSmartExcessV23645.open();return}await loadItems()}
 function modeTitle(){return mode==='excess'?'Перелимит и кандидаты на возврат':mode==='stockout'?'Нет товара / критический дефицит':mode==='order'?'Автозаказ на Чехов':'Все SKU'}
 async function loadItems(){const body=$('wc-body');if(!body)return;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:mode,p_search:search,p_limit:limit,p_offset:offset});renderItems(data)}catch(e){body.innerHTML='<div class="wc-alert red"><b>Не удалось загрузить список.</b><br>'+esc(e?.message||e)+'</div>'}}
 function renderItems(data){
@@ -109,20 +150,22 @@ function renderReceivingOnlyShell(){
   const root=$('wc-v23620');if(!root)return;
   const office=currentEmail()==='vitebsk@resanta.ru';
   const keep=office&&mode==='orders'?'orders':'receiving';
-  root.innerHTML='<div class="wc-head" data-wc-restricted="'+currentEmail()+'"><div><div class="page-title" style="margin-bottom:4px">📦 Склад · рабочие операции</div><div style="font-size:11px;color:var(--sub)">Для ОМ доступны только приёмка и защищённые заказы. Цены и УНП в складском доступе не отображаются.</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="receiving">📥 Приёмка товара</button>'+(office?'<button class="wc-tab" data-mode="orders">📦 Заказы</button>':'')+'</div><div id="wc-body"></div>';
+  root.innerHTML='<div class="wc-head" data-wc-restricted="'+currentEmail()+'"><div><div class="page-title">Склад</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="receiving">📥 Приёмка товара</button>'+(office?'<button class="wc-tab" data-mode="orders">📦 Заказы</button>':'')+'</div><div id="wc-body"></div>';
   mode=keep;
   root.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>switchMode(b.dataset.mode));
   switchMode(keep,true);
 }
 function renderPickerOnlyShell(){
  const root=$('wc-v23620');if(!root||!canPicking())return;
- root.innerHTML='<div class="wc-head" data-wc-picker="'+currentEmail()+'"><div><div class="page-title" style="margin-bottom:4px">📦 Склад · мои заказы</div><div style="font-size:11px;color:var(--sub)">Только назначенные сборки. Финансовые данные и оригиналы счетов закрыты.</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="orders">📦 Заказы</button></div><div id="wc-body"></div>';
+ root.innerHTML='<div class="wc-head" data-wc-picker="'+currentEmail()+'"><div><div class="page-title">Склад</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="orders">📦 Заказы</button></div><div id="wc-body"></div>';
  mode='orders';
  root.querySelector('[data-mode="orders"]').onclick=()=>switchMode('orders');
  switchMode('orders',true);
 }
 async function open(force=false){
   ensureDom();
+  const title=$('topbar-title');
+  if(title&&$('page-warehouse-control')?.classList.contains('active'))title.textContent='Склад';
   if(!canSeeWarehouseDashboard()){
     if(canReceiving()){
       const r=$('wc-v23620');
@@ -142,11 +185,6 @@ async function open(force=false){
   flight=(async()=>{
     try{
       const pair=await Promise.all([rpcTimeout(rpc('warehouse_control_get_dashboard_v2',{p_month:monthArg()}),12000),months.length?Promise.resolve(months):rpcTimeout(rpc('warehouse_control_months_v1',{}),6000)]);const next=pair[0];months=Array.isArray(pair[1])?pair[1]:months;dash=next;if(!selectedMonth&&next?.report_month)selectedMonth=String(next.report_month).slice(0,7);
-      if(!dash?.has_data){
-        root.innerHTML='<div class="page-title">🏭 Склад · перелимит и автозаказ</div><div class="wc-alert blue"><b>Автоматический отчёт себестоимости уже подключён.</b><br>Жду первый успешный импорт из письма 1С. После него этот экран заполнится сам.</div>';
-        try{window.crmWarehouseAfterRenderV23682?.()}catch(_){}
-        return
-      }
       renderShell();clearBusy();
       try{window.crmWarehouseAfterRenderV23682?.()}catch(_){}
     }catch(e){
@@ -156,7 +194,7 @@ async function open(force=false){
         if(!warn){warn=document.createElement('div');warn.id='wc-inline-error-v23682';warn.className='wc-alert red';root.insertBefore(warn,root.firstChild)}
         warn.innerHTML='<b>Не удалось обновить склад прямо сейчас.</b> '+esc(e?.message||e)+' Старый расчёт оставлен на экране.';
       }else{
-        root.innerHTML='<div class="page-title">🏭 Склад · перелимит и автозаказ</div><div class="wc-alert red"><b>Не удалось открыть складской контроль.</b><br>'+esc(e?.message||e)+'</div>'
+        root.innerHTML='<div class="page-title">Склад</div><div class="wc-alert red"><b>Не удалось открыть складской контроль.</b><br>'+esc(e?.message||e)+'</div>'
       }
     }finally{flight=null}
   })();
@@ -166,6 +204,6 @@ function install(){ensureDom();if($('page-warehouse-control')?.classList.contain
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 [300,800,1600,3000,6000].forEach(ms=>setTimeout(install,ms));
 window.addEventListener('focus',()=>{if(!$('page-warehouse-control')?.classList.contains('active'))return;try{window.crmWarehouseAfterRenderV23682?.()}catch(_){}});
-window.crmWarehouseControlV1={open,switchMode,getMonth:()=>selectedMonth,getMonthDate:()=>monthArg(),getMonths:()=>months.slice()};
+window.crmWarehouseControlV1={open,switchMode,activateTab,getMonth:()=>selectedMonth,getMonthDate:()=>monthArg(),getMonths:()=>months.slice()};
 window.RESANTA_WAREHOUSE_CONTROL_V23620=Object.freeze({version:V,monthFilter:true,noMonthPolling:true,bossOnly:false,receivingEmails:['payushin_ar@resanta.ru','vitebsk@resanta.ru','sidarovich_kn@resanta.ru'],lazy:true,stableScreenDuringRefresh:true,focusDoesNotReload:true,dashboardTimeoutSeconds:12,autoOrderChekhov:true,officialOverlimitFormula:true,group900ReturnBlocked:true,fxFormula:'BYN / BYN_USD * RUB_USD'});
 })();

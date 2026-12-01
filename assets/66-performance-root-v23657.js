@@ -48,10 +48,17 @@ function waitGuard(guard,ms=1400){
     check();
   });
 }
+const merchandiseAssets=new Set([
+  'assets/36-warehouse-control-v23620.js','assets/37-warehouse-weekly-v23621.js',
+  'assets/48-warehouse-freshness-v23633.js','assets/51-warehouse-compact-days-v23637.js',
+  'assets/54-warehouse-stock-truth-v23641.js','assets/55-warehouse-smart-excess-v23642.js',
+  'assets/74-markdown-v23687.js','assets/92-warehouse-inventory-v236139.js','assets/94-warehouse-receiving-v236154.js'
+]);
 function inject(path,marker,guard){
   return new Promise(resolve=>{
     const s=document.createElement('script');
     s.src='./'+path+'?v='+(path==='assets/29-promotions-decision-ui-v2368.js'?'20261130-live-fact':path==='assets/72-promotions-stable-render-v23671.js'?'20261130-early-shipments':path==='assets/35-visits-quality-mpp-v23615.js'?'20261130-workday':path==='assets/38-payment-registry-v23623.js'?'20261111-history360-1&executor=20261130':path==='assets/76-payment-executor-only-v23692.js'?'20261130-queue':path==='assets/39-office-manager-payments-only-v23624.js'?'20261115-calendar-v2':path==='assets/21-gps-control-performance-v2357.js'?'20261106-manager-feedback':path==='assets/51-warehouse-compact-days-v23637.js'?'20261109-warehouse-abc-excel2':path==='assets/82-triovist-group-dynamics-v236120.js'?'20261123-groups-sticky':path==='assets/32-triovist-v23611.js'?'20261123-single-router':path==='assets/80-triovist-21vek-control-v236107.js'?'20261123-parser-order1':path==='assets/106-triovist-competitors-v236218.js'?'20261124-position-reply1':path==='assets/61-triovist-task-month-safe-v23651.js'?'20261123-task-focus1':V);
+    if(merchandiseAssets.has(path))s.src+='&workspace=20261201';
     s.async=false;
     s.setAttribute(attrName(marker),'1');
     s.onload=async()=>resolve(await waitGuard(guard,1400));

@@ -168,7 +168,7 @@ function renderSessions(){
  if(!sessions.length)return'<div class="wr-muted">Загруженных УПД пока нет.</div>';
  return sessions.map(s=>'<div class="wr-session '+(s.id===selectedId?'active':'')+'" data-session="'+esc(s.id)+'"><div><b>'+
    esc(s.document_no||'УПД без номера')+'</b> · '+esc(date(s.document_date))+
-   '<div class="wr-muted">'+esc(s.filename||'')+' · '+esc(s.expected_sku_count)+' SKU · '+qty(s.expected_qty)+' шт.</div></div>'+
+   '<div class="wr-muted">'+esc(s.expected_sku_count)+' SKU · '+qty(s.expected_qty)+' шт.</div></div>'+
    '<span class="tag '+(s.status==='active'?'tag-m':s.status==='draft'?'tag-v':s.status==='completed'?'tag-gray':'tag-r')+'">'+esc(statusText(s.status))+'</span></div>').join('');
 }
 function renderSummary(){
@@ -181,27 +181,35 @@ function renderSummary(){
  }).join('')||'<tr><td colspan="7" style="text-align:center;padding:18px;color:var(--sub)">Нет строк по фильтру.</td></tr>';
  const can=!!access?.can_manage;
  const cov=coverage||{};
+ const help=window.crmWorkspaceHelp;
  const covAlert=n(cov.missing_barcode_sku)>0
-   ?'<div class="wr-alert amber"><b>Без штрихкода: '+esc(cov.missing_barcode_sku)+' SKU.</b> Их можно принять ручным вводом артикула на ТСД и при необходимости сразу привязать новый штрихкод.</div>'
-   :'<div class="wr-alert green"><b>Штрихкоды готовы.</b> Для всех позиций УПД найден штрихкод в справочнике CRM.</div>';
- return '<div class="wr-head"><div><div style="font-size:17px;font-weight:800">📥 Приёмка '+esc(s.document_no||'УПД')+' <span class="tag '+(s.status==='active'?'tag-m':s.status==='draft'?'tag-v':'tag-gray')+'">'+esc(statusText(s.status))+'</span></div>'+
-   '<div class="wr-muted">Документ: '+esc(date(s.document_date))+' · загружен: '+esc(stamp(s.created_at))+' · '+esc(s.filename||'')+'</div></div>'+
+   ?'<div class="wr-alert amber crm-workspace-heading"><b>Без штрихкода · '+esc(cov.missing_barcode_sku)+' SKU</b>'+
+     help('Приёмка без штрихкода','Введите артикул на ТСД. При необходимости привяжите новый штрихкод.')+'</div>'
+   :'';
+ const documentNote='<p>Дата документа · '+esc(date(s.document_date))+'<br>Загружен · '+esc(stamp(s.created_at))+'<br>'+esc(s.filename||'')+'</p>'+
+  (covAlert?'':'<p>Для всех позиций УПД найдены штрихкоды.</p>');
+ return '<div class="wr-head"><div class="crm-workspace-heading"><h3>Приёмка '+esc(s.document_no||'УПД')+'</h3><span class="tag '+(s.status==='active'?'tag-m':s.status==='draft'?'tag-v':'tag-gray')+'">'+esc(statusText(s.status))+'</span>'+
+   help('Данные документа и штрихкоды',documentNote)+'</div>'+
    '<div style="display:flex;gap:7px;flex-wrap:wrap"><button class="wr-btn" id="wr-refresh">↻ Обновить</button>'+
    (can&&s.status==='draft'?'<button class="wr-btn primary" id="wr-start">▶ Начать приёмку</button>':'')+
    (can&&s.status==='active'?'<button class="wr-btn primary" id="wr-finish">✓ Завершить</button><button class="wr-btn danger" id="wr-cancel">✕ Отменить</button>':'')+
    (can&&s.status==='draft'?'<button class="wr-btn danger" id="wr-cancel">✕ Отменить</button>':'')+'</div></div>'+
    covAlert+
-   '<div class="wr-kpis">'+kpi('По УПД, SKU',s.expected_sku_count,'ожидаемые позиции')+kpi('По УПД, шт.',qty(s.expected_qty),'должно приехать')+kpi('Принято, шт.',qty(k.received_qty),'факт по ТСД')+kpi('Недостача',String(k.short_sku_count||0)+' SKU','ещё не добрали')+kpi('Лишнее / перебор',String(k.extra_sku_count||0)+' SKU','не в УПД или выше плана')+'</div>'+
+   '<div class="wr-kpis">'+kpi('По УПД, SKU',s.expected_sku_count)+kpi('По УПД, шт.',qty(s.expected_qty))+kpi('Принято, шт.',qty(k.received_qty))+kpi('Недостача',String(k.short_sku_count||0)+' SKU')+kpi('Лишнее / перебор',String(k.extra_sku_count||0)+' SKU')+'</div>'+
    '<div class="wr-card"><div class="wr-tools"><button class="wr-btn wr-filter" data-mode="all">Все</button><button class="wr-btn wr-filter" data-mode="short">Недостача</button><button class="wr-btn wr-filter" data-mode="complete">Принято</button><button class="wr-btn wr-filter" data-mode="extra">Лишнее</button><button class="wr-btn wr-filter" data-mode="untouched">Не начинали</button><input id="wr-search" placeholder="Артикул или товар" value="'+esc(search)+'"><button class="wr-btn" id="wr-find">Найти</button></div>'+
    '<div class="wr-table"><table><thead><tr><th>Артикул / товар</th><th>По УПД</th><th>Принято</th><th>Разница</th><th>Статус</th><th>Последний скан</th><th>Кто / ТСД</th></tr></thead><tbody>'+body+'</tbody></table></div>'+
    '<div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px"><span class="wr-muted">Показано '+rows.length+' из '+String(summary.total||0)+'</span><div><button class="wr-btn" id="wr-prev" '+(offset<=0?'disabled':'')+'>←</button> <button class="wr-btn" id="wr-next" '+(offset+limit>=n(summary.total)?'disabled':'')+'>→</button></div></div></div>'+
-   '<div class="wr-card"><b>📱 ТСД для приёмки</b><div class="wr-muted" style="margin:6px 0 10px">На ТСД будет видно: сколько должно приехать по УПД, сколько уже принято двумя терминалами и сколько осталось. Повторный/лишний скан не блокируется — он помечается как перебор.</div><a class="wr-btn primary" href="./receiving.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Открыть ТСД · Приёмка</a><div class="wr-muted" style="margin-top:7px">Доступ: Александр Паюшин, vitebsk@resanta.ru, sidarovich_kn@resanta.ru</div></div>';
+   '<div class="wr-card crm-workspace-heading"><a class="wr-btn primary" href="./receiving.html" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Открыть ТСД · Приёмка</a>'+
+   help('Как работают ТСД','<p>В терминалах видны план по УПД и общий факт приёмки. Повторный скан сверх плана отмечается как перебор.</p><p>Доступ у Александра Паюшина, vitebsk@resanta.ru и sidarovich_kn@resanta.ru.</p>')+'</div>';
 }
 function render(){
  if(!root)return;
  const can=!!access?.can_manage;
- root.innerHTML='<div class="wr-head"><div><div style="font-size:19px;font-weight:800">📥 Приёмка товара · Витебск</div><div class="wr-muted">УПД → артикулы → штрихкоды → приёмка двумя ТСД. Все сканы записываются с сотрудником и временем.</div></div></div>'+
-   (can?'<div class="wr-card wr-upload"><b>Загрузить новый УПД</b><div class="wr-muted">Поддерживаются .xls и .xlsx. Система возьмёт артикул, товар и количество, затем свяжет их с нашим справочником штрихкодов.</div><input id="wr-file" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><div id="wr-upload-error" class="wr-alert blue" style="display:none;margin-top:8px"></div><button class="wr-btn primary" id="wr-parse">Проверить УПД</button></div>':'')+
+ const help=window.crmWorkspaceHelp;
+ root.innerHTML='<div class="wr-head"><div class="crm-workspace-heading"><h3>Приёмка товара · Витебск</h3>'+
+   help('Порядок приёмки','В УПД CRM сопоставляет артикулы со штрихкодами. Приёмку ведут на двух ТСД. Каждый скан сохраняется с сотрудником и временем.')+'</div></div>'+
+   (can?'<div class="wr-card wr-upload"><div class="crm-workspace-heading"><b>Загрузить УПД</b>'+
+     help('Формат файла','Поддерживаются .xls и .xlsx. CRM читает артикулы, названия товаров и количество.')+'</div><input id="wr-file" aria-label="Файл УПД" type="file" accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><div id="wr-upload-error" class="wr-alert blue" style="display:none;margin-top:8px"></div><button class="wr-btn primary" id="wr-parse">Проверить УПД</button></div>':'')+
    renderPreview()+
    '<div class="wr-grid"><div class="wr-card"><b>Документы приёмки</b><div style="margin-top:8px">'+renderSessions()+'</div></div><div><div id="wr-selected">'+renderSummary()+'</div></div></div>';
  if(can&&$('wr-parse'))$('wr-parse').onclick=parseUpd;
