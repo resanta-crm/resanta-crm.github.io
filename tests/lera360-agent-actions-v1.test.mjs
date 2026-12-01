@@ -74,6 +74,16 @@ test('a directly assigned task stays independent of the selected route client',a
  assert.equal(f.root.crmAI360ActionHandleV1('Поставь задачи по маршруту Шкурану на завтра',f.ui),false);
  assert.equal(f.calls.length,1);
 });
+test('a new reference goes to the dialogue, while the resolved action is still signed',async()=>{
+ const f=fixture(prepared);
+ f.root.__resantaLeraDialogueV2=true;
+ assert.equal(f.root.crmAI360ActionHandleV1('Напомни мне об этом завтра в 9',f.ui),false);
+ assert.equal(f.calls.length,0);
+ assert.equal(f.root.crmAI360ActionPrepareV2('Поставь Шкурану задачу проверить карточку в 9',f.ui),true);
+ await tick();
+ assert.deepEqual(f.calls.map(x=>x.body.kind),['prepare']);
+ assert.ok(f.spoken.some(x=>x.includes('Создать?')));
+});
 test('Cancel and unrelated question never commit an action',async()=>{
  const f=fixture(prepared);
  f.root.crmAI360ActionHandleV1('Создай чат с Рудневым',f.ui);
@@ -111,8 +121,10 @@ test('Server performs only signed explicit two-phase operations with inherited C
  assert.doesNotMatch(browser,/setInterval|MutationObserver|getUserMedia|MediaRecorder/);
 });
 test('One Lera: director and staff voice both route to signed action bridge',()=>{
- assert.match(director,/crmAI360ActionHandleV1\?\.\(query,\{answer,textStatus\}\)/);
- assert.match(staff,/crmAI360ActionHandleV1\?\.\(question,\{show,setStatus,authorized:panelVisible\}\)/);
+ assert.match(director,/crmAI360ActionHandleV1\?\.\(question,ui\)/);
+ assert.match(director,/const ui=\{answer,textStatus,authorized:visible/);
+ assert.match(staff,/crmAI360ActionHandleV1\?\.\(question,ui\)/);
+ assert.match(staff,/const ui=\{show,setStatus,authorized:panelVisible/);
  assert.match(capture,/__resantaAI360ActionBusyV1/);
  assert.match(staff,/crmAI360ActionBusyV1\?\.\(\)/);
  assert.match(loader,/219-lera360-agent-actions-v1\.js\?v=20261113b/);

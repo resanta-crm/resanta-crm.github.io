@@ -28,6 +28,7 @@ const amount=x=>Number(x||0).toLocaleString('ru-RU',{maximumFractionDigits:0})+'
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
 let launcher=null,panel=null,log=null,field=null,status=null,send=null,mic=null,mute=null;
 let busy=false,verified=false,recognition=null,muted=false,epoch=0;
+let lastAnswer=null;
 let last={domain:'',manager:null,month:null,offset:0,client_name:'',group:'',subgroup:'',level:'groups'};
 const Recognition=root.SpeechRecognition||root.webkitSpeechRecognition||null;
 function allowed(){
@@ -46,6 +47,7 @@ function show(message,{speak=true,speechSummary=null}={}){
  const p=document.createElement('div');p.className='rsa-staff-answer';
  p.style.cssText='white-space:pre-wrap;padding:10px 12px;background:#f2f7ff;border:1px solid #d6e6fb;border-radius:10px;margin-top:10px;font-size:13px;line-height:1.5;';
  p.textContent=String(message||'').slice(0,MAX_ANSWER);
+ if(p.textContent)lastAnswer={actor:role()?.id,text:p.textContent,speak,speechSummary};
  log.appendChild(p);log.scrollTop=log.scrollHeight;
  if(speak)say(String(speechSummary||message||'').slice(0,1100));
 }
@@ -299,20 +301,39 @@ async function read(q){
   }
  }finally{if(started===epoch){busy=false;if(send)send.disabled=false;if(mic)mic.disabled=false;}}
 }
+function stopAnswer(){
+ root.crmAI360BranchUnifiedCancelV1?.();
+ root.crmAI360NavigationCancelV1?.();
+ root.crmAI360BranchPremiumVoiceV1?.stopSpeech?.();
+ if(busy){epoch++;busy=false;if(send)send.disabled=false;if(mic)mic.disabled=false;}
+ setStatus('Ответ остановлен. Можно задать следующий вопрос.');
+}
 function submit(){
- if(!field||busy||!panelVisible())return;
- const question=field.value.trim().slice(0,2400);if(!question)return;
- field.value='';const line=document.createElement('div');line.textContent='Вы: '+question;
+ if(!field||!panelVisible())return;
+ const input=field.value.trim().slice(0,2400);if(!input)return;
+ const control=root.crmAI360ConversationControlV1?.(input);
+ if(busy&&control!=='stop')return;
+ field.value='';const line=document.createElement('div');line.textContent='Вы: '+input;
  line.style.cssText='padding:8px 4px;font-size:12px;color:#445b77;';
  log.appendChild(line);log.scrollTop=log.scrollHeight;
+ if(control==='stop'){stopAnswer();return;}
+ if(control==='repeat'){
+  if(lastAnswer?.actor===role()?.id&&lastAnswer)show(lastAnswer.text,lastAnswer);
+  else show('В этом разговоре пока нечего повторить.');
+  return;
+ }
+ const question=root.crmAI360DialogueQuestionV1?.(input)??input;
+ const ui={show,setStatus,authorized:panelVisible,onWorkspace:view=>
+  root.crmAI360BranchUnifiedRecordWorkspaceV1?.(question,view)};
+ root.crmAI360NavigationCancelV1?.();
  // One shared signed agent bridge; existing task pilot remains as fallback.
- if(/^(?:(?:привет\s+)?(?:лера|ресанта|резанта)|али|алё|алло)[\s,!.?]*$/i.test(question)){
+ if(!question||/^(?:(?:привет\s+)?(?:лера|ресанта|резанта)|али|алё|алло)[\s,!.?]*$/i.test(question)){
    const address=STAFF_GREETING[role()?.id]||'';
    show(address?'Да, '+address+', слушаю.':'Да, слушаю.');return;
  }
- if(root.crmAI360ActionHandleV1?.(question,{show,setStatus,authorized:panelVisible}))return;
- if(root.crmAI360NavigateV1?.(question,{show,setStatus,authorized:panelVisible}))return;
- if(root.__resantaLeraDialogueV2===true&&root.crmAI360BranchUnifiedHandleV1?.(question,{show,setStatus,authorized:panelVisible}))return;
+ if(root.crmAI360ActionHandleV1?.(question,ui)){root.crmAI360BranchUnifiedCancelV1?.();return;}
+ if(root.crmAI360NavigateV1?.(input,ui)){root.crmAI360BranchUnifiedCancelV1?.();return;}
+ if(root.__resantaLeraDialogueV2===true&&root.crmAI360BranchUnifiedHandleV1?.(question,ui))return;
  // Voice task commands are handled before ordinary read-only analytic questions.
  if(root.crmAI360BranchTaskHandleV1?.(question))return;
  if(root.crmLprV1?.voice(question,{answer:show}))return;
@@ -333,6 +354,8 @@ function close(){
  if(panel)panel.hidden=true;
  root.crmAI360BranchPremiumVoiceV1?.stop();
  root.crmAI360BranchUnifiedResetV1?.();
+ root.crmAI360NavigationCancelV1?.();
+ lastAnswer=null;
  root.crmAI360BranchTaskResetV1?.();
  if(log)log.textContent='';
  last={domain:'',manager:null,month:null,offset:0,client_name:'',group:'',subgroup:'',level:'groups'};
@@ -379,7 +402,10 @@ function buildPanel(){
   root.crmAI360BranchPremiumVoiceV1?.setVoice(useDasha?'dasha':'lera');
   voiceSwitch.textContent=useDasha?'Голос: Даша':'Голос: Лера';
  });
- actions.append(mic,wake,mute,voiceSwitch);
+ const stop=document.createElement('button');stop.type='button';stop.textContent='Стоп';
+ stop.setAttribute('aria-label','Остановить ответ');
+ stop.addEventListener('click',stopAnswer);
+ actions.append(mic,wake,mute,voiceSwitch,stop);
  const commands=document.createElement('button');commands.type='button';commands.textContent='Команды CRM';
  commands.addEventListener('click',()=>{
   if(panelVisible())root.crmAI360NavigateV1?.('Команды CRM',{show,setStatus,authorized:panelVisible});

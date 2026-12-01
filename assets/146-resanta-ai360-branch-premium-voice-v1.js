@@ -272,7 +272,7 @@ function setVoice(next){
  voice=next;stopSpeech();return true;
 }
 function setMuted(next){muted=Boolean(next);if(muted)stopSpeech();}
-root.crmAI360BranchPremiumVoiceV1={bind,listen,toggleWake,resumeWakeIfApproved,speak,stop,setVoice,setMuted,
+root.crmAI360BranchPremiumVoiceV1={bind,listen,toggleWake,resumeWakeIfApproved,speak,stop,stopSpeech,setVoice,setMuted,
  get wakeOn(){return wakeOn;}};
 root.addEventListener('pagehide',stop);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else resumeWakeIfApproved();});

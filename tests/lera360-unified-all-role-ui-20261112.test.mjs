@@ -17,7 +17,8 @@ test('all six staff use same JWT-secured gateway without relaxing CRM answer sco
  const staff=read('assets/147-resanta-ai360-staff-unified-dialog-v1.js');
  assert.match(staff,/const ENDPOINT='crm-ai360-agent-v1'/);
  assert.match(staff,/const payload=\{action:'ask',question,history:history\.slice\(-12\),memory:\{\.\.\.memory,month\}\}/);
- assert.match(staff,/db\.functions\.invoke\(ENDPOINT,\{body:payload\}\)/);
+ assert.match(staff,/const options=controller\?\{body:payload,signal:controller\.signal\}:\{body:payload\}/);
+ assert.match(staff,/db\.functions\.invoke\(ENDPOINT,options\)/);
  assert.match(staff,/data\?\.mode==='agent360_free_conversation_v1'/);
  assert.match(staff,/data\.route_tier!==userRole\?\.tier/);
  assert.match(staff,/data\.domains_used\.length!==0/);
