@@ -26,7 +26,9 @@ document.addEventListener('click',async e=>{
  if(!allowed()||opening)return;
  const body=document.getElementById('wc-body');if(!body)return;
  opening=true;
- document.querySelectorAll('#wc-v23620 .wc-tab').forEach(x=>x.classList.toggle('active',x===btn));
+ const api=window.crmWarehouseControlV1;
+ if(api?.activateTab)api.activateTab('orders');
+ else document.querySelectorAll('#wc-v23620 .wc-tab').forEach(x=>x.classList.toggle('active',x===btn));
  try{
   if(typeof window.crmWarehouseOrdersV1?.open!=='function')throw Error('Модуль заказов ещё не загрузился. Обновите CRM.');
   await window.crmWarehouseOrdersV1.open(body);

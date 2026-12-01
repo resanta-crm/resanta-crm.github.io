@@ -66,9 +66,6 @@ async function rpc(name,args={}){const d=dbx();if(!d)throw new Error('База �
 function ensureCss(){
  if($('warehouse-compact-v23637-css'))return;
  const s=document.createElement('style');s.id='warehouse-compact-v23637-css';s.textContent=`
-#wc-v23620 .wc-fixed-horizon{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;margin:0 0 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:12px}
-#wc-v23620 .wc-fixed-horizon b{font-size:14px}#wc-v23620 .wc-fixed-horizon .wc-lock{padding:6px 10px;border-radius:999px;background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;font-size:11px;font-weight:800;white-space:nowrap}
-#wc-v23620 .wc-table-wrap{overflow:auto;max-width:100%}
 #wc-v23620 .wc-compact{width:100%;min-width:0!important;table-layout:fixed;border-collapse:separate;border-spacing:0}
 #wc-v23620 .wc-compact th,#wc-v23620 .wc-compact td{padding:9px 8px;font-size:11px;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
 #wc-v23620 .wc-compact th{position:sticky;top:0;z-index:5;background:#F8FAFC}
@@ -85,14 +82,6 @@ function ensureCss(){
 @media(max-width:1050px){#wc-v23620 .wc-compact{min-width:900px!important}#wc-v23620 .wc-compact .c-sku{width:320px}#wc-v23620 .wc-excess{min-width:1050px!important}}
 `;document.head.appendChild(s)
 }
-function ensureFixedHorizon(){
- const host=$('wc-v23620');if(!host)return;
- let bar=$('wc-fixed-horizon-v23639');if(bar)return;
- bar=document.createElement('div');bar.id='wc-fixed-horizon-v23639';bar.className='wc-fixed-horizon';
- bar.innerHTML='<div><b>Горизонт автозаказа</b><div class="wc-mini" style="font-size:10px;margin-top:3px">Пополнение считается до следующей машины. Перелимит считается отдельно по месячной норме склада.</div></div><span class="wc-lock">🔒 14 дней · закреплено</span>';
- const body=$('wc-body');const tabs=host.querySelector('.wc-tabs,[role="tablist"]');
- if(tabs)host.insertBefore(bar,tabs);else if(body)host.insertBefore(bar,body);else host.prepend(bar);
-}
 function horizonOf(r,data){const x=Number(r?.order_cycle_days??data?.order_cycle_days??FIXED_HORIZON);return Number.isFinite(x)&&x>0?x:FIXED_HORIZON}
 function daysCell(r,data,kind='order'){
  const d=r.days_cover;const target=kind==='excess'?Number(r.norm_days||0):horizonOf(r,data);
@@ -103,14 +92,15 @@ function daysCell(r,data,kind='order'){
 }
 function title(){return mode==='excess'?'Перелимит · товары на слив':mode==='stockout'?'Нет товара / критический дефицит':mode==='order'?'Автозаказ на Чехов':'Все SKU'}
 async function load(){
- ensureFixedHorizon();const root=$('wc-body');if(!root||!['all','excess','stockout','order'].includes(mode))return;
+ const root=$('wc-body'),requestedMode=mode;if(!root||!['all','excess','stockout','order'].includes(requestedMode))return;
+ const live=()=>root===$('wc-body')&&document.querySelector('#wc-v23620 .wc-tab.active')?.dataset.mode===requestedMode;
  root.innerHTML='<div class="card">Загрузка списка…</div>';
- try{const data=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:mode,p_search:search,p_limit:limit,p_offset:offset});render(data)}
- catch(e){const live=$('wc-body');if(live)live.innerHTML='<div class="wc-alert red"><b>Не удалось загрузить список.</b><br>'+esc(e?.message||e)+'</div>'}
+ try{const data=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:mode,p_search:search,p_limit:limit,p_offset:offset});if(live())render(data)}
+ catch(e){if(live())root.innerHTML='<div class="wc-alert red"><b>Не удалось загрузить список.</b><br>'+esc(e?.message||e)+'</div>'}
 }
 function demandMini(r){return `<div class="wc-mini">прогноз ${qty(r.forecast_qty)} · 3 мес. ${qty(r.avg3_qty)} · прошлый год ${qty(r.ly_qty)}</div><div class="wc-mini">${esc(r.forecast_source||'')}</div>`}
 function render(data){
- ensureFixedHorizon();const root=$('wc-body');if(!root)return;
+ const root=$('wc-body');if(!root)return;
  const rows=Array.isArray(data?.rows)?data.rows:[],total=Number(data?.total)||0,horizon=Number(data?.order_cycle_days)||FIXED_HORIZON;
  let head='',body='',tableClass='wc-compact';
  if(mode==='order'||mode==='stockout'){
@@ -140,7 +130,34 @@ function fallbackCsv(rows,headers,mapper,name){const lines=[headers.map(csv).joi
 async function writeExcel(rows,headers,mapper,name){if(await ensureXlsx()){const aoa=[headers,...rows.map(mapper)];const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!freeze']={xSplit:0,ySplit:1};const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Отчёт');XLSX.writeFile(wb,name+'.xlsx');return}fallbackCsv(rows,headers,mapper,name)}
 async function exportOrder(){try{const fresh=await rpc('warehouse_control_get_freshness_v1',{});const stale=!fresh?.auto_sources_fresh;if(stale){const msg='Свежие отчёты ещё не пришли.\n\nСебестоимость 1С: '+String(fresh?.cost_date||'—')+'\nОстаток Витебск: '+String(fresh?.vitebsk_stock_date||'—')+'\nПродажи: '+String(fresh?.sales_date||'—')+'\nЧехов: '+String(fresh?.chekhov_date||'—')+'\n\nВыгрузить автозаказ по последним доступным данным?';if(!confirm(msg))return}const orderData=await allRowsFor('order');const rows=orderData.filter(r=>n(r.recommended_order_qty)>0);if(!rows.length){alert('Сейчас нет позиций для заказа из Чехова.');return}const abcClasses=await abcClassMapForMonth(orderData.reportMonth);const total=rows.reduce((s,r)=>s+n(r.estimated_order_cost_byn),0);const headers=['Артикул','Товар','Категория','Остаток Витебск','Дней запаса','Цель дней','Прогноз месяца','Среднее 3 мес.','Прошлый год','Источник прогноза','Целевой остаток 14 дней','Нужно','Остаток Чехов','Мин. упаковка','Заказать','Оценка BYN'];const mapper=r=>[r.sku,r.product,abcLabelForSku(abcClasses,r.sku),n(r.vitebsk_avail),r.days_cover,FIXED_HORIZON,n(r.forecast_qty),n(r.avg3_qty),n(r.ly_qty),r.forecast_source,n(r.target_qty),n(r.need_qty),n(r.chekhov_qty),n(r.box_qty),n(r.recommended_order_qty),n(r.estimated_order_cost_byn)];rows.push({sku:'',product:'ИТОГО',estimated_order_cost_byn:total});const suffix=stale?'_ПОСЛЕДНИЕ_ДАННЫЕ_Витебск_'+String(fresh?.vitebsk_stock_date||'нет').replaceAll('-','_')+'_Продажи_'+String(fresh?.sales_date||'нет').replaceAll('-','_'):'';await writeExcel(rows,headers,mapper,'Автозаказ_Чехов_'+new Date().toISOString().slice(0,10)+suffix)}catch(e){alert('Не удалось сформировать автозаказ: '+(e?.message||e))}}
 async function exportExcess(){try{const rows=await allRowsFor('excess');if(!rows.length){alert('Сейчас нет позиций в перелимите.');return}const headers=['Артикул','Товар','Остаток Витебск','Дней запаса','Норма склада, дней','Нормальный остаток, шт.','Лишних, шт.','Излишек BYN','Излишек RUB','Прогноз продаж/мес.','Среднее 3 мес.','Прошлый год','Источник прогноза','Уровень перелимита','Рекомендация','Группа 900'];const mapper=r=>[r.sku,r.product,n(r.vitebsk_avail),r.days_cover,n(r.norm_days),n(r.norm_target_qty),n(r.excess_qty),n(r.excess_cost_byn),n(r.excess_cost_rub),n(r.forecast_qty),n(r.avg3_qty),n(r.ly_qty),r.forecast_source,r.excess_severity,r.excess_action,r.group900?'Да':'Нет'];await writeExcel(rows,headers,mapper,'Перелимит_акция_на_слив_'+new Date().toISOString().slice(0,10))}catch(e){alert('Не удалось выгрузить перелимит: '+(e?.message||e))}}
-function install(){ensureCss();ensureFixedHorizon();const page=$('page-warehouse-control');if(!page||page.dataset.compactV23639)return;page.dataset.compactV23639='1';page.addEventListener('click',async e=>{const tab=e.target.closest('#wc-v23620 .wc-tab');if(tab){const m=tab.dataset.mode;if(!m)return;if(m==='overview'){mode='overview';setTimeout(ensureFixedHorizon,0);return}if(!['all','excess','stockout','order'].includes(m)){mode=m;return}e.preventDefault();e.stopImmediatePropagation();mode=m;offset=0;document.querySelectorAll('#wc-v23620 .wc-tab').forEach(b=>b.classList.toggle('active',b===tab));await load();return}const refresh=e.target.closest('#wc-refresh');if(refresh){setTimeout(ensureFixedHorizon,0);if(!['all','excess','stockout','order'].includes(mode))return;e.preventDefault();e.stopImmediatePropagation();refresh.disabled=true;try{const api=window.crmWarehouseControlV1;if(api?.__freshnessOriginalOpen)await api.__freshnessOriginalOpen(true);else if(api?.open)await api.open(true);ensureFixedHorizon();document.querySelectorAll('#wc-v23620 .wc-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));await load()}finally{const b=$('wc-refresh');if(b)b.disabled=false}}},true)}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();[400,1000,2200,4500].forEach(ms=>setTimeout(()=>{install();ensureFixedHorizon()},ms));
-window.RESANTA_WAREHOUSE_COMPACT_V23637=Object.freeze({version:V,monthAware:true,stableForecast:true,fixedOrderHorizonDays:FIXED_HORIZON,persistentHorizon:true,excessSellThrough:true,excelExports:true,staleExportWithConfirmation:true,stickyHeader:true,stickySku:true,ownedModes:['all','excess','stockout','order'],foreignTabsPassThrough:true,noPolling:true,noMutationObserver:true});
+function install(){
+ ensureCss();
+ const page=$('page-warehouse-control');if(!page||page.dataset.compactV23639)return;
+ page.dataset.compactV23639='1';
+ const own=['all','excess','stockout','order'];
+ page.addEventListener('click',async e=>{
+  const tab=e.target.closest('#wc-v23620 .wc-tab');
+  const api=window.crmWarehouseControlV1;
+  if(tab){
+   mode=tab.dataset.mode;
+   if(!own.includes(mode))return;
+   e.preventDefault();e.stopImmediatePropagation();offset=0;
+   api?.activateTab?.(mode);
+   await load();return;
+  }
+  const refresh=e.target.closest('#wc-refresh');
+  if(!refresh)return;
+  mode=document.querySelector('#wc-v23620 .wc-tab.active')?.dataset.mode;
+  if(!own.includes(mode)||mode==='excess'&&window.crmWarehouseSmartExcessV23645)return;
+  e.preventDefault();e.stopImmediatePropagation();refresh.disabled=true;
+  try{
+   if(api?.__freshnessOriginalOpen)await api.__freshnessOriginalOpen(true);
+   else if(api?.open)await api.open(true);
+   await load();
+  }finally{const button=$('wc-refresh');if(button)button.disabled=false}
+ },true);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+[400,1000,2200,4500].forEach(ms=>setTimeout(install,ms));
+window.RESANTA_WAREHOUSE_COMPACT_V23637=Object.freeze({version:V,monthAware:true,stableForecast:true,fixedOrderHorizonDays:FIXED_HORIZON,excessSellThrough:true,excelExports:true,staleExportWithConfirmation:true,stickyHeader:true,stickySku:true,ownedModes:['all','excess','stockout','order'],foreignTabsPassThrough:true,noPolling:true,noMutationObserver:true});
 })();

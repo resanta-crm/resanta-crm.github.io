@@ -30,12 +30,11 @@ function pill(label,date,ok,manual=false,loadedAt=null){
   return `<div style="padding:8px 10px;border:1px solid ${bd};background:${bg};border-radius:9px;color:${fg};font-size:11px;line-height:1.35"><b>${icon} ${label}</b><br>${dmy(date)}${loadedAt?' · '+hm(loadedAt):''}${manual?' · ручная загрузка':''}</div>`
 }
 function ensureBox(){
-  const root=$('wc-v23620');if(!root)return null;
+  const root=$('wc-workspace-status');if(!root)return null;
   let box=$('wc-freshness-v23633');
   if(!box){
     box=document.createElement('div');box.id='wc-freshness-v23633';
-    const head=root.querySelector('.wc-head');
-    (head?.parentNode||root).insertBefore(box,head?.nextSibling||root.firstChild)
+    root.append(box)
   }
   return box
 }
@@ -67,7 +66,8 @@ function decorate(f){
   const box=ensureBox();if(!box)return;
   const ok=!!f.auto_sources_fresh;
   box.style.cssText=`margin:0 0 12px;padding:12px;border:1px solid ${ok?'#A7F3D0':'#FECACA'};background:${ok?'#F0FDF4':'#FFF7F7'};border-radius:11px`;
-  box.innerHTML=`<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:9px"><div><b style="font-size:13px">${ok?'✅ Данные для расчёта свежие':'⚠️ Для заказа нужны свежие данные'}</b><div style="font-size:10px;color:var(--sub);margin-top:2px">${ok?'Автозаказ можно пересчитывать и выгружать.':'Одной кнопкой CRM запросит новые данные 1С, Витебска и продаж. Чехов остаётся отдельным источником.'}</div></div><div style="font-size:10px;color:var(--sub)">Сегодня: ${dmy(f.today)}</div></div><div style="display:grid;grid-template-columns:repeat(4,minmax(145px,1fr));gap:7px">${pill('Себестоимость 1С',f.cost_date,!!f.cost_fresh,false,f.cost_loaded_at)}${pill('Остаток Витебск',f.vitebsk_stock_date,!!f.vitebsk_stock_fresh,false,f.vitebsk_stock_loaded_at)}${pill('Продажи',f.sales_date,!!f.sales_fresh,false,f.sales_loaded_at)}${pill('Чехов',f.chekhov_date,true,true,f.chekhov_loaded_at)}</div>${requestStatusHtml()}`;
+  const sources=`<div class="wc-freshness-sources">${pill('Себестоимость 1С',f.cost_date,!!f.cost_fresh,false,f.cost_loaded_at)}${pill('Остаток Витебск',f.vitebsk_stock_date,!!f.vitebsk_stock_fresh,false,f.vitebsk_stock_loaded_at)}${pill('Продажи',f.sales_date,!!f.sales_fresh,false,f.sales_loaded_at)}${pill('Чехов',f.chekhov_date,true,true,f.chekhov_loaded_at)}</div>`;
+  box.innerHTML=`<div class="crm-workspace-heading"><b>${ok?'Данные для расчёта обновлены':'Для заказа нужны свежие данные'}</b>${window.crmWorkspaceHelp('Даты источников автозаказа',sources)}</div>${requestStatusHtml()}`;
   const refresh=$('wc-refresh');
   if(refresh){
     refresh.textContent=ok?'↻ Обновить расчёт':'🔄 Обновить данные и расчёт';

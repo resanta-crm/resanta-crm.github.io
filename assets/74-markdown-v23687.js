@@ -7,7 +7,8 @@
 'use strict';
 if(window.RESANTA_MARKDOWN_V23687?.version==='v23.6.245')return;
 const V='v23.6.245';
-const S={rows:[],stats:{},total:0,filter:'active',search:'',loadedAt:0,flight:null,gen:0,current:null,detail:null,managers:null,detailFlight:null,coverObserver:null,controlSummary:null,controlSummaryAt:0,controlSummaryFlight:null,controlRows:[],controlFilter:'alerts',controlFlight:null,saleAssignment:null,saleClient:null,clientSearchTimer:null,clientSearchSeq:0,searchTimer:null,importStatus:null,importStatusAt:0,importStatusFlight:null,photoUnit:0,photoReplace:null};
+const pageSize=60;
+const S={rows:[],stats:{},total:0,filter:'active',search:'',soldMonth:'',months:[],offset:0,loadedAt:0,loadedKey:'',flight:null,flightKey:'',gen:0,current:null,detail:null,managers:null,detailFlight:null,coverObserver:null,controlSummary:null,controlSummaryAt:0,controlSummaryFlight:null,controlRows:[],controlFilter:'alerts',controlFlight:null,saleAssignment:null,saleClient:null,clientSearchTimer:null,clientSearchSeq:0,searchTimer:null,importStatus:null,importStatusAt:0,importStatusFlight:null,photoUnit:0,photoReplace:null};
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const attr=v=>esc(v).replace(/"/g,'&quot;');
@@ -15,6 +16,14 @@ const n=v=>Number(v)||0;
 const money=v=>n(v).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
 const qty=v=>n(v).toLocaleString('ru-RU',{maximumFractionDigits:2});
 const date=v=>{if(!v)return'—';const s=String(v).slice(0,10).split('-');return s.length===3?s.reverse().join('.'):String(v)};
+const monthFormat=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+function soldMonthOptions(){
+ const parts=new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'numeric',timeZone:'Europe/Minsk'}).formatToParts(new Date());
+ const year=Number(parts.find(p=>p.type==='year').value);
+ const month=Number(parts.find(p=>p.type==='month').value);
+ const recent=Array.from({length:12},(_,i)=>new Date(Date.UTC(year,month-1-i,1)).toISOString().slice(0,7));
+ return [...new Set([...recent,...S.months,S.soldMonth])].filter(m=>/^\d{4}-(0[1-9]|1[0-2])$/.test(m)).sort().reverse();
+}
 const fmtImportTs=v=>{
  if(!v)return'—';
  try{return new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Minsk',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v))}
@@ -159,7 +168,6 @@ function statusTabs(){
  return [
   ['active','Все позиции',st.active||0],
   ['needs_photo','Нужны фото',st.needs_photo||0],
-  ['collecting','Подготовка',st.collecting||0],
   ['ready_for_pricing',isPayushin()?'Ждут моей цены':'Готово к оценке',st.ready_for_pricing||0],
   ['priced','В продаже',st.priced||0],
   ['assigned','Назначены',st.assigned||0],
@@ -176,34 +184,43 @@ function card(r){
  const priced=!!r.discount_set_at,photos=n(r.photo_count),assigned=n(r.active_assignment_count)>0;
  const condition=r.condition_comment||r.source_comment||'Состояние ещё не описано';
  const price=priced?'<span class="md-old">'+money(r.base_price)+'</span><span>'+money(r.final_price)+'</span>':money(r.base_price);
- const pending=r.status==='sale_pending';
+ const pending=r.status==='sale_pending',sold=r.status==='sold';
  return '<div class="md-card" data-md-id="'+attr(r.id)+'" onclick="crmMarkdownOpenItemV23687(&quot;'+attr(r.id)+'&quot;)">'
   +'<div class="md-thumb" id="md-thumb-'+attr(r.id)+'" data-md-cover="'+attr(r.cover_path||'')+'">'+(r.cover_path?'📷':'📦')+'</div>'
   +'<div><div class="md-name">'+esc(r.nomenclature)+'</div><div class="md-article">Артикул: <b>'+esc(r.article)+'</b> · Экземпляр <b>№'+esc(r.instance_no||1)+'</b> · <b>'+esc(r.instance_code||'')+'</b> · 1 шт. · '+esc(sourceLabel(r.source_type))+'</div>'
   +'<div class="md-price">'+price+(priced&&n(r.discount_pct)>0?' <span style="font-size:10px;color:#B91C1C">−'+n(r.discount_pct).toFixed(1)+'%</span>':'')+'</div>'
   +'<div class="md-tags"><span class="md-tag good">🛡 Гарантия'+(r.warranty_months?' '+r.warranty_months+' мес.':'')+'</span>'
   +(photos?'<span class="md-tag blue">📷 '+photos+'</span>':'<span class="md-tag bad">📷 нет фото</span>')
-  +(pending?'<span class="md-tag warn">🧾 Продан · ждёт 1С</span>':(r.review_status==='priced'||priced)?'<span class="md-tag good">✅ В продаже</span>':r.review_status==='ready_for_pricing'?'<span class="md-tag warn">⏳ На оценке</span>':'<span class="md-tag">🛠 Подготовка</span>')
+  +(pending?'<span class="md-tag warn">Ждёт подтверждения 1С</span>':sold?'<span class="md-tag blue">Продано</span>':(r.review_status==='priced'||priced)?'<span class="md-tag good">В продаже</span>':r.review_status==='ready_for_pricing'?'<span class="md-tag warn">На оценке</span>':'')
   +(assigned?'<span class="md-tag blue">🎯 '+esc(r.assigned_managers||'назначено')+'</span>':'')+'</div>'
+  +((pending||sold)?'<div class="md-sold-date">'+(r.sale_day?(pending?'Продажа заявлена · ':'Дата продажи · ')+date(r.sale_day):'Дата продажи не указана')+'</div>':'')
   +'<div class="md-note">'+esc(condition)+'</div></div></div>';
 }
 function render(){
  const root=$('markdown-root');if(!root)return;
  const tabs=statusTabs(),control=S.controlSummary||{};
- root.innerHTML='<div class="md-top"><div><div class="page-title" style="margin-bottom:3px">🏷️ Уценка</div><div style="font-size:12px;color:var(--sub)">Возвраты клиентов и сервиса · фото · гарантия · цена · задачи на продажу</div>'+importStatusHtml()+'</div>'
+ const help=window.crmWorkspaceHelp;
+ const sold=S.filter==='sold';
+ const month=sold?'<label class="md-month">Месяц продажи<select id="md-sold-month"><option value="">Все месяцы</option>'+soldMonthOptions().map(m=>'<option value="'+m+'"'+(S.soldMonth===m?' selected':'')+'>'+esc(monthFormat.format(new Date(m+'-01T12:00:00Z')))+'</option>').join('')+'</select></label>':'';
+ const pages=sold&&S.total>pageSize?'<div class="md-pages"><button type="button" class="btn-secondary" id="md-previous"'+(S.offset===0?' disabled':'')+'>Назад</button><span>Показано '+(S.offset+1)+'–'+(S.offset+S.rows.length)+' из '+S.total+'</span><button type="button" class="btn-secondary" id="md-next"'+(S.offset+pageSize>=S.total?' disabled':'')+'>Дальше</button></div>':'';
+ root.innerHTML='<div class="md-top"><div class="crm-workspace-heading"><div class="page-title">Уценка</div>'+
+   help('Возвраты, сервис и отчёт 1С','<p>Возвраты клиентов и сервиса, состояние товара, цена и задачи на продажу.</p>'+importStatusHtml())+
+   help('Фотографии и гарантия','<p>Уценённый товар сохраняет гарантию. Фото и описание состояния видят все сотрудники.</p><p>'+(isPayushin()?'Вы утверждаете скидку и план продажи.':'Цену и скидку утверждает Александр Паюшин.')+'</p>')+'</div>'
   +'<div style="display:flex;gap:7px;flex-wrap:wrap">'+(isPayushin()?'<button class="btn-secondary" id="md-control-v23691">🛡 Контроль продаж'+(n(control.alerts)?' <b>🔴 '+n(control.alerts)+'</b>':'')+'</button>':'')+'<button class="btn-secondary" id="md-export-v236159" title="Сформировать свежий Excel только по товару, который сейчас в продаже">⬇ Свежий Excel · В продаже</button><button class="btn-secondary" id="md-refresh-v23687" title="Перечитать CRM и проверить последний импорт из 1С">↻ Обновить</button></div></div>'
-  +'<div class="card" style="margin-bottom:10px;padding:11px 13px;font-size:11px;line-height:1.5"><b>🛡 Уценённый товар сохраняет гарантию.</b> Фото и описание состояния видят все сотрудники. '+(isPayushin()?'<b>Скидку и план продажи утверждаете только вы.</b>':'Цена и скидка утверждаются Александром Паюшиным.')+'</div>'
-  +'<div class="md-stats">'+tabs.map(x=>'<button class="md-chip '+(S.filter===x[0]?'active':'')+'" data-md-filter="'+x[0]+'">'+x[1]+' <b>'+x[2]+'</b></button>').join('')+'</div>'
-  +'<div class="md-tools"><input class="md-search" id="md-search-v23687" enterkeyhint="search" value="'+attr(S.search)+'" placeholder="🔍 Поиск по артикулу, номенклатуре, серийному номеру..."><button type="button" class="btn-secondary md-search-go" id="md-search-go-v23695">🔍 Найти</button><span style="font-size:10px;color:var(--sub)">Найдено: '+S.total+'</span></div>'
-  +(S.rows.length?'<div class="md-grid">'+S.rows.map(card).join('')+'</div>':'<div class="card" style="text-align:center;padding:28px;color:var(--sub)">По выбранному фильтру позиций нет.</div>');
- root.querySelectorAll('[data-md-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.mdFilter;load(true)});
+  +'<div class="md-stats">'+tabs.map(x=>'<button class="md-chip '+(S.filter===x[0]?'active':'')+'" aria-pressed="'+(S.filter===x[0])+'" data-md-filter="'+x[0]+'">'+x[1]+' <b>'+x[2]+'</b></button>').join('')+'</div>'
+  +'<div class="md-tools">'+month+'<input class="md-search" id="md-search-v23687" enterkeyhint="search" aria-label="Поиск по товару" value="'+attr(S.search)+'" placeholder="Артикул, название или серийный номер"><button type="button" class="btn-secondary md-search-go" id="md-search-go-v23695">Найти</button><span style="font-size:12px;color:var(--sub)">Найдено: '+S.total+'</span></div>'
+  +'<div id="md-list">'+(S.rows.length?'<div class="md-grid">'+S.rows.map(card).join('')+'</div>':'<div class="card" style="text-align:center;padding:28px;color:var(--sub)">По выбранному фильтру позиций нет.</div>')+pages+'</div>';
+ root.querySelectorAll('[data-md-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.mdFilter;S.offset=0;load(true)});
+ const monthInput=$('md-sold-month');if(monthInput)monthInput.onchange=()=>{S.soldMonth=monthInput.value;S.offset=0;load(true)};
+ const previous=$('md-previous');if(previous)previous.onclick=()=>{S.offset=Math.max(0,S.offset-pageSize);load(true)};
+ const next=$('md-next');if(next)next.onclick=()=>{S.offset+=pageSize;load(true)};
  const inp=$('md-search-v23687');
  const runSearch=async()=>{
   if(!inp)return;
   clearTimeout(S.searchTimer);
   const q=inp.value.trim();
+  if(S.search!==q)S.offset=0;
   S.search=q;
-  S.loadedAt=0;
   await load(true);
   const next=$('md-search-v23687');
   if(next){try{next.focus({preventScroll:true});next.setSelectionRange(next.value.length,next.value.length)}catch(_){}}
@@ -214,8 +231,7 @@ function render(){
    const q=inp.value.trim();
    if(!q){
     // Clearing the article/search field must immediately restore the full selected list.
-    S.search='';
-    S.loadedAt=0;
+    S.search='';S.offset=0;
     load(true);
     return;
    }
@@ -288,29 +304,47 @@ async function loadControlSummary(force=false){
 }
 async function load(force=false){
  ensureDom();
- if(S.flight){
-  if(!force)return S.flight;
-  // A changed/cleared search must not be swallowed by an older request already in flight.
-  try{await S.flight}catch(_){}
-  if(S.flight)return S.flight;
- }
+ const sold=S.filter==='sold';
+ const key=JSON.stringify([S.filter,S.search,sold?S.soldMonth:'',sold?S.offset:0]);
+ if(S.flight&&S.flightKey===key)return S.flight;
  const now=Date.now();
- if(!force&&S.loadedAt&&now-S.loadedAt<60000){render();return true}
+ if(!force&&S.loadedKey===key&&S.loadedAt&&now-S.loadedAt<60000){render();return true}
  const root=$('markdown-root');
  if(!S.loadedAt&&root)root.innerHTML='<div class="page-title">🏷️ Уценка</div><div class="card">Загружаю реестр уценки…</div>';
+ const listArea=$('md-list');
+ if(listArea&&S.loadedKey!==key)listArea.innerHTML='<p role="status">Загружаю список…</p>';
  const gen=++S.gen;
+ S.flightKey=key;
  S.flight=(async()=>{
   try{
-   const [data]=await Promise.all([rpc('markdown_list_v1',{p_search:S.search||null,p_filter:S.filter,p_limit:60,p_offset:0}),loadImportStatus(false)]);
+   const list=sold
+    ?rpc('markdown_sold_list_v1',{p_search:S.search||null,p_month:S.soldMonth?S.soldMonth+'-01':null,p_limit:pageSize,p_offset:S.offset})
+    :rpc('markdown_list_v1',{p_search:S.search||null,p_filter:S.filter,p_limit:pageSize,p_offset:0});
+   const [data]=await Promise.all([list,loadImportStatus(false)]);
    if(gen!==S.gen)return false;
-   S.rows=Array.isArray(data?.rows)?data.rows:[];S.stats=data?.stats||{};S.total=n(data?.total);S.loadedAt=Date.now();
+   S.total=n(data?.total);
+   if(sold&&S.offset>0&&S.offset>=S.total){
+    S.offset=Math.max(0,Math.floor((S.total-1)/pageSize)*pageSize);
+    return load(true);
+   }
+   S.rows=Array.isArray(data?.rows)?data.rows:[];
+   if(sold){S.stats={...S.stats,sold:n(data?.sold_total)};S.months=Array.isArray(data?.months)?data.months:[]}
+   else S.stats=data?.stats||{};
+   S.loadedAt=Date.now();S.loadedKey=key;
    if(active())render();else updateNavDot();
    return true;
   }catch(e){
    console.error(V,e);
-   if(active()&&root)root.innerHTML='<div class="page-title">🏷️ Уценка</div><div class="card" style="color:#991B1B"><b>Не удалось загрузить уценку.</b><br>'+esc(e?.message||e)+'</div>';
+   if(gen===S.gen&&active()&&root){
+    if(S.loadedAt){
+     S.rows=[];S.total=0;S.loadedKey='';
+     render();
+     $('md-list').innerHTML='<p role="status">Не удалось обновить список. Повторите выбор фильтра.</p>';
+    }
+    else root.innerHTML='<div class="page-title">Уценка</div><div class="card" style="color:#991B1B"><b>Не удалось загрузить уценку.</b><br>'+esc(e?.message||e)+'</div>';
+   }
    return false;
-  }finally{S.flight=null}
+  }finally{if(gen===S.gen)S.flight=null}
  })();
  return S.flight;
 }

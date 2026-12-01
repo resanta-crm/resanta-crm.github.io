@@ -51,12 +51,12 @@ function css(){
  ].join('');
  document.head.appendChild(style);
 }
-function kpi(title,val,note){return '<div class="vb360-kpi"><span>'+esc(title)+'</span><b>'+esc(val)+'</b><span>'+esc(note||'')+'</span></div>'}
+function kpi(title,val){return '<div class="vb360-kpi"><span>'+esc(title)+'</span><b>'+esc(val)+'</b></div>'}
 function rowTitle(x){return x.source_state==='not_in_physical_snapshot'?'Нет в физическом файле 1С':x.source_state==='not_in_cost_report'?'Нет в файле себестоимости':'Оба источника найдены'}
 function render(){
  const root=$(ID);if(!root)return;
  const d=state.data;
- if(root.querySelector('details')?.open)state.detailsOpen=true;
+ if(root.querySelector('[data-vb360-comparison]')?.open)state.detailsOpen=true;
  if(!d){root.innerHTML='<div class="vb360-sub">'+esc(state.error||'Сверяю физический склад Витебск с отдельным отчётом себестоимости…')+'</div>';return}
  const fac=num(d.norm_factor)||0,exp=num(d.expense_cost_byn),opening=num(d.opening_cost_byn);
  const formula='MAX(0; '+money(opening)+' − '+money(exp)+' × '+qty(fac)+') = '+money(d.sn_overlimit_byn);
@@ -65,39 +65,35 @@ function render(){
  '<div><b>'+(x.physical_onhand==null?'Нет данных':esc(qty(x.physical_onhand)))+'</b><small>Физический</small></div>'+
  '<div>'+esc(qty(x.cost_report_closing_qty))+'<small>Отчёт себес.</small></div>'+
  '<div><b>'+esc(rowTitle(x))+'</b><small>'+esc(x.unit_cost_byn==null?'Стоимость неизвестна':money(x.unit_cost_byn)+' /шт.')+'</small></div></div>').join('');
- root.innerHTML='<div class="vb360-head"><div><h3>Склад Витебск 360°</h3><div class="vb360-sub">Только физический склад «Витебск» · снимок '+esc(day(d.stock_date))+' · данные 1С</div></div><button data-vb360-refresh>↻ Проверить источники</button></div>'+
- '<div class="vb360-kpis">'+kpi('На руках',qty(d.onhand_qty)+' шт.','Физический остаток')+
- kpi('Свободно',qty(d.free_qty)+' шт.','Доступно к отгрузке')+
- kpi('Резерв',qty(d.reserve_qty)+' шт.','Отдельно от свободного')+
- kpi('Другие ограничения',qty(d.other_unavailable_qty)+' шт.','Не приписываем к резерву')+'</div>'+
- '<div class="vb360-info"><b>Месячная норма · '+esc(day(d.cost_month))+'</b>'+
- '<div class="vb360-formula">'+esc(formula)+'</div>'+
- '<div class="vb360-sub">Начальный остаток и расход взяты из отчёта 1С по себестоимости за '+esc(day(d.cost_date))+
- '. Коэффициент месяца: ×'+esc(qty(fac))+'. Остаток по себестоимости: '+esc(money(d.closing_cost_byn))+
- '. Эти деньги не складываются с физическим количеством SKU и не считаются текущей рыночной стоимостью.</div></div>'+
- '<div class="vb360-warn"><b>Сверка двух источников: '+esc(d.unmatched_sku)+' SKU без однозначного соответствия</b>'+
- ' · из них '+esc(d.cost_skus_not_in_physical_positive)+' имеют положительное количество в отчёте себестоимости.'+
- ' Их физическое количество неизвестно — не подставляем ноль и не включаем в автозаказ.'+
- '<div class="vb360-sub">Складской файл: '+esc(d.stock_rows)+' SKU · файл себестоимости: '+esc(d.cost_rows)+' SKU. Чехов (справочно): '+esc(day(d.chekhov_date_reference_only))+'.</div></div>'+
- (inv?'<div class="vb360-info"><b>Открытая инвентаризация</b> · '+esc(day(inv.started_at))+
- ' · исходный остаток '+esc(day(inv.stock_report_date))+' · '+esc(inv.sku_count)+' SKU, '+esc(qty(inv.stock_onhand))+
- ' шт. <div class="vb360-sub">Физическая база инвентаризации зафиксирована на дату старта. Новый снимок от '+esc(day(d.stock_date))+' не заменяет её.</div></div>':'')+
- '<details '+(state.detailsOpen?'open':'')+'><summary><b>Сопоставление SKU · '+esc(d.unmatched_sku)+' расхождений</b></summary>'+
+ const help=window.crmWorkspaceHelp;
+ const stockNote='Физический склад «Витебск» по данным 1С. Снимок от '+esc(day(d.stock_date))+'.';
+ const monthNote='<p>'+esc(day(d.cost_month))+' · '+esc(formula)+'</p><p>Начальный остаток и расход взяты из отчёта 1С по себестоимости за '+esc(day(d.cost_date))+
+  '. Коэффициент месяца ×'+esc(qty(fac))+'. Остаток по себестоимости '+esc(money(d.closing_cost_byn))+'.</p>';
+ const comparison='<p>Без однозначного соответствия '+esc(d.unmatched_sku)+' SKU. Из них '+esc(d.cost_skus_not_in_physical_positive)+' с положительным остатком в отчёте себестоимости.</p>'+
+  '<p>Физический остаток этих позиций неизвестен. Они исключены из автозаказа.</p>'+
+  '<p>Складской файл · '+esc(d.stock_rows)+' SKU. Себестоимость · '+esc(d.cost_rows)+' SKU. Чехов · '+esc(day(d.chekhov_date_reference_only))+'.</p>';
+ const inventory=inv?help('Инвентаризация',
+  'Начата '+esc(day(inv.started_at))+'. Исходный снимок '+esc(day(inv.stock_report_date))+' · '+esc(inv.sku_count)+' SKU, '+esc(qty(inv.stock_onhand))+' шт. В пересчёте используется снимок на дату старта.'):'';
+ const approval=state.approval?.approval_id?'<p>'+esc(day(state.approval.approved_at))+' · '+esc(state.approval.sku_count)+' SKU · '+esc(qty(state.approval.units))+' шт. · '+esc(money(state.approval.cost_byn))+
+  '.</p><p>Снимок на '+esc(day(state.approval.stock_report_date))+'. '+(state.approval.stock_report_date!==d.stock_date?'Снимок изменился, требуется новое согласование.':'Снимок совпадает с текущим.')+'</p>':
+  '<p>Согласованного проекта пока нет.</p>';
+ root.innerHTML='<div class="vb360-head"><div class="crm-workspace-heading"><h3>Склад Витебск</h3>'+
+  help('Снимок физического склада',stockNote)+help('Месячная норма',monthNote)+
+  help('Сверка двух источников',comparison)+inventory+
+  help('Последний согласованный автозаказ',approval+'<p>Согласование сохраняет проект в CRM. Отправка в 1С и Чехов выполняется отдельно.</p>')+
+  '</div><button data-vb360-refresh>Проверить источники</button></div>'+
+ '<div class="vb360-kpis">'+kpi('На руках',qty(d.onhand_qty)+' шт.')+
+ kpi('Свободно',qty(d.free_qty)+' шт.')+kpi('Резерв',qty(d.reserve_qty)+' шт.')+
+ kpi('Другие ограничения',qty(d.other_unavailable_qty)+' шт.')+'</div>'+
+ '<details data-vb360-comparison '+(state.detailsOpen?'open':'')+'><summary><b>Сопоставление SKU · '+esc(d.unmatched_sku)+' расхождений</b></summary>'+
  '<div class="vb360-controls"><button data-vb360-mode="unmatched" class="'+(state.mode==='unmatched'?'vb360-active':'')+'">Только расхождения</button>'+
  '<button data-vb360-mode="all" class="'+(state.mode==='all'?'vb360-active':'')+'">Все SKU</button>'+
  '<input data-vb360-search placeholder="Артикул или товар" value="'+esc(state.search)+'"><button data-vb360-find>Найти</button></div>'+
  '<div class="vb360-list">'+(paged||'<div class="vb360-sub">Нет товаров по фильтру.</div>')+'</div>'+
  '<div class="vb360-controls"><span class="vb360-sub">Показано '+(d.rows||[]).length+' из '+esc(d.total)+
  ' · неизвестный остаток ≠ 0</span><button data-vb360-prev '+(state.offset<=0?'disabled':'')+'>←</button>'+
- '<button data-vb360-next '+(state.offset+(d.rows||[]).length>=Number(d.total)?'disabled':'')+'>→</button></div></details>'+
- '<div class="vb360-sub">Автозаказ — только проект для согласования. В 1С и на склад Чехова ничего автоматически не отправляется.</div>'+
- (state.approval?.approval_id?'<div class="vb360-info"><b>Последний согласованный автозаказ</b> · '+esc(day(state.approval.approved_at))+
- ' · '+esc(state.approval.sku_count)+' SKU · '+esc(qty(state.approval.units))+' шт. · '+esc(money(state.approval.cost_byn))+
- '. Снимок Витебска: '+esc(day(state.approval.stock_report_date))+
- (state.approval.stock_report_date!==d.stock_date?' · <b>Снимок изменился, необходимо новое согласование.</b>':' · совпадает с текущим')+
- '. Отправка в 1С: <b>не выполнялась автоматически</b>.</div>':
- '<div class="vb360-info">Согласованного проекта автозаказа пока нет. CRM не отправляет товар в 1С и Чехов без отдельного действия руководителя.</div>');
- root.querySelector('details')?.addEventListener('toggle',e=>{state.detailsOpen=e.currentTarget.open});
+ '<button data-vb360-next '+(state.offset+(d.rows||[]).length>=Number(d.total)?'disabled':'')+'>→</button></div></details>';
+ root.querySelector('[data-vb360-comparison]')?.addEventListener('toggle',e=>{state.detailsOpen=e.currentTarget.open});
  root.querySelector('[data-vb360-refresh]')?.addEventListener('click',()=>load(true));
  root.querySelectorAll('[data-vb360-mode]').forEach(b=>b.addEventListener('click',()=>{state.mode=b.dataset.vb360Mode;state.offset=0;load(true)}));
  root.querySelector('[data-vb360-find]')?.addEventListener('click',()=>{state.search=root.querySelector('[data-vb360-search]')?.value.trim()||'';state.offset=0;load(true)});
@@ -122,9 +118,9 @@ async function load(force=false){
 }
 function mount(){
  if(!isBoss())return;
- const host=$('wc-v23620'),tabs=host?.querySelector('.wc-tabs');if(!host||!tabs)return;
+ const host=$('wc-workspace-vitebsk');if(!host)return;
  let root=$(ID);
- if(!root){css();root=document.createElement('section');root.id=ID;tabs.before(root);state.data=null;state.last=0;load(true)}
+ if(!root){css();root=document.createElement('section');root.id=ID;host.append(root);load(false)}
  else if(state.data&&!root.querySelector('.vb360-kpis'))render();
 }
 function explanation(r,data,kind){
