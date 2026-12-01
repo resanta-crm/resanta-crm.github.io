@@ -39,7 +39,7 @@ async function call(body){
 function css(){
  if(document.getElementById('tm266-css'))return;
  const s=document.createElement('style');s.id='tm266-css';s.textContent=[
- '#tr14-panel [data-tm266-container]:not([data-tm266-explicit]){display:none!important}',
+ '#tr14-panel [data-tm266-container]{display:none!important}',
  '.tm266{margin:12px 0 0;border:1px solid var(--border);background:var(--bg);border-radius:12px;padding:14px;color:var(--text);font-family:inherit}',
  '.tm266 *{box-sizing:border-box}.tm266 h3{margin:0;font-size:16px;color:var(--text)}.tm266 h4{font-size:15px;color:var(--text);margin:0 0 9px}',
  '.tm266 header{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px}',

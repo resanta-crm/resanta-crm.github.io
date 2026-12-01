@@ -188,8 +188,9 @@ const resourceLoaders={
 };
 
 function pageNeeds(page){
-  if(page==='dashboard')return['tasks','visits','routes','absences'];
-  if(page==='tasks')return['tasks','absences'];
+  const taskWorkspace=window.RESANTA_TASKS_ROUTE_V4?.preserveHistory?.();
+  if(page==='dashboard')return taskWorkspace?['visits','routes','absences']:['tasks','visits','routes','absences'];
+  if(page==='tasks')return taskWorkspace?['visits','routes','absences']:['tasks','absences'];
   if(page==='visits')return['visits','routes','tasks','absences'];
   if(page==='my-routes'||page==='route'||page==='routes-boss')return['routes','visits','tasks','absences'];
   if(page==='alerts')return['tasks','partial','absences'];
@@ -335,7 +336,7 @@ async function ensurePage(page,epoch){
     setTimeout(()=>{if(activePage()===page){try{window.renderAbsenceDecorationsV22732?.();}catch(_){}}},0);
     return;
   }
-  pageLoading(page,'Подтягиваю свежие данные…');
+  if(!['dashboard','tasks'].includes(page)||!window.RESANTA_TASKS_ROUTE_V4?.preserveHistory?.())pageLoading(page,'Подтягиваю свежие данные…');
   // User request bypasses low-priority queue. Background worker is max one,
   // therefore user data gets its own immediate network slot.
   await Promise.allSettled(missing.map(n=>fetchFresh(n)));
@@ -467,8 +468,8 @@ async function warmDashboard(){
   // SINGLE RENDER CORE: persisted snapshot first, then one fresh batch.
   await hydrateCore();if(!sameActor(scope))return;
   if(activePage()==='dashboard')try{window.crmSingleRenderRequestV227327?.('dashboard',{reason:'core-cache',delay:20});}catch(_){}
-  // Reduce simultaneous dashboard RPC pressure on PostgREST after login.
-  for(const name of ['tasks','visits','routes','absences']){
+  // Keep the legacy navigation indicators warm after the active page's sources.
+  for(const name of new Set([...pageNeeds('dashboard'),'tasks'])){
     if(!sameActor(scope))return;await fetchFresh(name);
     await waitTurn(120);
   }

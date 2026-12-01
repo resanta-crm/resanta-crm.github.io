@@ -2629,16 +2629,22 @@ install();
     if(!MANAGERS.includes(manager)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<todayM()||!clientId)
       throw new Error('Выберите менеджера, клиента и дату начиная с сегодняшнего дня');
     installBossUi();
-    const c=(allClients||[]).find(c=>String(c.id)===clientId&&activeClientM(c)&&normM(c.manager_name)===normM(manager));
+    if([0,6].includes(new Date(date+'T12:00:00Z').getUTCDay()))throw new Error('Выберите рабочий день');
+    const c=(allClients||[]).find(c=>String(c.id)===clientId&&activeClientM(c)&&!c.to_delete&&normM(c.manager_name)===normM(manager));
     if(!c)throw new Error('Клиент больше не закреплён за выбранным менеджером');
-    const city=String(c.city||c.region||'').trim();
+    await window.crmRouteCatalogV3?.load?.().catch(()=>null);
+    const matches=getPlans(manager).filter(p=>normM(p.assigned_manager)===normM(manager)&&
+      (!request.pointKey||pointId(p)===request.pointKey)&&p.linked.some(x=>String(x.client.id)===clientId));
+    if(matches.length>1)throw new Error('У клиента несколько ТТ. Выберите точный адрес в ручном редакторе.');
+    const plan=matches[0];
+    if(!plan)throw new Error('Торговая точка не найдена в актуальном перечне маршрута');
+    const city=String(plan.route_city||c.city||'').trim();
     if(!city)throw new Error('У клиента не указан город');
-    const {data:day,error}=await db.from('route_plans').select('id,city,is_office_day,is_network_point,removed,client_id,linked_client_ids,physical_point_id,physical_point_key').eq('manager_name',manager).eq('visit_date',date).limit(100);
+    const {data:day,error}=await db.from('route_plans').select('id,city,is_office_day,is_network_point,removed,review_status,client_id,linked_client_ids,physical_point_id,physical_point_key').eq('manager_name',manager).eq('visit_date',date).limit(100);
     if(error)throw error;
     const active=(day||[]).filter(r=>!r.removed);
     const cityKey=window.RESANTA_ROUTE_AI_ACTION_V1?.cityKey||normM;
-    const containsClient=r=>String(r.client_id||'')===clientId||Array.isArray(r.linked_client_ids)&&r.linked_client_ids.map(String).includes(clientId);
-    if(active.length&&!active.some(r=>!r.is_office_day&&(cityKey(r.city)===cityKey(city)||containsClient(r))))
+    if(active.length&&!active.some(r=>!r.is_office_day&&r.review_status!=='rejected'&&cityKey(r.city)===cityKey(city)))
       throw new Error('На эту дату запланирована поездка в другой город. Выберите другой день.');
     if(!active.length&&!request.allowNewDay)
       throw new Error('Маршрут дня изменился. Выберите актуальную дату.');
@@ -2649,10 +2655,6 @@ install();
     state.aiFocus=null;
     await loadEditor();
     if(state.loading||document.getElementById('mrl-editor')?.style.display==='none')throw new Error('Редактор не открылся. Повторите');
-    const matches=getPlans(manager).filter(p=>p.linked.some(x=>String(x.client.id)===clientId));
-    if(matches.length>1)throw new Error('У клиента несколько ТТ. Выберите точный адрес в ручном редакторе.');
-    const plan=matches[0];
-    if(!plan)throw new Error('Клиент не найден в актуальном перечне маршрута');
     const selectionKey=pointId(plan),old=state.selected.has(selectionKey);
     if(!old&&state.selected.size+state.networkSelected.size>=MAX_POINTS)
       throw new Error('В выбранном дне уже '+MAX_POINTS+' точек. Выберите другой день.');

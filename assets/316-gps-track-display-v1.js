@@ -34,7 +34,7 @@ function segments(payload){
 }
 function reportNear(point){
  if(point.state!=='report_nearby')return null;
- return {cls:'st-ok',title:'Отчёт о визите записан',note:'GPS-отметка в пределах допуска · '+Math.round(Number(point.report_distance_to_tt))+' м'};
+ return {cls:'st-ok',title:'✅ Визит подтверждён',note:'Отчёт и GPS-отметка · '+Math.round(Number(point.report_distance_to_tt))+' м от торговой точки'};
 }
 w.crmGpsTrackDisplayV1={segments,reportNear};
 })(window);

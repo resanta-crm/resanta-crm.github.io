@@ -161,7 +161,10 @@ test('future-month proposal shows the closed baseline and applies amounts only t
  x.fire('change','[data-trmot-month]',{value:'2026-12'});await tick();
  x.fire('click','[data-trmot-calc]');await tick();
  assert.deepEqual(x.calls.find(c=>c.name==='triovist_ai_demand_preview_v20261105').args,{p_month:'2026-12-01'});
- assert.match(x.body.innerHTML,/декабрь 2025 и октябрь 2026/);
+ assert.match(x.body.innerHTML,/декабрь 2025.*октябрь 2026 · последний закрытый месяц/);
+ assert.match(x.body.innerHTML,/Расчётная база с сезонностью/);
+ assert.match(x.body.innerHTML,/Рост \+10%/);
+ assert.match(x.body.innerHTML,/aria-label="Откуда взялась сумма для Александренко"/);
  x.fire('click','[data-trmot-use]');await tick();
  assert.match(x.body.innerHTML,/value="304112\.95"/);
  x.fire('change','[data-trmot-month]',{value:'2026-11'});await tick();

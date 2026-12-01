@@ -44,6 +44,34 @@
 #sales360-root .s360-compare-card>span{display:block;font-size:15px;line-height:1.4}
 #sales360-root .s360-client-periods{margin-bottom:12px}
 
+#sales360-root .s360-branch-channels table{width:100%;min-width:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#sales360-root .s360-branch-channels :is(th,td){padding:.55rem .65rem;text-align:right;border-bottom:1px solid var(--border,#dce4ee)}
+#sales360-root .s360-branch-channels th:first-child{text-align:left}
+#sales360-root .s360-branch-channels thead{color:var(--sub,#64748b)}
+#sales360-root .s360-branch-channels thead small{display:block;font-weight:400}
+#sales360-root .s360-branch-channels tbody tr:last-child{font-weight:700;background:var(--bg,#f4f7fb)}
+#sales360-root .s360-product-comparison :is(.s360-product-columns,summary,.s360-product-row){display:grid;grid-template-columns:minmax(0,1.8fr) repeat(3,minmax(0,1fr));align-items:center;gap:.55rem;padding:.65rem}
+#sales360-root .s360-product-comparison .s360-product-level{margin-left:0;margin-right:0}
+#sales360-root .s360-product-comparison summary b::before{content:"▸ ";color:var(--a,#185fa5)}
+#sales360-root .s360-product-comparison details[open]>summary b::before{content:"▾ "}
+#sales360-root .s360-product-comparison :is(.s360-product-columns,.s360-product-metric){text-align:right;font-variant-numeric:tabular-nums}
+#sales360-root .s360-product-comparison .s360-product-columns>span:first-child{text-align:left}
+#sales360-root .s360-product-comparison small{display:block;font-weight:400;color:var(--sub,#64748b)}
+#sales360-root .s360-product-comparison .s360-product-caption{display:none}
+#sales360-root .s360-product-comparison .s360-product-row{border-top:1px solid var(--border,#dce4ee)}
+@media(max-width:680px){
+ #sales360-root .s360-branch-channels table{table-layout:fixed}
+ #sales360-root .s360-branch-channels :is(th,td){padding:.45rem .22rem;font-size:.81rem;white-space:normal;overflow-wrap:anywhere}
+ #sales360-root .s360-branch-channels thead th:first-child{width:26%}
+ #sales360-root .s360-branch-channels thead th:last-child{width:18%}
+ #sales360-root .s360-branch-channels thead small{font-size:.68rem;white-space:normal}
+ #sales360-root .s360-product-comparison .s360-product-columns{display:none}
+ #sales360-root .s360-product-comparison :is(summary,.s360-product-row){grid-template-columns:repeat(3,minmax(0,1fr));gap:.3rem}
+ #sales360-root .s360-product-comparison :is(summary,.s360-product-row)>:first-child{grid-column:1/-1}
+ #sales360-root .s360-product-comparison .s360-product-metric{text-align:left;font-size:.84rem}
+ #sales360-root .s360-product-comparison .s360-product-caption{display:block}
+}
+
 .s360-month-dialog .s360-btn{border:1px solid var(--border,#dce4ee);border-radius:8px;background:var(--card,#fff);color:var(--text);padding:9px 12px;min-height:44px;font:inherit;cursor:pointer}
 .s360-month-dialog .s360-btn.primary{background:var(--a,#185fa5);color:#fff;border-color:var(--a,#185fa5);font-weight:650}
 .s360-month-dialog .s360-btn:disabled{opacity:.45;cursor:default}

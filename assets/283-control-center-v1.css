@@ -93,9 +93,9 @@
 /* Home-only presentation candidate: existing data, routing and calculations stay intact. */
 #control-center-v1 .cc-metrics{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
 #control-center-v1 .cc-plan{gap:10px;border-color:#b7cbe7;background:var(--card,#fff)}
-#control-center-v1 .cc-plan .cc-plan-percent{font-size:48px;line-height:1.05;letter-spacing:-2px;color:var(--a,#185fa5)}
-#control-center-v1 .cc-plan .cc-plan-unknown{font-size:28px;letter-spacing:0}
-#control-center-v1 .cc-metrics .cc-stat:not(.cc-plan) strong{font-size:clamp(20px,1.8vw,28px);line-height:1.2}
+#control-center-v1 .cc-metrics .cc-stat{grid-template-rows:minmax(2em,auto) minmax(2.2rem,auto) 1.4em;align-items:center;text-align:center;gap:4px}
+#control-center-v1 .cc-metrics .cc-stat strong{font-size:clamp(20px,1.8vw,28px);line-height:1.2;letter-spacing:-.4px}
+#control-center-v1 .cc-plan .cc-plan-percent{color:var(--a,#185fa5)}
 #control-center-v1 .cc-stat>span,#control-center-v1 .cc-stat small,#control-center-v1 .cc-muted{font-size:14px}
 #control-center-v1 .cc-btn,#control-center-v1 .cc-link,#control-center-v1 select{font-size:14px;min-height:44px}
 #control-center-v1 .cc-route-panel>details{display:none}
@@ -136,5 +136,5 @@
 #control-center-v1 button.cc-bar-row .cc-chart-track{display:block;height:15px;background:var(--bg);margin:0}
 
 #control-center-v1 .cc-plan-card{position:relative;display:grid;min-width:0}
-#control-center-v1 .cc-plan-card .cc-plan{padding-right:44px}
+#control-center-v1 .cc-plan-card .cc-plan>span{padding-inline:22px}
 #control-center-v1 .cc-plan-card>.crm-workspace-help{position:absolute;top:8px;right:8px}

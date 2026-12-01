@@ -63,7 +63,7 @@ test('monthly planner exposes the selected day editor for office and field plann
  assert.doesNotMatch(ctx.dashboard.innerHTML,/data-action="period"/);
  ctx.change('manager','Руднев');
  ctx.click('day',{date:'2026-11-23'});
- assert.match(ctx.dashboard.innerHTML,/Отметить офисный день/);
+ assert.match(ctx.dashboard.innerHTML,/data-manager="Руднев" disabled>Офисный день/);
  assert.match(ctx.dashboard.innerHTML,/data-action="edit-day"/);
  ctx.click('edit-day',{date:'2026-11-23'});
  assert.deepEqual(ctx.opened,[['2026-11-23','Руднев']]);

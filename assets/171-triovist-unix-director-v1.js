@@ -121,7 +121,7 @@ function mount(){
 function show(v){
  const root=mount();
  const visible=String(!!v);
- if(root&&root.dataset.visible!==visible){root.dataset.visible=visible;mountMarketWork(v?root:null)}
+ if(root)root.dataset.visible=visible;
  const back=get('tr14-unix-back');
  if(back)back.dataset.visible=String(triActive()&&!v);
 }
@@ -143,20 +143,15 @@ function people(m){
  (rows?'<table class="ux-manager-table"><thead><tr><th scope="col">Менеджер</th><th scope="col">Продажи</th><th scope="col">Выполнение</th></tr></thead><tbody>'+
  rows+'</tbody></table>':'<p class="ux-state">Нет продаж менеджеров за выбранный месяц.</p>')+'</section>';
 }
-function mountMarketWork(root){
- window.RESANTA_TRIOVIST_MARKET_AI_V1?.mountSummary(root?.querySelector('[data-ux-market-work]'));
-}
 function render(){
  const root=mount();if(!root)return false;
- const marketWork='<section class="tm266 tm266-summary" data-ux-market-work aria-label="Работа по позициям 21vek"></section>';
  const m=compute(S.sales),current=S.month===thisMonth();
  const toolbar='<div class="ux-toolbar"><h2 class="ux-brand">Триовист</h2><div class="ux-meta">'+
  '<input aria-label="Месяц отчёта" type="month" data-ux-month max="'+E(thisMonth())+'" value="'+E(S.month)+'">'+
  (current?help('period','О сравнении текущего месяца','Текущий месяц не завершён. С полным прошлогодним месяцем его можно сравнить только справочно.'):'')+
  '</div></div>';
  if(!m){
-  root.innerHTML=toolbar+'<div class="ux-state" role="status">Продажи 1С пока не подтверждены. '+E(S.error)+'</div>'+marketWork;
-  mountMarketWork(root);
+  root.innerHTML=toolbar+'<div class="ux-state" role="status">Продажи 1С пока не подтверждены. '+E(S.error)+'</div>';
   return false;
  }
  const planNote=m.plan>0?'Выполнение '+execution(m.current,m.plan):'Выполнение плана недоступно';
@@ -165,8 +160,7 @@ function render(){
  tile('Год к году',current?'Не считаем':percent(m.yoy),help('yoy','О сравнении год к году',
   current?'Месяц ещё не закрыт':'Сопоставимые полные месяцы · '+S.month.slice(0,4)+' и '+(Number(S.month.slice(0,4))-1)))+
  tile('План месяца',m.plan===null?'Не задан':money(m.plan),help('plan','Выполнение плана месяца',planNote))+
- '</div>'+marketWork+people(m);
- mountMarketWork(root);
+ '</div>'+people(m);
  return true;
 }
 // A single-flight key includes the user identity and report month: never share data across scopes.

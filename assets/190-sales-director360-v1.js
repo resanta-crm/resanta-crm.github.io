@@ -971,7 +971,7 @@ function selectedProductHtml(client,annual){
  }).join('');
  return '<div class="s360-products"><h3>Группы → подгруппы → SKU · было / стало</h3>'+content+'</div>';
 }
-function branchProductDrill(products,firstValue,secondValue){
+function branchProductDrill(products,firstValue,secondValue,sameSpan){
  const groups=new Map();
  for(const product of products){
   if(!groups.has(product.category))groups.set(product.category,new Map());
@@ -979,17 +979,26 @@ function branchProductDrill(products,firstValue,secondValue){
   if(!subgroups.has(product.subgroup))subgroups.set(product.subgroup,[]);
   subgroups.get(product.subgroup).push(product);
  }
- const scopedTotals=items=>[firstValue,secondValue].map((total,i)=>total==null?'—':money(items.reduce((sum,row)=>
-  sum+num(i===0?row.current_revenue:row.previous_revenue),0))).map(esc).join(' / ');
+ const measures=(items,field,total)=>total==null?null:items.reduce((sum,row)=>sum+num(row[field]),0);
+ const period=(name,revenue,qty)=>'<span class="s360-product-metric"><small class="s360-product-caption">'+name+'</small>'+
+  '<strong>'+esc(moneyOrDash(revenue))+'</strong>'+(qty==null?'':'<small>'+esc(fmt(qty))+' шт.</small>')+'</span>';
+ const values=items=>{
+  const current=measures(items,'current_revenue',firstValue),previous=measures(items,'previous_revenue',secondValue);
+  const delta=current==null||previous==null||!sameSpan?null:Math.round((current-previous)*100)/100;
+  const growth=delta!=null&&previous>0?(delta>0?'+':'')+fmt(delta/previous*100)+'%':'';
+  return period('Период 1',current,measures(items,'current_qty',firstValue))+
+   period('Период 2',previous,measures(items,'previous_qty',secondValue))+
+   '<span class="s360-product-metric"><small class="s360-product-caption">Изменение</small><strong>'+
+   esc(delta==null?'—':(delta>0?'+':'')+money(delta))+'</strong>'+(growth?'<small>'+esc(growth)+'</small>':'')+'</span>';
+ };
  return '<div class="s360-products"><div class="s360-head-actions"><h3>Товарные группы</h3>'+
-  help('Как открыть артикулы','Выберите группу и подгруппу. Суммы показаны в порядке выбранных периодов.')+'</div>'+
-  ([...groups].map(([group,subgroups])=>'<details class="s360-product-level"><summary><b>'+esc(group)+'</b><span>'+
-   scopedTotals([...subgroups.values()].flat())+'</span></summary>'+[...subgroups].map(([subgroup,items])=>
-    '<details class="s360-product-level"><summary><b>'+esc(subgroup)+'</b><span>'+scopedTotals(items)+'</span></summary>'+
-    items.map(row=>'<div class="s360-product-item"><div><b>'+esc(row.product)+'</b><small>'+esc(row.sku||'Артикул не указан')+'</small></div><div>'+
-     [1,2].map(pos=>{const amount=pos===1?row.current_revenue:row.previous_revenue,qty=pos===1?row.current_qty:row.previous_qty;
-      return '<span>Период '+pos+' · '+esc(moneyOrDash(amount))+(qty==null?'':' · '+esc(fmt(qty))+' шт.')+'</span>';
-     }).join('')+'</div></div>').join('')+'</details>').join('')+'</details>').join('')||
+  help('Как открыть артикулы','Выберите группу и подгруппу. Изменение считаем для сопоставимых полных периодов.')+'</div>'+
+  (groups.size?'<div class="s360-product-comparison"><div class="s360-product-columns"><span>Товар</span><span>Период 1</span><span>Период 2</span><span>Изменение</span></div>'+
+   [...groups].map(([group,subgroups])=>'<details class="s360-product-level"><summary><b>'+esc(group)+'</b>'+
+    values([...subgroups.values()].flat())+'</summary>'+[...subgroups].map(([subgroup,items])=>
+     '<details class="s360-product-level"><summary><b>'+esc(subgroup)+'</b>'+values(items)+'</summary>'+
+     items.map(row=>'<div class="s360-product-row"><div><b>'+esc(row.product)+'</b><small>'+esc(row.sku||'Артикул не указан')+'</small></div>'+
+      values([row])+'</div>').join('')+'</details>').join('')+'</details>').join('')+'</div>':
    '<p class="s360-muted">'+(firstValue==null&&secondValue==null?'Пока нет подтверждённых срезов 1С.':'За подтверждённые периоды движения товара не было.')+'</p>')+'</div>';
 }
 function branchClientDetail(detail){
@@ -1015,7 +1024,7 @@ function branchClientDetail(detail){
   '<button type="button" class="s360-btn" data-s360-client-close>К списку клиентов</button></div></div>'+
   '<div class="s360-tabs s360-client-tabs" role="tablist" aria-label="Разделы клиента">'+tabs.map(([key,label])=>
    '<button type="button" role="tab" aria-selected="'+(state.clientTab===key)+'" class="s360-btn'+(state.clientTab===key?' active':'')+'" data-s360-client-tab="'+key+'">'+label+'</button>').join('')+'</div>'+
-  '<div role="tabpanel">'+totals+(state.clientTab==='products'?branchProductDrill(detail.products,firstValue,secondValue):state.clientTab==='months'?table:'')+'</div></div>';
+  '<div role="tabpanel">'+totals+(state.clientTab==='products'?branchProductDrill(detail.products,firstValue,secondValue,sameSpan):state.clientTab==='months'?table:'')+'</div></div>';
 }
 function clientDetailHtml(detail){
  if(!detail?.client)return'';

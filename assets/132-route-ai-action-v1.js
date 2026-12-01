@@ -4,14 +4,19 @@
 (function(){
 'use strict';
 if(window.RESANTA_ROUTE_AI_ACTION_V1)return;
-const VERSION='route-ai-action-1.0.0',ID='route-ai-action-dialog-v1',DAY_LIMIT=20;
+const VERSION='route-ai-action-1.1.0',ID='route-ai-action-dialog-v1',DAY_LIMIT=20;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key=v=>String(v||'').trim().toLocaleLowerCase('ru-RU').replace(/\s+/g,' ');
 const cityKey=value=>key(value).replace(/ё/g,'е')
- .replace(/^(?:г(?:ород)?|гп|аг(?:рогородок)?|п(?:ос[её]лок)?|д(?:еревня)?|с(?:ело)?)\.?\s+/iu,'').trim();
+ .replace(/^(?:г(?:ород)?|гп|аг(?:рогородок)?|п(?:ос[её]лок)?|д(?:еревня)?|с(?:ело)?)(?:\.\s*|\s+)/iu,'').trim();
 const boss=()=>{try{return currentProfile?.role==='boss'}catch(_){return false}};
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const plusDays=(date,count)=>{const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+count);return d.toISOString().slice(0,10)};
+const inMinsk={timeZone:'Europe/Minsk'};
+const dayLabel=new Intl.DateTimeFormat('ru-RU',{...inMinsk,weekday:'short',day:'numeric',month:'long'});
+const monthLabel=new Intl.DateTimeFormat('ru-RU',{...inMinsk,month:'long',year:'numeric'});
+const atNoon=day=>new Date(day+'T12:00:00Z');
+const monthEnd=month=>{const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
 let busy=false,activeToken=0;
 function remove(){document.getElementById(ID)?.remove()}
 function routeClientIds(row){
@@ -35,25 +40,33 @@ async function routeDays(manager,start,end){
   if((data||[]).length<1000)return byDate;
  }
 }
-function candidates(client,byDate,start,end){
- const routes=[],empty=[],name=cityKey(client.city);
- if(!name)return [];
+async function absences(manager,start,end){
+ const {data,error}=await db.from('manager_absences').select('date_from,date_to,status')
+  .eq('manager_name',manager).lte('date_from',end).gte('date_to',start);
+ if(error)throw error;
+ return (data||[]).filter(row=>!['deleted','cancelled'].includes(row.status));
+}
+function candidates(client,byDate,start,end,unavailable=[]){
+ const routes=[],separate=[],name=cityKey(client.city);
+ if(!name)return {routes,separate};
  for(let date=start;date<=end;date=plusDays(date,1)){
+  if([0,6].includes(atNoon(date).getUTCDay())||unavailable.some(x=>x.date_from<=date&&x.date_to>=date))continue;
   const day=byDate.get(date)||[];
   if(day.some(r=>r.is_office_day))continue;
   if(!day.length){
-   const weekday=new Date(date+'T12:00:00Z').getUTCDay();
-   if(date>today()&&weekday!==0&&weekday!==6&&empty.length<7)empty.push({date,stopCount:0,newDay:true});
+   separate.push({date,newDay:true});
    continue;
   }
-  const already=day.some(r=>routeClientIds(r).includes(String(client.id)));
+  const inCity=day.filter(row=>row.review_status!=='rejected'&&cityKey(row.city)===name);
+  const already=inCity.some(r=>routeClientIds(r).includes(String(client.id))&&
+   (!client.physicalPointId||!r.physical_point_id||String(r.physical_point_id)===client.physicalPointId));
   const count=new Set(day.map(r=>String(r.physical_point_id||r.physical_point_key||r.client_id||r.id))).size;
-  if(already||count<DAY_LIMIT&&day.some(r=>cityKey(r.city)===name))
+  if(already||count<DAY_LIMIT&&inCity.length)
    routes.push({date,stopCount:count,already,draft:day.some(r=>r.approved!==true&&r.review_status!=='approved')});
  }
- return [...routes,...empty];
+ return {routes,separate};
 }
-function wrap(f,ym,clients,byDate,start,end){
+function wrap(f,ym,clients,byDate,start,end,searchEnd,unavailable){
  remove();
  const holder=document.createElement('div');holder.id=ID;
  let client=clients[0],dates=[];
@@ -70,12 +83,23 @@ function wrap(f,ym,clients,byDate,start,end){
   +'<div id="route-ai-action-message-v1" aria-live="polite"></div></div>';
  const dayRoot=holder.querySelector('[data-ai-dates]');
  function showDates(){
-  dates=candidates(client,byDate,start,end);
-  dayRoot.innerHTML=dates.length?'<label>День маршрута<select id="route-ai-pick-day-v1" class="form-input">'+
-   dates.map(d=>'<option value="'+esc(d.date)+'">'+esc(d.date)+' · '+(d.already?'Точка уже в маршруте':d.newDay?'Свободный день':
-    d.stopCount+' / '+DAY_LIMIT+' точек'+(d.draft?' · проект':''))+'</option>').join('')+
-   '</select></label><button type="button" data-ai-visit class="btn-primary">Открыть день в редакторе</button>':
-   '<p>'+esc(client.city?'Нет подходящих дней для города «'+client.city+'» в ближайшие три месяца.':'Укажите город торговой точки в её карточке.')+'</p>';
+  if(!cityKey(client.city)){dayRoot.innerHTML='<p>Укажите город торговой точки в её карточке.</p>';return;}
+  const {routes,separate}=candidates(client,byDate,start,end,unavailable);
+  const later=routes.length?[]:candidates(client,byDate,plusDays(end,1),searchEnd,unavailable).routes;
+  const existing=routes.length?routes:later;
+  dates=[...existing,...separate];
+  const period=monthLabel.format(atNoon(start));
+  const select=(label,items,id)=>'<label>'+esc(label)+'<select id="'+id+'" class="form-input">'+items.map(d=>
+   '<option value="'+esc(d.date)+'">'+esc(dayLabel.format(atNoon(d.date)))+' · '+esc(client.city)+
+   (d.newDay?'':' · '+(d.already?'Точка уже в маршруте':d.stopCount+' / '+DAY_LIMIT+' ТТ'+(d.draft?' · проект':'')))+
+   '</option>').join('')+'</select></label>';
+  dayRoot.innerHTML='<p><b>'+esc(f.manager)+' · '+esc(client.city)+'</b> · '+esc(period)+'</p>'+
+   (!routes.length?'<p>Подходящих поездок в этот город на '+esc(period)+' нет.</p>':'')+
+   (existing.length?select(later.length?'Ближайшие поездки следующего месяца':'Дни поездок в этот город',existing,'route-ai-pick-day-v1')+
+    '<button type="button" data-ai-visit="route-ai-pick-day-v1" class="btn-primary">Открыть маршрут</button>':'')+
+   (separate.length?'<details><summary>Запланировать отдельный выезд</summary>'+
+    '<div style="display:grid;gap:8px;margin-top:8px">'+select('Рабочий день',separate,'route-ai-new-day-v1')+
+    '<button type="button" data-ai-visit="route-ai-new-day-v1" class="btn-secondary">Открыть новый день</button></div></details>':'');
  }
  showDates();
  holder.querySelector('[data-ai-point]')?.addEventListener('change',e=>{client=clients[Number(e.target.value)];showDates();});
@@ -84,14 +108,15 @@ function wrap(f,ym,clients,byDate,start,end){
  function setMessage(t,bad){const root=holder.querySelector('#route-ai-action-message-v1');root.textContent=t;root.style.color=bad?'#991b1b':'#166534'}
  function setBusy(v){busy=v;holder.querySelectorAll('button,select,input').forEach(el=>el.disabled=v)}
  dayRoot.addEventListener('click',async e=>{
-  if(!e.target.closest('[data-ai-visit]')||busy)return;
-  const selected=holder.querySelector('#route-ai-pick-day-v1')?.value||'';
+  const button=e.target.closest('[data-ai-visit]');
+  if(!button||busy)return;
+  const selected=holder.querySelector('#'+button.dataset.aiVisit)?.value||'';
   const option=dates.find(d=>d.date===selected);
   if(!option){setMessage('Выберите дату поездки.',true);return;}
   setBusy(true);
   try{
    if(typeof window.resantaRouteAiPrepareV1!=='function')throw new Error('Ручной редактор маршрута ещё загружается');
-   await window.resantaRouteAiPrepareV1({manager:f.manager,date:selected,clientId:client.id,allowNewDay:option.newDay,
+   await window.resantaRouteAiPrepareV1({manager:f.manager,date:selected,clientId:client.id,pointKey:client.pointKey,allowNewDay:option.newDay,
     review:f.kind==='coverage'||option.already?null:{...f,audit_month:ym,selectedClientId:client.id}});
    remove();
   }catch(e){setMessage('Не удалось подготовить день: '+(e.message||e),true)}finally{setBusy(false)}
@@ -135,13 +160,22 @@ window.resantaRouteAiActionV1=async function(f,ym){
  if(String(c.manager_name||'')!==String(f.manager||'')){alert('Клиент переназначен другому менеджеру. Запусти аудит заново.');return}
  const actor=currentProfile.id,token=++activeToken;
  try{
-  const min=today(),start=/^\d{4}-\d{2}$/.test(ym)&&ym>min.slice(0,7)?ym+'-01':min;
-  const end=plusDays(start,92);
-  const related=window.RESANTA_ROUTE_DIRECTOR_360_V1?.relatedPoints(c)||[c];
-  const clients=related.map(row=>({id:row.id,name:row.name,city:String(row.city||row.region||'').trim(),address:row.address}));
-  const days=await routeDays(f.manager,start,end);
+  const min=today(),start=/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)&&ym>min.slice(0,7)?ym+'-01':min;
+  const end=monthEnd(start.slice(0,7)),searchEnd=monthEnd(plusDays(end,1).slice(0,7));
+  const related=(window.RESANTA_ROUTE_DIRECTOR_360_V1?.relatedPoints(c)||[c]).filter(row=>row.manager_name===f.manager);
+  const [days,unavailable,catalog]=await Promise.all([routeDays(f.manager,start,searchEnd),absences(f.manager,start,searchEnd),
+   window.crmRouteCatalogV3?.load?.().catch(()=>null)]);
   if(token!==activeToken||currentProfile?.id!==actor||!boss())return;
-  wrap(f,ym,clients,days,start,end);
+  const byId=new Map(related.map(row=>[String(row.id),row]));
+  const points=(catalog||[]).flatMap(plan=>{
+   if(plan.assigned_manager!==f.manager)return [];
+   const attached=plan.linked.map(x=>byId.get(String(x.client.id))).filter(Boolean);
+   const row=attached.find(x=>x.id===c.id)||attached[0];
+   return row?[{id:row.id,name:row.name,city:plan.route_city,address:plan.route_address,pointKey:plan.route_selection_key,
+    physicalPointId:String(plan.physical_point_id||'')}]:[];
+  }).sort((a,b)=>Number(b.id===c.id)-Number(a.id===c.id));
+  const clients=points.length?points:related.map(row=>({id:row.id,name:row.name,city:String(row.city||'').trim(),address:row.address}));
+  wrap(f,ym,clients,days,start,end,searchEnd,unavailable);
  }catch(e){console.error(VERSION,e);alert('Не удалось проверить будущие маршруты: '+(e.message||e))}
 };
 window.addEventListener('resanta-route-ai-saved',async ev=>{
