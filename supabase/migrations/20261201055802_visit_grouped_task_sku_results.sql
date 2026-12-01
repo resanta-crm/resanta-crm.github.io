@@ -100,9 +100,15 @@ begin
   on conflict (task_id,(payload->>'visit_id')) where kind='visit_sku_results' do nothing;
 
   if not found then
-    select payload->'items' into previous_items from public.crm_task_events_v4
-    where task_id=p_task and kind='visit_sku_results' and payload->>'visit_id'=p_visit.id::text;
-    if previous_items is distinct from items then
+    -- Product and plan are server-derived metadata. A retry of a prior version
+    -- must compare the manager's inputs without rewriting stored history.
+    select jsonb_agg(x.value - array['product','plan'] order by x.value->>'sku') into previous_items
+    from public.crm_task_events_v4 e cross join jsonb_array_elements(e.payload->'items') x
+    where e.task_id=p_task and e.kind='visit_sku_results' and e.payload->>'visit_id'=p_visit.id::text;
+    if previous_items is distinct from (
+      select jsonb_agg(x.value - array['product','plan'] order by x.value->>'sku')
+      from jsonb_array_elements(items) x
+    ) then
       raise exception 'По этому визиту уже сохранены другие итоги по артикулам.';
     end if;
   end if;
