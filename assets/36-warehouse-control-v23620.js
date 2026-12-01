@@ -164,6 +164,8 @@ function renderPickerOnlyShell(){
 }
 async function open(force=false){
   ensureDom();
+  const title=$('topbar-title');
+  if(title&&$('page-warehouse-control')?.classList.contains('active'))title.textContent='Склад';
   if(!canSeeWarehouseDashboard()){
     if(canReceiving()){
       const r=$('wc-v23620');

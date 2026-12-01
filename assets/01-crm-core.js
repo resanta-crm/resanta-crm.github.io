@@ -2281,7 +2281,7 @@ async function crmStartAuditorWarehouseV1(){
       if(window[globalName])return;
       await new Promise((resolve,reject)=>{
         const node=document.createElement('script');
-        node.src='./'+path+'?v=auditor-20261030-1&warehouse=20261201';
+        node.src='./'+path+'?v=auditor-20261030-1';
         node.onload=()=>window[globalName]?resolve():reject(new Error('Модуль склада не запустился: '+path));
         node.onerror=()=>reject(new Error('Не загружен складской модуль: '+path));
         document.head.appendChild(node);
@@ -2293,7 +2293,7 @@ async function crmStartAuditorWarehouseV1(){
         load('assets/36-warehouse-control-v23620.js','RESANTA_WAREHOUSE_CONTROL_V23620'),
         load('assets/94-warehouse-receiving-v236154.js','RESANTA_WAREHOUSE_RECEIVING_V236154')
       ]);
-      goPage('warehouse-control','Склад');
+      goPage('warehouse-control','Склад · перелимит');
       await window.crmWarehouseControlV1.open(true);
     }catch(err){
       const host=document.getElementById('main-content')||document.querySelector('.main')||app;
