@@ -13,11 +13,11 @@ const index=read('index.html');
 const parser=read('assets/80-triovist-21vek-control-v236107.js');
 const competitors=read('assets/106-triovist-competitors-v236218.js');
 const monthlyWindow={};
-vm.runInNewContext(tasks.replace(/\}\)\(\);\s*$/, 'window.fixture={taskBucket,brainListingHtml,listingSnapshotLabel,readListingGroup};})();'),{
+vm.runInNewContext(tasks.replace(/\}\)\(\);\s*$/, 'window.fixture={taskBucket,taskButtons,brainListingHtml,listingSnapshotLabel,readListingGroup};})();'),{
  window:monthlyWindow,
  document:{addEventListener(){},querySelector(){return null}}
 });
-const {taskBucket,brainListingHtml,listingSnapshotLabel,readListingGroup}=monthlyWindow.fixture;
+const {taskBucket,taskButtons,brainListingHtml,listingSnapshotLabel,readListingGroup}=monthlyWindow.fixture;
 
 function fixture(role='boss'){
  const all=[];
@@ -132,6 +132,33 @@ test('working tasks enter the overdue queue after the due date, while approval a
  assert.equal(bucket('overdue'),'late');
  for(const status of ['partial','verified','not_achieved','cancelled','not_relevant']){
   assert.equal(bucket(status),'',status);
+ }
+});
+test('directors can close an approved unaccepted task for either manager',()=>{
+ const managers=['aleksandrenko_av@resanta.ru','krishtal_na@resanta.ru'];
+ try{
+  for(const director of ['payushin_ar@resanta.ru','sidarovich_kn@resanta.ru']){
+   monthlyWindow.currentProfile={role:'boss',email:director};
+   for(const manager_email of managers){
+    const task={id:'approved',manager_email,status:'new'};
+    const buttons=taskButtons(task);
+    assert.match(buttons,/data-tm51-action="close_task"[^>]*>Закрыть задачу/);
+    assert.match(buttons,/data-tm51-action="not_relevant"/);
+    for(const status of ['pending_approval','verified','cancelled','not_relevant']){
+     assert.doesNotMatch(taskButtons({...task,status}),/data-tm51-action="close_task"/);
+    }
+    assert.doesNotMatch(taskButtons({...task,director_closed_at:'2026-12-01'}),/data-tm51-action="close_task"/);
+    assert.match(taskButtons({...task,status:'in_progress'}),/data-tm51-action="close_task"/);
+   }
+  }
+  for(const manager_email of managers){
+   monthlyWindow.currentProfile={role:'manager',access_scope:'triovist',email:manager_email};
+   const buttons=taskButtons({id:'mine',manager_email,status:'new'});
+   assert.match(buttons,/data-tm51-action="accept"/);
+   assert.doesNotMatch(buttons,/data-tm51-action="close_task"/);
+  }
+ }finally{
+  delete monthlyWindow.currentProfile;
  }
 });
 test('unknown rank keeps the SKU, search query and evidence accessible without inventing a rank',()=>{

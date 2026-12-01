@@ -10,7 +10,7 @@ const EXCLUDED=new Set(['cancelled','not_relevant']);
 const FINAL=new Set(['verified','partial','not_achieved','cancelled','not_relevant']);
 const WORKING=new Set(['new','accepted','in_progress','waiting_21vek']);
 const CHECKING=new Set(['awaiting_check','submitted']);
-const CAN_CLOSE=new Set(['accepted','in_progress','waiting_21vek','awaiting_check','submitted','overdue']);
+const CAN_CLOSE=new Set(['new','accepted','in_progress','waiting_21vek','awaiting_check','submitted','overdue']);
 const STATUS={pending_approval:'На согласовании',new:'Новая',accepted:'Принята',in_progress:'В работе',waiting_21vek:'Ожидает 21vek',awaiting_check:'Ожидает проверки',partial:'Частично выполнена',verified:'Выполнена и подтверждена',not_achieved:'Не выполнена',overdue:'Просрочена',cancelled:'Отменена / заменена',not_relevant:'Неактуальна'};
 let renderSeq=0,monthNotice=null;
 let selected='',busy=false,lastKey='',lastAt=0,lastPack=null,packFlight=null,packFlightKey='',extrasFlight=null,extrasKey='',privateLogic=null,privateLogicOpen=false;
