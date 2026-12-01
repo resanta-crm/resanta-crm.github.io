@@ -51,9 +51,33 @@ test('natural request to find a screen returns one typed workspace in the existi
  assert.equal(result.kind,'workspace');
  assert.equal(f.requests.length,1);
  assert.deepEqual(f.requests[0].tools.map(x=>x.name),['crm_read','prepare_action','open_crm_workspace']);
+ assert.deepEqual(f.requests[0].tool_choice,{type:'function',name:'open_crm_workspace'});
  assert.equal(f.reads.length,0);
  assert.equal(workspaceReply(result).created,0);
  assert.equal(workspaceReply(result).read_only,true);
+});
+test('a retail count goes directly to shelf reconciliation, while warehouse inventory stays separate',async()=>{
+ const f=fixture([]);
+ f.opts.question='Где мне внести пересчёт товара в торговой точке?';
+ f.opts.memory={workspace_v1:true};
+ assert.deepEqual((await runToolCore(f.opts)).workspace,{title:'Сверка полки',search:null});
+ assert.equal(f.requests.length,0);
+ const warehouse=fixture([call('open_crm_workspace',{title:'Инвентаризация',search:null})]);
+ Object.assign(warehouse.opts,{memory:{workspace_v1:true},question:'Где внести пересчёт остатков склада?'});
+ assert.equal((await runToolCore(warehouse.opts)).workspace.title,'Инвентаризация');
+ assert.equal(warehouse.requests.length,1);
+ const debt=fixture([call('open_crm_workspace',{title:'Задолженность',search:null})]);
+ Object.assign(debt.opts,{memory:{workspace_v1:true},question:'Где посмотреть остаток долга у клиента?'});
+ assert.equal((await runToolCore(debt.opts)).workspace.title,'Задолженность');
+ assert.equal(debt.requests.length,1);
+});
+test('an ambiguous navigation can ask for clarification without opening a screen',async()=>{
+ const f=fixture([call('open_crm_workspace',{title:'Уточнить экран',search:null})]);
+ Object.assign(f.opts,{memory:{workspace_v1:true},question:'Где мне открыть это?'});
+ const result=await runToolCore(f.opts);
+ assert.equal(result.kind,'clarification');
+ assert.equal(result.workspace,undefined);
+ assert.equal(f.requests.length,1);
 });
 test('workspace tool is absent for old clients and data questions',async()=>{
  for(const [question,memory] of [
