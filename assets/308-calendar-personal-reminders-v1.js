@@ -34,7 +34,7 @@ function paint(){
    '<label>Дата<input name="date" type="date" required min="'+day(Date.now())+'" value="'+esc(edit.date)+'"></label>'+
    '<label>Время (МСК)<input name="time" type="time" required value="'+esc(edit.time)+'"></label>'+
    '<label>Когда напомнить<select name="lead">'+leads.map(([value,label])=>'<option value="'+value+'"'+(Number(edit.lead)===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
-   '<p class="cmp-muted">'+(telegram===true?'Уведомление придёт в CRM и Telegram.':telegram===false?'Уведомление придёт в CRM. Telegram для этого аккаунта не подключён.':'Уведомление придёт в CRM и подключённый Telegram.')+'</p>'+
+   '<p class="cmp-muted">'+(telegram===true?'Уведомление придёт в CRM и Telegram.':'Уведомление придёт в CRM.')+'</p>'+
    (edit.error?'<p class="cmp-error" role="alert">'+esc(edit.error)+'</p>':'')+
    '<div class="cmp-row"><button class="cmp-btn strong" type="submit"'+(edit.busy?' disabled':'')+'>'+(edit.busy?'Сохраняю…':'Сохранить напоминание')+'</button>'+button('Закрыть','close')+'</div></form>':'');
 }

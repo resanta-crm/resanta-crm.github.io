@@ -24,6 +24,13 @@ const containsName=(question,name)=>{
 };
 function detect(q){
  const str=normalize(q);
+ const clientRank=/(клиент|контрагент|покупател|покупщик|кто.{0,30}купил)/iu.test(str)&&
+  /(топ|лучш|больш[а-я]*\s+(?:всего|всех)|наибольш|лидер|на первом месте)/iu.test(str)&&
+  !/(сниз|паден|просел|просад|вырос|рост|сравн)/iu.test(str);
+ const namedClient=/(?:^|[\s,])(?:ип|ооо|одо|чтуп|чтсуп|чуп|руп|оао|зао)\s+[а-я]/iu.test(str)
+  &&/(продаж|прода[еёиул]|выруч|оборот|отгруз|купил|закуп|покупк)/iu.test(str)
+  &&!/(сниз|паден|просел|просад|вырос|рост|сравн)/iu.test(str);
+ if(clientRank||namedClient)return false;
  return str.length>0&&!noGo.test(str)&&commercial.test(str)&&recover.test(str);
 }
 function who(){
