@@ -4856,7 +4856,7 @@ window.RESANTA_V2269=Object.freeze({version:VERSION,missingRouteClientsAsDataQua
 (function(){
 'use strict';
 const VERSION='v22.7.0';
-const MAX_POINTS_WARNING=20;
+const MAX_POINTS_WARNING=15;
 
 function norm2270(v){return String(v||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim();}
 function isFieldManager2270(){return currentProfile?.role==='manager'&&['руднев','ачинович','шкуран'].includes(norm2270(currentProfile?.name));}
