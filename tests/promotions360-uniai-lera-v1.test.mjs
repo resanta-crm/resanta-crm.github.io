@@ -43,9 +43,9 @@ test('overview is sourced from a single scoped server RPC not client 1C history'
  assert.match(sql,/verified_sales_total/);
  assert.match(sql,/financial_roi_available',false/);
  assert.match(sql,/p\.manager_name=actor\.name/);
- assert.match(ui,/План \/ факт по менеджерам/);
+ assert.match(ui,/План и отгрузки по менеджерам/);
  assert.match(ui,/Эффективность акции/);
- assert.match(ui,/Поручения Леры/);
+ assert.doesNotMatch(ui,/Поручения Леры/);
 });
 test('feature flag and legacy approvals remain available',()=>{
  assert.match(sql,/enabled boolean not null default false/);
@@ -63,7 +63,7 @@ test('manager action requires identity, nonempty cause and 48-hour check',()=>{
  assert.match(sql,/next_check_at=now\(\)\+interval '48 hours'/);
  assert.match(sql,/crm_promotion360_action_history_v1/);
  assert.match(sql,/revoke all on function public\.crm_promotion360_action_update_v1/mi);
- assert.match(ui,/data-p360-action/);
+ assert.doesNotMatch(ui,/data-p360-action|crm_promotion360_actions_v1/);
 });
 test('Telegram sends only with dispatch secret, scheduled config and never from dry_run',()=>{
  assert.match(edge,/x-crm-dispatch-secret/);
@@ -84,9 +84,8 @@ test("video regression: old screen is never mixed into director dashboard and re
  assert.match(ui,/if\(r\)r\.hidden=false;draw\(\)/);
  assert.doesNotMatch(ui,/if\(r\)r\.hidden=false;display\(\)/);
  assert.match(ui,/data-p360-operate/);
- assert.match(ui,/fmtDateTime\(t\.due_at\)/);
  assert.match(ui,/stageLabel\[p\.stage\]/);
- assert.match(ui,/selected\?detail\(leraOpen\):/);
+ assert.match(ui,/selected\?detail\(\):/);
 });
 
 test('the overview has readable numbers without the briefing and redundant labels',()=>{
@@ -94,67 +93,75 @@ test('the overview has readable numbers without the briefing and redundant label
   'Открытые действия','Лера · Утренний брифинг','Рекомендации по данным CRM','Планы из CRM','Подтверждённый факт (частичный охват)']){
   assert.ok(!ui.includes(text),text);
  }
- assert.match(ui,/<th scope="col">В даты акции<\/th><th scope="col">За 14 дней до старта<\/th>/);
- assert.match(ui,/x.confirmed\+' из '\+x.total/);
+ assert.match(ui,/<th scope="col">План<\/th><th scope="col">Отгрузки 1С<\/th>/);
+ assert.match(ui,/По срокам выбранных акций/);
 });
 
 test('The compact effectiveness card uses verified plan/fact and keeps monthly context separate',()=>{
  assert.match(ui,/function effectiveness\(p\)/);
  assert.match(ui,/Факт затрат/);
- assert.match(ui,/Резерв бюджета/);
+ assert.match(ui,/Бюджет акции/);
  assert.match(ui,/Отгружено до старта/);
- assert.match(ui,/Ответственный · /);
+ assert.match(ui,/help\('Ответственный'/);
  assert.match(ui,/missing_start_snapshot:'Нет среза перед началом акции'/);
- assert.match(ui,/Календарный оборот 1С/);
+ assert.doesNotMatch(ui,/<summary>Календарный оборот 1С/);
  assert.match(ui,/Точный факт рассчитывается за даты акции/);
  assert.match(ui,/Справочный оборот за календарные месяцы/);
- assert.match(ui,/Выполнение в даты акции/);
+ assert.match(ui,/Выполнение плана/);
  assert.match(ui,/percent\(total,plan\)/);
- assert.match(ui,/Доступен факт 1С/);
+ assert.match(ui,/Факт 1С по датам акции/);
  assert.match(ui,/Нужна привязка точки к 1С/);
  assert.match(ui,/План не задан/);
  assert.match(ui,/По итогу закрытия/);
  assert.match(ui,/После начала акции/);
  assert.match(ui,/actionCard\(p\)\+effectiveness\(p\)/);
- assert.match(ui,/Math\.max\(x\.plan,x\.fact\)/);
  assert.match(html,/20261112-sales-chart3/);
 });
 
-test('sales explanations and Lera actions start collapsed, with no standalone reconciliation panel',()=>{
+test('sales explanations start collapsed, hidden Lera actions make no requests',()=>{
  assert.doesNotMatch(ui,/<h3>Сверка 1С<\/h3>|<div class="p360-muted">Это отгрузки/);
  assert.match(ui,/aria-controls="p360-sales-help"/);
  assert.match(ui,/id="p360-sales-help" hidden/);
  assert.match(ui,/pointerenter/);
- assert.match(ui,/taskRows.length\?'<details/);
- assert.match(ui,/data-p360-action/);
+ assert.doesNotMatch(ui,/data-p360-action|crm_promotion360_actions_v1/);
 });
 
-test('the current promotion fact discloses its date and monthly turnover is collapsed',()=>{
+test('the current promotion fact discloses its date without a duplicate calendar block',()=>{
  assert.match(ui,/<h2>Акции<\/h2>/);
  assert.match(ui,/p\.sales_through\?'1С по '/);
- assert.match(ui,/<details><summary>Календарный оборот 1С<\/summary>/);
+ assert.doesNotMatch(ui,/<summary>Календарный оборот 1С<\/summary>/);
 });
 
 test('shipment totals display confirmed zero, partial coverage and documented closing results independently per card',()=>{
  const window={};
  runInNewContext(ui,{window,document:{addEventListener(){}}});
  const render=window.RESANTA_PROMOTIONS360_V1.effectiveness;
- const row=p=>render(p).match(/p360-shipment-progress">([\s\S]*?)<\/section>/)[1];
+ const markup=p=>render(p).replace(/\s+/g,' ');
+ const total=(p,value,pct)=>{
+  const html=markup(p);
+  assert.ok(html.includes('<span>Отгрузки 1С</span><b>'+value+'</b>'),html);
+  assert.ok(html.includes('<span>Выполнение плана</span><b>'+pct+'</b>'),html);
+  return html;
+ };
  const completedEarly=sales=>({sales,qty:0,complete:true,covered_days:14,missing_days:[]});
  const reference={sales_plan:3500,confirmed_1c:true,completion_sales:1037.04,early_shipments:completedEarly(2193.4)};
- assert.match(row(reference),/Итого по отгрузкам.*2.193,40 BYN до старта \+ 1.037,04 BYN в даты акции.*3.230,44 BYN.*92,3% от плана/);
+ assert.match(total(reference,'3 230,44 BYN','92,3%'),/2 193,40 BYN до старта \+ 1 037,04 BYN в даты акции/);
 
  const zeroEarly={sales_plan:4000,confirmed_1c:true,completion_sales:4594.56,early_shipments:completedEarly(0)};
- assert.match(row(zeroEarly),/Итого по отгрузкам.*0 BYN до старта \+ 4.594,56 BYN в даты акции.*4.594,56 BYN.*114,9% от плана/);
- assert.doesNotMatch(row(zeroEarly),/3.230,44/);
- assert.match(row({...zeroEarly,completion_sales:0}),/Итого по отгрузкам.*<strong>0 BYN<\/strong>.*0% от плана/);
- assert.match(row({...zeroEarly,early_shipments:{sales:0,complete:false,covered_days:13,missing_days:['2026-11-02']}}),
-  /Подтверждённая часть отгрузок.*4.594,56 BYN.*114,9% от плана по доступным данным/);
- assert.match(row({...zeroEarly,early_shipments:null}),/Подтверждённая часть отгрузок.*до старта нет подтверждённой суммы/);
- assert.match(row({...reference,confirmed_1c:false,completion_sales:null}),/Подтверждённая часть отгрузок.*факт за даты акции ожидается.*2.193,40 BYN/);
- assert.match(row({sales_plan:3000,verification:'client_id_check'}),/Итого по отгрузкам.*Нужна привязка точки к 1С.*<strong>—<\/strong>/);
- assert.match(row({sales_plan:5000,completion_sales:760,completion_source:'closing_report',early_shipments:completedEarly(100)}),
-  /Итого по отгрузкам.*По итогу закрытия.*<strong>760 BYN<\/strong>.*15,2% от плана/);
+ total(zeroEarly,'4 594,56 BYN','114,9%');
+ total({...zeroEarly,completion_sales:0},'0 BYN','0%');
+ assert.match(total({...zeroEarly,early_shipments:{sales:0,complete:false,covered_days:13,missing_days:['2026-11-02']}},'4 594,56 BYN','114,9%'),
+  /Подтверждённая часть/);
+ assert.match(total({...zeroEarly,early_shipments:null},'4 594,56 BYN','114,9%'),/до старта нет подтверждённой суммы/);
+ assert.match(total({...reference,confirmed_1c:false,completion_sales:null},'2 193,40 BYN','62,7%'),/факт за даты акции ожидается/);
+ assert.match(total({sales_plan:3000,verification:'client_id_check'},'—','—'),/Нужна привязка точки к 1С/);
+ assert.match(total({sales_plan:5000,completion_sales:760,completion_source:'closing_report',early_shipments:completedEarly(100)},
+  '760 BYN','15,2%'),/По итогу закрытия/);
+ const earlySale=total({sales_plan:3256,confirmed_1c:true,completion_sales:0,budget_reserved:445,actual_spend:0,
+  early_shipments:completedEarly(1790.84)},'1 790,84 BYN','55%');
+ assert.match(earlySale,/<span>Бюджет акции<\/span><b>445 BYN<\/b>.*Резерв/);
+ assert.match(earlySale,/Факт затрат по документам · 0 BYN/);
+ assert.match(window.RESANTA_PROMOTIONS360_V1.promotionItems([{sku:'67/4/10',discount_pct:12,promo_price_vat:162.8}]),/Скидка 12%/);
 });
 
 test('calendar turnover uses calendar amounts, ignores future months and specifies its range',()=>{

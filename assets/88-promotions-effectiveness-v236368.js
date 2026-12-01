@@ -179,13 +179,29 @@ function detailHtml(p,e){
   if(!ui?.effectiveness)return '';
   const fact=detailFact(p,e);
   const early=live?.early_shipments;
+  const terms=live?.items?.length?ui.promotionItems(live.items):'';
   const content=ui.effectiveness({...p,...live,confirmed_1c:fact.sales!=null&&!fact.source,verified_sales:fact.sales,
     completion_sales:fact.sales,completion_source:live?.completion_source??fact.source,early_shipments:early});
-  const months=live?.months??calendarBreakdown(e);
-  const verification=live?.verification??(e.client_match_mode==='no_history'||e.client_match_mode==='name_ambiguous'?'client_id_check':undefined);
-  const note=months.length?'<details class="promo-eff-note-v236132"><summary>Календарный оборот 1С</summary>'+
-    ui.formatMonths({months,verification})+'</details>':'';
-  return '<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132">'+content+note+'</div>';
+  return '<div class="promo-eff-detail-v236132" id="promo-eff-detail-v236132">'+content+
+   '<section class="p360-panel p360-terms"><h3>Условия по артикулам</h3><div data-promo-terms'+
+    (terms?'':' data-promo-terms-loading')+'>'+(terms||'Загружаю условия…')+'</div></section></div>';
+}
+async function loadTerms(id,box){
+  const slot=box.querySelector('[data-promo-terms-loading]');
+  const read=window.RESANTA_PROMOTIONS_MO2_SELECTOR_V236123?.readSaved;
+  if(!slot)return;
+  try{
+    let items;
+    if(read)items=await read(id);
+    else{
+      const d=typeof db!=='undefined'?db:window.db;
+      const {data,error}=await d.from('promotion_items').select('sku,product_name,discount_pct,promo_price_vat')
+        .eq('promotion_id',id).order('sku');
+      if(error)throw error;
+      items=data;
+    }
+    if(slot.isConnected)slot.innerHTML=window.RESANTA_PROMOTIONS360_V1.promotionItems(items)||'Скидка по артикулам не указана.';
+  }catch(_){if(slot.isConnected)slot.textContent='Не удалось загрузить сохранённые условия.';}
 }
 async function loadEarly(p){
   if(!['waiting_manager','approved','in_work','completed'].includes(p.status))return;
@@ -211,12 +227,13 @@ async function loadEarly(p){
 function patchDetail(id){
   const p=promotion(id),e=row(p),root=document.getElementById('promotion-detail-body');if(!p||!root)return;
   moveMonthNote(root);
-  if(!e)return;
-  root.classList.toggle('promo-compact-tracking',['in_work','completed'].includes(p.status));
-  reconcileDetail(root,p,e);
+  if(!window.RESANTA_PROMOTIONS360_V1?.effectiveness)return;
+  root.classList.add('promo-compact-tracking');
+  if(e)reconcileDetail(root,p,e);
   root.querySelector('#promo-eff-detail-v236132')?.remove();
   const tmp=document.createElement('div');tmp.innerHTML=detailHtml(p,e);const node=tmp.firstElementChild;if(!node)return;
   const ctrl=root.querySelector('.promo-control-v236125');if(ctrl)ctrl.insertAdjacentElement('afterend',node);else root.prepend(node);
+  void loadTerms(id,node);
   loadEarly(p);
 }
 function patchAll(){if(!active())return;style();patchBridges();patchCards();try{if(typeof promotionDetailId!=='undefined'&&promotionDetailId)patchDetail(promotionDetailId)}catch(_){}}

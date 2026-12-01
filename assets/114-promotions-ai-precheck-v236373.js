@@ -28,25 +28,22 @@ function assessmentHtml(a){
  const reasons=Array.isArray(a.reasons)?a.reasons:[];
  const recs=Array.isArray(a.recommendations)?a.recommendations:[];
  const complete=!!a.quantity_complete;
- const score=complete?(esc(a.chance_pct)+'/100'):'—';
- const plannedQty=complete?num(a.planned_qty).toLocaleString('ru-RU',{maximumFractionDigits:1})+' шт':'Не заполнено';
- const baselineQty=num(a.baseline_qty)>0?num(a.baseline_qty).toLocaleString('ru-RU',{maximumFractionDigits:1})+' шт':'Нет данных';
- const targetQty=a.target_qty_30==null?'—':num(a.target_qty_30).toLocaleString('ru-RU',{maximumFractionDigits:1})+' шт';
- const amount=complete?money(a.planned_revenue_qty):'—';
- const budgetSub=a.budget_pct_of_qty_revenue==null?'':pct(a.budget_pct_of_qty_revenue)+' от суммы отгрузки';
- return '<div class="pai345-head"><div><b>ИИ-анализ акции</b><small>Основной расчёт: количество по SKU, история клиента, целевой рост +30% и сумма отгрузки</small></div><div class="pai345-score '+tone(a.sales_verdict)+'">'+score+'</div></div>'
-  +'<div class="pai345-badges"><span class="'+tone(a.sales_verdict)+'">ИИ · '+esc(a.decision_recommendation||salesText(a.sales_verdict))+'</span><span>Уверенность данных · '+esc(a.confidence_pct)+'/100</span></div>'
-  +'<div class="pai345-grid">'
-   +'<div><small>Количество акции</small><b>'+plannedQty+'</b><em>'+esc(a.item_count||0)+' SKU</em></div>'
-   +'<div><small>Исторический объём</small><b>'+baselineQty+'</b><em>'+esc(a.baseline_qty_label||'')+'</em></div>'
-   +'<div><small>Цель акции +30%</small><b>'+targetQty+'</b><em>'+(a.qty_growth_pct==null?'рост посчитается после количества':'фактический рост '+pct(a.qty_growth_pct))+'</em></div>'
-   +'<div><small>Сумма по количеству</small><b>'+amount+'</b><em>'+(a.plan_coverage_pct==null?'':pct(a.plan_coverage_pct)+' плана')+'</em></div>'
-   +'<div><small>План менеджера</small><b>'+money(a.sales_plan)+'</b><em>'+(a.missing_plan_amount>0?'не хватает '+money(a.missing_plan_amount):'')+'</em></div>'
-   +'<div><small>Бюджет</small><b>'+money(a.requested_budget)+'</b><em>'+budgetSub+'</em></div>'
-  +'</div>'
-  +(reasons.length?'<div class="pai345-section"><b>Почему такой вывод</b><ul>'+reasons.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':'')
-  +(recs.length?'<div class="pai345-section rec"><b>Что рекомендует ИИ</b><ul>'+recs.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></div>':'')
-  +'<div class="pai345-note">'+esc(a.financial_note||'')+'</div>';
+ const units=value=>value==null?'—':num(value).toLocaleString('ru-RU',{maximumFractionDigits:1})+' шт.';
+ const details='<p>Оценка · '+esc(a.chance_pct??'—')+'/100. Уверенность данных · '+esc(a.confidence_pct??'—')+'/100.</p>'+
+  '<p>Исторический объём · '+units(a.baseline_qty)+'. '+esc(a.baseline_qty_label||'')+'</p>'+
+  '<p>Цель +30% · '+units(a.target_qty_30)+'. Рост к базе · '+pct(a.qty_growth_pct)+'.</p>'+
+  '<p>Покрытие плана · '+pct(a.plan_coverage_pct)+'. Бюджет от суммы отгрузки · '+pct(a.budget_pct_of_qty_revenue)+'.</p>'+
+  (reasons.length?'<b>Почему такой вывод</b><ul>'+reasons.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+
+  (recs.length?'<b>Что рекомендует ИИ</b><ul>'+recs.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+
+  (a.financial_note?'<p>'+esc(a.financial_note)+'</p>':'');
+ const hint=window.crmWorkspaceHelp?.('Расчёт и рекомендации ИИ',details,{floating:true})||
+  '<details><summary>✦ Расчёт и рекомендации ИИ</summary>'+details+'</details>';
+ return '<div class="crm-workspace-heading"><b>ИИ-анализ акции</b>'+hint+'</div>'+
+  '<div class="pai345-grid">'+
+   '<div><small>План в штуках</small><b>'+(complete?units(a.planned_qty):'Не заполнен')+'</b></div>'+
+   '<div><small>План отгрузок</small><b>'+money(a.sales_plan)+'</b></div>'+
+   '<div><small>Запрошенный бюджет</small><b>'+money(a.requested_budget)+'</b></div>'+
+  '</div>';
 }
 function css(){
  if(document.getElementById('pai345-style'))return;
@@ -55,7 +52,7 @@ function css(){
  .pai345-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.pai345-head b{font-size:14px}.pai345-head small{display:block;color:var(--sub);font-size:10px;margin-top:3px;line-height:1.4}
  .pai345-score{min-width:64px;text-align:center;border-radius:10px;padding:8px 10px;font-size:18px;font-weight:900}.pai345-score.good,.pai345-badges .good{background:#dcfce7;color:#166534}.pai345-score.warn,.pai345-badges .warn{background:#fef3c7;color:#92400e}.pai345-score.neutral,.pai345-badges .neutral{background:#f1f5f9;color:#475569}.pai345-score.bad,.pai345-badges .bad{background:#fee2e2;color:#991b1b}
  .pai345-badges{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.pai345-badges span{background:#f1f5f9;border-radius:999px;padding:5px 8px;font-size:10px;font-weight:800}
- .pai345-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.pai345-grid>div{border:1px solid #e2e8f0;border-radius:9px;padding:8px;min-width:0}.pai345-grid small,.pai345-grid em{display:block;color:var(--sub);font-size:9px;font-style:normal}.pai345-grid b{display:block;font-size:13px;margin:2px 0;overflow-wrap:anywhere}
+ .pai345-grid{display:grid;margin-top:8px;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.pai345-grid>div{border:1px solid #e2e8f0;border-radius:9px;padding:8px;min-width:0}.pai345-grid small,.pai345-grid em{display:block;color:var(--sub);font-size:9px;font-style:normal}.pai345-grid b{display:block;font-size:13px;margin:2px 0;overflow-wrap:anywhere}
  .pai345-section{margin-top:10px;font-size:11px;line-height:1.45}.pai345-section>b{font-size:11px}.pai345-section ul{margin:5px 0 0;padding-left:18px}.pai345-section li{margin:3px 0}.pai345-section.rec{border-left:3px solid var(--a);padding-left:9px}
  .pai345-note{margin-top:9px;font-size:9px;color:var(--sub);line-height:1.4}.pai345-empty{font-size:11px;color:var(--sub)}
  #pai345-modal{position:fixed;inset:0;z-index:10150;background:rgba(15,23,42,.48);display:none;align-items:center;justify-content:center;padding:14px}

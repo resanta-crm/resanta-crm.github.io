@@ -11,7 +11,9 @@ function load(path,guard){
    const s=document.createElement('script');
    // Version refreshed sections independently so unrelated CRM assets retain their cache.
    const v=path==='assets/268-stands360-uniai-unix-v2.js'?'20261112-stands360-feedback-v3':path==='assets/106-triovist-competitors-v236218.js'?'20261124-position-reply1':path==='assets/176-triovist-parser-uniai-unix-v1.js'?'20261123-parser-order1':path==='assets/82-triovist-group-dynamics-v236120.js'?'20261123-groups-sticky':path==='assets/104-safe-triovist-v236200.js'?'20261123-bonus-controls':path==='assets/80-triovist-21vek-control-v236107.js'?'20261123-parser-order1':V;
-   s.src='./'+path+'?v='+v;
+   const separator=path.includes('?')?'&':'?';
+   s.src='./'+path+separator+'v='+v;
+   if(/^(?:assets\/(?:83-promotions|114-promotions|119-promotions|115-stands|268-stands))/.test(path))s.src+='&branchReview=20261201';
    if(/^(?:assets\/130-route-month-ai-audit|assets\/132-route-ai-action)/.test(path))s.src+='&crmReview=20261201-followup';
    s.async=true;
    s.onload=()=>resolve(!!window[guard]);

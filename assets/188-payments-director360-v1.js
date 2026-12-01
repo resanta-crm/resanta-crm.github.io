@@ -96,7 +96,7 @@ function mount(){
  let root=$(ID);
  if(!root){
   if(!$(STYLE)){const s=d.createElement('style');s.id=STYLE;s.textContent=style;d.head.appendChild(s)}
-  root=d.createElement('section');root.id=ID;root.setAttribute('aria-label','Поступления 360° — обзор платежей');
+  root=d.createElement('section');root.id=ID;root.setAttribute('aria-label','Поступления — обзор платежей');
   anchor.parentNode.insertBefore(root,anchor);
   root.addEventListener('click',onClick);
  }
@@ -201,7 +201,7 @@ function render(){
  const topLabel=top?top.name+' — '+money(top.amount):'Нет поступлений по менеджерам';
  const topClientLabel=topClient?(topClient.client_name||'Клиент без названия')+' · '+money(topClient.amount):'Нет подтверждённых документов';
  root.innerHTML=
-  '<div class="p360-top"><div><div class="p360-h1">Поступления 360°</div><div class="p360-muted">Клиенты · менеджеры · документы 1С · суммы BYN</div></div>'+
+  '<div class="p360-top"><div><div class="p360-h1">Поступления</div><div class="p360-muted">Клиенты · менеджеры · документы 1С · суммы BYN</div></div>'+
   '<div class="p360-muted">Фактические документы · '+(f.month==='all'?'все месяцы':esc(f.month))+'</div></div>'+
   '<div class="p360-kpis">'+tile('Поступило',money(s.amount),'По выбранным фильтрам')+
    tile('Клиентов оплатили',count(s.clients),'Уникальных плательщиков')+
