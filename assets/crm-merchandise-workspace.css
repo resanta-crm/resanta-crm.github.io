@@ -70,3 +70,31 @@
   #page-markdown #markdown-root .md-month { flex-basis: 100%; }
   #page-markdown #markdown-root .md-search { flex: 1 1 175px; min-width: 0; }
 }
+
+.crm-workspace-help[data-floating] > .crm-workspace-help-body { position: fixed; z-index: 25; }
+#page-warehouse-control #wc-v23620 .wc-head-actions[hidden] { display: none; }
+#page-warehouse-control #wc-v23620 .wc-overview-kpis { grid-template-columns: repeat(3,minmax(0,1fr)); }
+#page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi-label { min-height: 36px; justify-content: space-between; }
+#page-warehouse-control #wc-v23620 .wc-overview-kpis .wc-kpi > b { margin-top: 9px; }
+#page-warehouse-control #wc-v23620 .wc-refresh-dates,#page-warehouse-control #wc-v23620 .wc-refresh-detail { margin: 6px 0; color: var(--sub); font-size: 12px; }
+#page-warehouse-control #wc-v23620 .wr-actor { min-width: 165px; white-space: normal; }
+#page-warehouse-control #wc-v23620 .wr-actor strong { display: block; }
+#page-warehouse-control #wc-v23620 .wc-compact .crm-workspace-help > summary,
+#page-warehouse-control #wc-v23620 .wse .crm-workspace-help > summary { width: 29px; height: 29px; }
+@media (max-width: 520px) {
+  #page-warehouse-control #wc-v23620 .wc-overview-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+#page-warehouse-control #wc-v23620 .wse-tools input,
+#page-warehouse-control #wc-v23620 .wse-tools button {
+  min-height: 36px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px;
+  background: var(--card); color: var(--text); font: inherit;
+}
+#page-warehouse-control #wc-v23620 .wse-tools .primary { color: var(--a); font-weight: 650; }
+#page-warehouse-control #wc-v23620 .wse { min-width: 0; }
+#page-warehouse-control #wc-v23620 .wse-sku { min-width: 0; overflow-wrap: anywhere; }
+#page-warehouse-control #wc-v23620 .wse th:first-child { width: 44%; }
+@media (max-width: 470px) {
+  #page-warehouse-control #wc-v23620 .wse th,
+  #page-warehouse-control #wc-v23620 .wse td { padding-inline: 5px; }
+  #page-warehouse-control #wc-v23620 .wse th:first-child { width: 38%; }
+}

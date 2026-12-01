@@ -69,8 +69,8 @@ function render(){
  const stockNote='Физический склад «Витебск» по данным 1С. Снимок от '+esc(day(d.stock_date))+'.';
  const monthNote='<p>'+esc(day(d.cost_month))+' · '+esc(formula)+'</p><p>Начальный остаток и расход взяты из отчёта 1С по себестоимости за '+esc(day(d.cost_date))+
   '. Коэффициент месяца ×'+esc(qty(fac))+'. Остаток по себестоимости '+esc(money(d.closing_cost_byn))+'.</p>';
- const comparison='<p>Без однозначного соответствия '+esc(d.unmatched_sku)+' SKU. Из них '+esc(d.cost_skus_not_in_physical_positive)+' с положительным остатком в отчёте себестоимости.</p>'+
-  '<p>Физический остаток этих позиций неизвестен. Они исключены из автозаказа.</p>'+
+ const comparison='<p>Только в одном из двух отчётов '+esc(d.unmatched_sku)+' артикулов. Из них '+esc(d.cost_skus_not_in_physical_positive)+' с положительным остатком в отчёте себестоимости.</p>'+
+  '<p>Если артикула нет в файле физического склада, его остаток неизвестен. Такой артикул исключён из автозаказа.</p>'+
   '<p>Складской файл · '+esc(d.stock_rows)+' SKU. Себестоимость · '+esc(d.cost_rows)+' SKU. Чехов · '+esc(day(d.chekhov_date_reference_only))+'.</p>';
  const inventory=inv?help('Инвентаризация',
   'Начата '+esc(day(inv.started_at))+'. Исходный снимок '+esc(day(inv.stock_report_date))+' · '+esc(inv.sku_count)+' SKU, '+esc(qty(inv.stock_onhand))+' шт. В пересчёте используется снимок на дату старта.'):'';
@@ -85,9 +85,9 @@ function render(){
  '<div class="vb360-kpis">'+kpi('На руках',qty(d.onhand_qty)+' шт.')+
  kpi('Свободно',qty(d.free_qty)+' шт.')+kpi('Резерв',qty(d.reserve_qty)+' шт.')+
  kpi('Другие ограничения',qty(d.other_unavailable_qty)+' шт.')+'</div>'+
- '<details data-vb360-comparison '+(state.detailsOpen?'open':'')+'><summary><b>Сопоставление SKU · '+esc(d.unmatched_sku)+' расхождений</b></summary>'+
- '<div class="vb360-controls"><button data-vb360-mode="unmatched" class="'+(state.mode==='unmatched'?'vb360-active':'')+'">Только расхождения</button>'+
- '<button data-vb360-mode="all" class="'+(state.mode==='all'?'vb360-active':'')+'">Все SKU</button>'+
+ '<details data-vb360-comparison '+(state.detailsOpen?'open':'')+'><summary><b>Артикулы только в одном отчёте · '+esc(d.unmatched_sku)+' SKU</b></summary>'+
+ '<div class="vb360-sub">Сравниваем наличие артикула в физическом остатке и в отчёте себестоимости.</div>'+
+ '<div class="vb360-controls">'+
  '<input data-vb360-search placeholder="Артикул или товар" value="'+esc(state.search)+'"><button data-vb360-find>Найти</button></div>'+
  '<div class="vb360-list">'+(paged||'<div class="vb360-sub">Нет товаров по фильтру.</div>')+'</div>'+
  '<div class="vb360-controls"><span class="vb360-sub">Показано '+(d.rows||[]).length+' из '+esc(d.total)+
@@ -95,7 +95,7 @@ function render(){
  '<button data-vb360-next '+(state.offset+(d.rows||[]).length>=Number(d.total)?'disabled':'')+'>→</button></div></details>';
  root.querySelector('[data-vb360-comparison]')?.addEventListener('toggle',e=>{state.detailsOpen=e.currentTarget.open});
  root.querySelector('[data-vb360-refresh]')?.addEventListener('click',()=>load(true));
- root.querySelectorAll('[data-vb360-mode]').forEach(b=>b.addEventListener('click',()=>{state.mode=b.dataset.vb360Mode;state.offset=0;load(true)}));
+
  root.querySelector('[data-vb360-find]')?.addEventListener('click',()=>{state.search=root.querySelector('[data-vb360-search]')?.value.trim()||'';state.offset=0;load(true)});
  root.querySelector('[data-vb360-search]')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();root.querySelector('[data-vb360-find]')?.click()}});
  root.querySelector('[data-vb360-prev]')?.addEventListener('click',()=>{state.offset=Math.max(0,state.offset-state.limit);load(true)});

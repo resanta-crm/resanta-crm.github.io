@@ -137,15 +137,15 @@ async function exportExcel(sessionId=null){
  if(!id)return alert('Нет инвентаризации для выгрузки');
  const btn=$('iv-export')||$('iv-export-last');
  const oldText=btn?.textContent||'';
+ const status=$('iv-export-status');
+ if(status)status.textContent='Готовлю Excel…';
  if(btn){btn.disabled=true;btn.textContent='Готовлю Excel…'}
  try{
-  const rows=[];let off=0;
-  for(let i=0;i<20;i++){
-   const d=await rpc('warehouse_inventory_summary_v1',{p_session_id:id,p_mode:'all',p_search:'',p_limit:500,p_offset:off});
-   const part=Array.isArray(d?.rows)?d.rows:[];
-   rows.push(...part);off+=part.length;
-   if(part.length<500||off>=n(d?.total))break;
-  }
+  const [report,XLSX]=await Promise.all([
+   rpc('warehouse_inventory_export_v1',{p_session_id:id}),
+   ensureXlsx()
+  ]);
+  const rows=Array.isArray(report?.rows)?report.rows:[];
   if(!rows.length)throw new Error('В инвентаризации нет строк для выгрузки');
   const data=rows.map(r=>({
    'Артикул':r.sku||'',
@@ -160,7 +160,6 @@ async function exportExcel(sessionId=null){
   }));
   const d=new Date(),pad=x=>String(x).padStart(2,'0');
   const base='Инвентаризация_Витебск_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes());
-  const XLSX=await ensureXlsx();
   if(XLSX){
    const ws=XLSX.utils.json_to_sheet(data);
    ws['!cols']=[{wch:18},{wch:55},{wch:13},{wch:10},{wch:10},{wch:18},{wch:22},{wch:24},{wch:28}];
@@ -169,8 +168,11 @@ async function exportExcel(sessionId=null){
   }else{
    downloadExcelFallback(data,base+'.xlsx');
   }
- }catch(e){alert('Не удалось выгрузить Excel: '+(e?.message||e))}
- finally{if(btn){btn.disabled=false;btn.textContent=oldText||'⬇ Excel'}}
+  if(status)status.textContent='Скачивание началось · '+rows.length.toLocaleString('ru-RU')+' SKU';
+ }catch(e){
+  const message='Не удалось выгрузить Excel. '+(e?.message||e);
+  if(status)status.textContent=message;else alert(message);
+ }finally{if(btn){btn.disabled=false;btn.textContent=oldText||'⬇ Excel'}}
 }
 
 async function renderAudit(){
@@ -252,7 +254,7 @@ function render(){
     help('Как проводить пересчёт',instructions)+help('Последний доступный остаток',stock)+'</div></div>'+
     '<div class="iv-card"><div class="crm-workspace-heading"><b>Инвентаризация не запущена</b></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
     '<button class="iv-btn primary" id="iv-start">Получить свежий остаток 1С и начать</button>'+
-    (summary?.last_completed_id?'<button class="iv-btn" id="iv-export-last">Excel последней завершённой</button>':'')+
+    (summary?.last_completed_id?'<button class="iv-btn" id="iv-export-last">Excel последней инвентаризации</button><span id="iv-export-status" class="iv-muted" role="status"></span>':'')+
     '</div></div><div style="margin-top:12px">'+scannerCard()+'</div>';
   $('iv-start').onclick=start;if($('iv-export-last'))$('iv-export-last').onclick=()=>exportExcel(summary.last_completed_id);renderAccessSoon();return;
  }
@@ -269,11 +271,11 @@ function render(){
  const source='<p>Отчёт 1С · '+esc(stampRu(s.stock_source_message_at))+'<br>Проверен CRM · '+esc(stampRu(s.stock_checked_at))+
   '<br>Старт · '+esc(stampRu(s.started_at))+' · '+esc(s.started_by_name||'')+'</p><p>В пересчёте используется физическое наличие на момент старта.</p>';
  root.innerHTML=staleRunWarning+'<div class="iv-head"><div class="crm-workspace-heading"><h3>Инвентаризация Витебск</h3>'+status+
-  help('Контрольный снимок 1С',source)+'</div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="iv-btn" id="iv-refresh">↻ Обновить</button><button class="iv-btn" id="iv-export">⬇ Excel</button>'+(s.status==='active'?'<button class="iv-btn danger" id="iv-cancel">✕ Отменить пересчёт</button><button class="iv-btn primary" id="iv-finish">✓ Завершить</button>':'')+'</div></div>'+
+  help('Контрольный снимок 1С',source)+'</div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="iv-btn" id="iv-refresh">↻ Обновить</button><button class="iv-btn" id="iv-export">⬇ Excel</button><span id="iv-export-status" class="iv-muted" role="status"></span>'+(s.status==='active'?'<button class="iv-btn danger" id="iv-cancel">✕ Отменить пересчёт</button><button class="iv-btn primary" id="iv-finish">✓ Завершить</button>':'')+'</div></div>'+
  '<div class="iv-kpis">'+kpi('SKU по снимку',String(s.stock_sku_count||0),'Контрольный снимок 1С')+kpi('Пересчитано SKU',String(k.counted_sku||0),'Осталось '+String(k.uncounted_sku||0))+kpi('Расхождений',String(k.diff_sku||0),'Только уже пересчитанные')+kpi('Учёт, шт.',qty(k.system_qty),'Снимок на старт')+kpi('Факт, шт.',qty(k.fact_qty),'Разница '+((n(k.difference_qty)>0?'+':'')+qty(k.difference_qty)))+'</div>'+
  '<div class="iv-grid"><div><div class="iv-tools"><button class="iv-btn iv-filter" data-mode="all">Все</button><button class="iv-btn iv-filter" data-mode="diff">Расхождения</button><button class="iv-btn iv-filter" data-mode="uncounted">Не пересчитано</button><button class="iv-btn iv-filter" data-mode="counted">Пересчитано</button><input id="iv-search" placeholder="Артикул или товар" value="'+esc(search)+'"><button class="iv-btn" id="iv-find">Найти</button></div><div class="iv-table"><table><thead><tr><th>Артикул / товар</th><th>Остаток 1С</th><th>Факт</th><th>Разница</th><th>Последний счёт</th><th>Кто / ТСД</th></tr></thead><tbody>'+body+'</tbody></table></div><div style="display:flex;justify-content:space-between;gap:8px;margin-top:8px"><span class="iv-muted">Показано '+rows.length+' из '+String(summary.total||0)+'</span><div><button class="iv-btn" id="iv-prev" '+(offset<=0?'disabled':'')+'>←</button> <button class="iv-btn" id="iv-next" '+(offset+limit>=n(summary.total)?'disabled':'')+'>→</button></div></div></div><div class="iv-card"><div style="font-size:14px;font-weight:800;margin-bottom:8px">История ТСД · кто и где пикал</div><div id="iv-audit"><div class="iv-muted">Загружаю историю…</div></div></div>'+scannerCard()+'</div>';
  document.querySelectorAll('#wc-inventory-v236139 [data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.onclick=()=>{mode=b.dataset.mode;offset=0;load()}});
- $('iv-refresh').onclick=load;if($('iv-export'))$('iv-export').onclick=exportExcel;if($('iv-cancel'))$('iv-cancel').onclick=cancelSession;if($('iv-finish'))$('iv-finish').onclick=finish;
+ $('iv-refresh').onclick=load;if($('iv-export'))$('iv-export').onclick=()=>exportExcel();if($('iv-cancel'))$('iv-cancel').onclick=cancelSession;if($('iv-finish'))$('iv-finish').onclick=finish;
  $('iv-find').onclick=()=>{search=$('iv-search').value.trim();offset=0;load()};$('iv-search').onkeydown=e=>{if(e.key==='Enter')$('iv-find').click()};
  $('iv-prev').onclick=()=>{offset=Math.max(0,offset-limit);load()};$('iv-next').onclick=()=>{offset+=limit;load()};
  renderAccessSoon();renderAudit();

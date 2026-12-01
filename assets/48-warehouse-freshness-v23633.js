@@ -1,18 +1,11 @@
-/* RESANTA CRM v23.6.83 · WAREHOUSE ORDER PREPARE + STALE EXPORT
- * - stale 1C/Vitebsk/sales can be requested from CRM with one button;
- * - a lightweight GitHub worker checks the queue every 5 minutes;
- * - while a request is active, only this warehouse page polls status every 15 sec;
- * - order export stays blocked until automatic sources are fresh;
- * - after readiness the order is recalculated automatically and the current snapshot is shown;
- * - if newer source data appears later, CRM warns before silently changing the order.
- */
+/* Warehouse data sources and background preparation status. */
 (function(){
 'use strict';
 if(window.RESANTA_WAREHOUSE_FRESHNESS_V23633)return;
 
 const VERSION='v23.6.83';
 const $=id=>document.getElementById(id);
-let lastFreshness=null,lastRequest=null,lastMeta=null,busy=false,pollTimer=null,readyReloadedId=null,captureInstalled=false;
+let lastFreshness=null,lastRequest=null,lastMeta=null,busy=false,pollTimer=null,readyReloadedId=null,statusFlight=null;
 
 function dbx(){try{return typeof db!=='undefined'?db:window.db}catch(_){return window.db}}
 async function rpc(name,args={}){
@@ -39,24 +32,27 @@ function ensureBox(){
   return box
 }
 function requestStatusHtml(){
-  const r=lastRequest,m=lastMeta||{};
-  if(!r){
-    if(lastFreshness?.auto_sources_fresh)return '';
-    return `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button id="wc-prepare-order-v23680" class="primary" style="min-height:42px">🔄 Обновить данные и подготовить заказ</button><span style="font-size:10px;color:var(--sub)">CRM сама запросит свежую себестоимость 1С, остаток Витебска и продажи.</span></div>`
+  const r=lastRequest,f=lastFreshness||{},st=String(r?.status||'');
+  const prepare='<button id="wc-prepare-order-v23680" class="primary">Запросить свежие данные</button>';
+  const dates=`Себестоимость ${dmy(f.cost_date)} · остаток Витебска ${dmy(f.vitebsk_stock_date)} · продажи ${dmy(f.sales_date)}`;
+  const sources=f.auto_sources_fresh?'':`<div class="wc-refresh-dates">${dates}</div>`;
+  if(st==='pending'){
+    const queued=Date.now()-Date.parse(r.requested_at)>60000;
+    return sources+'<div class="wc-refresh-detail" role="status">'+
+      (queued?'Запрос в очереди. Обработка ещё не началась.':'Запрос принят. Ожидаю обработку.')+'</div>';
   }
-  const st=String(r.status||'');
-  if(['pending','running','waiting'].includes(st)){
-    const icon=st==='running'?'⏳':'🟡';
-    const a=Number(r.attempt_count)||0,wait=a===0?'Worker запускается — обычно заявка подхватывается в течение 15 секунд.':'Следующая проверка новых писем — примерно через минуту.',f=lastFreshness||{},known=`Последние доступные: Витебск ${dmy(f.vitebsk_stock_date)} · продажи ${dmy(f.sales_date)}.`;return `<div style="margin-top:10px;padding:9px 10px;border:1px solid #FDE68A;background:#FFFBEB;border-radius:9px;font-size:11px;line-height:1.45"><b>${icon} Подготавливаю заказ</b> · попытка ${a}<br>${esc(r.message||'Проверяю свежие отчёты 1С.')}<div style="color:var(--sub);margin-top:3px">${esc(known)} ${wait}</div></div>`
+  if(st==='waiting'||st==='running'){
+    const missing=[!f.cost_fresh&&'себестоимость 1С',!f.vitebsk_stock_fresh&&'остаток Витебска',!f.sales_fresh&&'продажи'].filter(Boolean).join(', ');
+    return sources+'<div class="wc-refresh-detail" role="status">'+
+      (st==='running'?'Проверяю отчёты 1С.':missing?'Ожидаю свежие отчёты · '+esc(missing)+'.':'Данные пришли. Завершаю подготовку.')+'</div>';
   }
-  if(st==='ready'){
-    const newer=!!m.new_data_after_ready;
-    return `<div style="margin-top:10px;padding:9px 10px;border:1px solid ${newer?'#FDE68A':'#A7F3D0'};background:${newer?'#FFFBEB':'#F0FDF4'};border-radius:9px;font-size:11px;line-height:1.45"><b>${newer?'🟡 После расчёта появились новые данные':'✅ Заказ готов по свежим данным'}</b><br>${esc(r.message||'Данные подготовлены.')}${newer?'<div style="margin-top:7px"><button id="wc-prepare-order-v23680" class="primary">↻ Пересчитать заказ по новым данным</button></div>':''}</div>`
+  if(st==='error'&&!f.auto_sources_fresh){
+    return sources+'<div class="wc-refresh-detail" role="status">'+esc(r.message||'Не удалось получить свежие данные.')+'</div>'+prepare;
   }
-  if(st==='error'){
-    return `<div style="margin-top:10px;padding:9px 10px;border:1px solid #FECACA;background:#FEF2F2;border-radius:9px;font-size:11px;line-height:1.45"><b>❌ Не удалось получить свежие данные</b><br>${esc(r.message||r.last_error||'Попробуйте ещё раз.')}<div style="margin-top:7px"><button id="wc-prepare-order-v23680" class="primary">🔄 Повторить подготовку заказа</button></div></div>`
+  if(st==='ready'&&f.auto_sources_fresh&&lastMeta?.new_data_after_ready){
+    return '<div class="wc-refresh-detail" role="status">Пришли новые отчёты. Нажмите «Обновить расчёт».</div>';
   }
-  return ''
+  return sources+(f.auto_sources_fresh?'':prepare);
 }
 function bindPrepare(){
   const b=$('wc-prepare-order-v23680');if(b&&!b.dataset.boundV23680){b.dataset.boundV23680='1';b.onclick=prepareOrder}
@@ -68,11 +64,6 @@ function decorate(f){
   box.style.cssText=`margin:0 0 12px;padding:12px;border:1px solid ${ok?'#A7F3D0':'#FECACA'};background:${ok?'#F0FDF4':'#FFF7F7'};border-radius:11px`;
   const sources=`<div class="wc-freshness-sources">${pill('Себестоимость 1С',f.cost_date,!!f.cost_fresh,false,f.cost_loaded_at)}${pill('Остаток Витебск',f.vitebsk_stock_date,!!f.vitebsk_stock_fresh,false,f.vitebsk_stock_loaded_at)}${pill('Продажи',f.sales_date,!!f.sales_fresh,false,f.sales_loaded_at)}${pill('Чехов',f.chekhov_date,true,true,f.chekhov_loaded_at)}</div>`;
   box.innerHTML=`<div class="crm-workspace-heading"><b>${ok?'Данные для расчёта обновлены':'Для заказа нужны свежие данные'}</b>${window.crmWorkspaceHelp('Даты источников автозаказа',sources)}</div>${requestStatusHtml()}`;
-  const refresh=$('wc-refresh');
-  if(refresh){
-    refresh.textContent=ok?'↻ Обновить расчёт':'🔄 Обновить данные и расчёт';
-    refresh.title=ok?'Перечитать уже загруженные данные':'Запросить свежие данные 1С/Витебск/продажи и после готовности пересчитать заказ'
-  }
   bindPrepare();applyOrderGuard()
 }
 function applyOrderGuard(){
@@ -89,91 +80,70 @@ function applyOrderGuard(){
   ex.title='Свежие отчёты ещё не пришли. Можно выгрузить только после подтверждения дат источников.';
   ex.dataset.staleAllowed='1'
 }
-async function checkFreshness(){
-  try{const f=await rpc('warehouse_control_get_freshness_v1',{});decorate(f);return f}
-  catch(e){console.warn('Warehouse freshness '+VERSION,e);return null}
-}
 function clearPoll(){if(pollTimer){clearTimeout(pollTimer);pollTimer=null}}
 function schedulePoll(ms){
   clearPoll();
   if(!active())return;
-  pollTimer=setTimeout(()=>{pollTimer=null;checkRequestStatus()},ms)
+  pollTimer=setTimeout(()=>{pollTimer=null;checkRequestStatus()},ms);
+}
+function getMode(){return document.querySelector('#wc-v23620 .wc-tab.active')?.dataset.mode;}
+async function refreshCalculation(){
+  await window.crmWarehouseControlV1?.open(true);
+  if(getMode()==='overview')await window.crmWarehouseVitebsk360V1?.refresh();
 }
 async function recalcReady(rid){
-  if(!rid||readyReloadedId===rid)return;
+  if(!rid||readyReloadedId===rid||!['overview','order'].includes(getMode()))return;
   readyReloadedId=rid;
-  try{
-    const api=window.crmWarehouseControlV1;
-    if(api&&typeof api.__freshnessOriginalOpen==='function')await api.__freshnessOriginalOpen(true);
-    else if(api&&typeof api.open==='function')await api.open(true);
-    await checkFreshness();
-    setTimeout(()=>{
-      const tab=document.querySelector('#wc-v23620 .wc-tab[data-mode="order"]');
-      if(tab)tab.click()
-    },80)
-  }catch(e){console.warn(VERSION+' order recalc',e)}
+  await refreshCalculation();
 }
-async function checkRequestStatus(){
-  if(!active())return null;
-  try{
-    const data=await rpc('warehouse_order_refresh_status_v23680',{});
-    lastRequest=data?.request||null;lastMeta=data||null;
-    if(data?.freshness)decorate(data.freshness);else await checkFreshness();
-    const st=String(lastRequest?.status||'');
-    if(st==='ready'&&data?.freshness?.auto_sources_fresh)await recalcReady(lastRequest.id);
-    if(['pending','running','waiting'].includes(st))schedulePoll(15000);
-    else schedulePoll(60000);
-    return data
-  }catch(e){
-    console.warn(VERSION+' request status',e);
-    schedulePoll(60000);return null
-  }
+function checkRequestStatus(){
+  if(!active())return;
+  if(statusFlight)return statusFlight;
+  statusFlight=(async()=>{
+    try{
+      const data=await rpc('warehouse_order_refresh_status_v23680');
+      lastRequest=data?.request||null;lastMeta=data||null;
+      decorate(data?.freshness);
+      const st=lastRequest?.status;
+      if(st==='ready'&&data?.freshness?.auto_sources_fresh)await recalcReady(lastRequest.id);
+      schedulePoll(['pending','running','waiting'].includes(st)?15000:60000);
+      return data;
+    }catch(error){
+      console.warn(VERSION+' request status',error);
+      schedulePoll(60000);
+    }
+  })().finally(()=>{statusFlight=null;});
+  return statusFlight;
 }
 async function prepareOrder(){
   if(busy)return;busy=true;
   const btn=$('wc-prepare-order-v23680');
-  if(btn){btn.disabled=true;btn.textContent='⏳ Запрашиваю обновление…'}
+  if(btn){btn.disabled=true;btn.textContent='Запрашиваю…'}
   try{
-    const data=await rpc('warehouse_order_refresh_request_v23680',{});
-    lastRequest=data?.request||null;lastMeta={...(lastMeta||{}),freshness:data?.freshness||lastFreshness,new_data_after_ready:false};
-    if(data?.freshness)decorate(data.freshness);
-    const st=String(lastRequest?.status||'');
-    if(st==='ready'){
-      readyReloadedId=null;
-      await recalcReady(lastRequest.id)
-    }else{
-      schedulePoll(3000)
-    }
+    await statusFlight;
+    const data=await rpc('warehouse_order_refresh_request_v23680');
+    lastRequest=data?.request||null;lastMeta=data||null;decorate(data?.freshness||lastFreshness);
+    if(lastRequest?.status==='ready')await recalcReady(lastRequest.id);
+    schedulePoll(3000);
   }catch(e){alert('Не удалось запустить обновление данных: '+(e?.message||e))}
-  finally{busy=false;bindPrepare()}
+  finally{
+    busy=false;
+    if(btn?.isConnected){btn.disabled=false;btn.textContent='Запросить свежие данные'}
+  }
 }
 async function manualRefresh(){
-  if(busy)return;
-  if(lastFreshness&&!lastFreshness.auto_sources_fresh){await prepareOrder();return}
-  busy=true;const btn=$('wc-refresh');
-  if(btn){btn.disabled=true;btn.textContent='⏳ Обновляю расчёт…'}
+  const button=$('wc-refresh');if(!button||button.disabled)return;
+  button.disabled=true;button.textContent='Обновляю расчёт…';
   try{
-    const api=window.crmWarehouseControlV1;
-    if(api&&typeof api.__freshnessOriginalOpen==='function')await api.__freshnessOriginalOpen(true);
-    else if(api&&typeof api.open==='function'&&!api.open.__freshnessWrapped)await api.open(true);
-    await checkFreshness();await checkRequestStatus()
-  }catch(e){alert('Не удалось обновить расчёт: '+(e?.message||e))}
-  finally{busy=false;const b=$('wc-refresh');if(b)b.disabled=false}
+    await refreshCalculation();
+    await checkRequestStatus();
+  }finally{
+    if(button.isConnected){button.disabled=false;button.textContent='↻ Обновить расчёт'}
+  }
 }
 function bindRefresh(){
   const b=$('wc-refresh');
   if(b&&!b.dataset.freshnessV23680){b.dataset.freshnessV23680='1';b.onclick=manualRefresh}
-}
-function installCapture(){
-  if(captureInstalled)return;
-  const page=$('page-warehouse-control');if(!page)return;
-  captureInstalled=true;
-  page.addEventListener('click',e=>{
-    const refresh=e.target.closest?.('#wc-refresh');
-    if(refresh&&lastFreshness&&!lastFreshness.auto_sources_fresh){
-      e.preventDefault();e.stopImmediatePropagation();prepareOrder()
-    }
-  },true)
 }
 function hook(){
   const api=window.crmWarehouseControlV1;if(!api)return false;
@@ -183,7 +153,7 @@ function hook(){
       api.__freshnessOriginalOpen=origOpen;
       const w=async function(...args){
         const r=await origOpen(...args);
-        bindRefresh();setTimeout(checkFreshness,30);setTimeout(checkRequestStatus,80);return r
+        bindRefresh();return r
       };
       w.__freshnessWrapped=true;api.open=w
     }
@@ -195,28 +165,28 @@ function hook(){
     }
     api.__freshnessV23680=true
   }
-  bindRefresh();installCapture();
-  if(active()){setTimeout(checkFreshness,60);setTimeout(checkRequestStatus,120)}
+  bindRefresh();
+  if(active())checkRequestStatus();
   return true
 }
 function restoreAfterBaseRender(){
   try{
     if(lastFreshness)decorate(lastFreshness);
-    bindRefresh();installCapture();
-    if(active())setTimeout(checkRequestStatus,40)
+    bindRefresh();
+    if(active())checkRequestStatus();
   }catch(e){console.warn(VERSION+' restore after warehouse render',e)}
 }
 window.crmWarehouseAfterRenderV23682=restoreAfterBaseRender;
 window.crmWarehouseAfterRenderV23681=restoreAfterBaseRender;
 function install(){hook()}
 install();[250,700,1400,2600,5000].forEach(ms=>setTimeout(install,ms));
-window.addEventListener('focus',()=>{if(active()){restoreAfterBaseRender();checkFreshness();checkRequestStatus()}},{passive:true});
+window.addEventListener('focus',()=>{if(active()){restoreAfterBaseRender()}},{passive:true});
 window.crmWarehousePrepareOrderV23682=prepareOrder;
 window.crmWarehousePrepareOrderV23680=prepareOrder;
 window.RESANTA_WAREHOUSE_FRESHNESS_V23633=Object.freeze({
   version:VERSION,
   orderPrepareQueue:true,
-  hotWorkerPollSeconds:15,
+  workerPollSeconds:15,
   retryNewMailSeconds:60,
   activeRequestPollSeconds:15,
   blocksStaleOrder:false,
