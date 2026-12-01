@@ -61,7 +61,16 @@ function promotionTab(key,title,words){
  if(['active','planned','pending','completed','all'].includes(key))result.steps[0].promotionMode=key;
  return result;
 }
-const triovistTab=(key,title,words)=>tab('triovist',title,words,['#tr14-shell [data-tr14="'+key+'"]']);
+function triovistTab(key,title,words){
+ const result=tab('triovist',title,words,['#tr14-shell [data-tr14="'+key+'"]']);
+ result.steps[0].global=true;
+ if(key==='sales'){
+  result.steps[0].selector+=', [data-ux-sales]';
+  result.steps[0].selected=()=>get('page-triovist')?.dataset?.triovistView==='sales';
+  result.steps.unshift({selector:'#tr14-shell [data-tr14="home"]',kind:'tab',global:true});
+ }
+ return result;
+}
 
 const products=salesTab('products','Продажи по номенклатуре',/(?:продажи\s+)?по\s+номенклатуре|номенклатур[ау]|продажи\s+по\s+артикул(?:ам|у)/iu);
 const shelf=taskTab('shelf','Сверка полки',/сверк[ау]\s+полки|пересчет\s+полки|полку\s+в\s+задачах|остатки\s+на\s+полке/iu);
@@ -191,7 +200,7 @@ function whenReady(read,current,callback,missing){
  if(observe&&target){
   observer=new observe(check);
   observer.observe(target,{subtree:true,childList:true,attributes:true,attributeFilter:[
-   'class','style','hidden','disabled','aria-pressed','aria-selected','data-active-page','data-p360-mode'
+   'class','style','hidden','disabled','aria-pressed','aria-selected','data-active-page','data-p360-mode','data-triovist-view'
   ]});
  }else{
   timer=later(()=>{if(!current())return;const value=read();if(value)callback(value);else missing();},30);
@@ -200,11 +209,13 @@ function whenReady(read,current,callback,missing){
  timer=later(()=>{clear();if(current())missing();},5000);
 }
 function inputValue(node,value,replace){
- if(typeof node.value!=='string'||(!replace&&node.value.trim())||!value)return;
+ if(typeof node.value!=='string'||(!replace&&node.value.trim())||!value)return false;
  const limit=node.maxLength>0?node.maxLength:600;
- node.value=value.slice(0,limit);
+ const applied=value.slice(0,limit);
+ node.value=applied;
  const InputEvent=root.Event||(typeof Event==='function'?Event:null);
  if(InputEvent)node.dispatchEvent?.(new InputEvent('input',{bubbles:true}));
+ return node.value===applied;
 }
 
 function run(request,ui,who,token){
@@ -231,14 +242,14 @@ function run(request,ui,who,token){
   const promotion=()=>step.promotionMode&&root.RESANTA_PROMOTIONS360_V1?.enabled===true&&
    visibleControl('#promotions360-root',container());
   const control=()=>promotion()||visibleControl(step.selector,container());
-  whenReady(control,continueHere,node=>{
+  const apply=node=>{
    if(promotion()===node){
     if(!root.RESANTA_PROMOTIONS360_V1.openMode?.(step.promotionMode)){stepFailed();return;}
     whenReady(()=>promotion()?.dataset?.p360Mode===step.promotionMode,continueHere,()=>advance(index+1),stepFailed);
     return;
    }
    if(step.kind==='tab'){
-    const selected=()=>activeTab(control()||{});
+    const selected=()=>step.selected?.()||activeTab(control()||{});
     if(!selected())node.click();
     pageEpoch=root.__crmNavEpoch;
     whenReady(selected,continueHere,()=>advance(index+1),stepFailed);
@@ -250,8 +261,9 @@ function run(request,ui,who,token){
     return;
    }
    if(step.kind==='input'){
-    if(step.fill)step.fill(node,container());
-    else inputValue(node,step.value,step.replace);
+    if(step.fill){
+     if(step.fill(node,container())===false){stepFailed();return;}
+    }else inputValue(node,step.value,step.replace);
     node.focus?.({preventScroll:true});
    }else if(step.kind==='find'){
     node.click();
@@ -260,7 +272,12 @@ function run(request,ui,who,token){
     node.focus?.({preventScroll:true});
    }
    advance(index+1);
-  },stepFailed);
+  };
+  const awaitControl=()=>whenReady(control,continueHere,apply,stepFailed);
+  if(step.afterClientReset&&root.RESANTA_V2262?.isolatedClientSearchState&&typeof root.crmSchedulePageHook==='function'){
+   // The existing anti-autofill reset runs five milliseconds after navigation.
+   root.crmSchedulePageHook(target.actual,awaitControl,15);
+  }else awaitControl();
  }
  try{
   if(!isActive(target)||target.force){
@@ -294,7 +311,15 @@ function findRequest(raw){
  const client=raw.match(/^(?:(?:найди|найти|открой|открыть)\s+(?:мне\s+)?(?:карточку\s+)?|покажи\s+(?:мне\s+)?карточку\s+)клиента(?:\s+по\s+названию)?[\s:]+(.+)$/iu);
  if(client&&!/^(?:в\s+crm|этого|выбранного|за\s+|по\s+)/iu.test(client[1])){
   const name=cleanValue(client[1]);
-  if(name)return {target:menu('clients'),steps:[step('#uc-search, #client-search','input',{value:name,replace:true})],
+  const fill=field=>{
+   // This is an explicit user search. Activate it without enabling browser autofill.
+   if(field.id==='client-search'&&field.dataset?.crmActivated==='0'){
+    field.dataset.crmActivated='1';
+    field.readOnly=false;
+   }
+   return inputValue(field,name,true);
+  };
+  if(name)return {target:menu('clients'),steps:[step('#uc-search, #client-search','input',{fill,afterClientReset:true})],
    reply:'Открыла клиентов и ввела «'+name.slice(0,120)+'» в поиск. Выбери нужную карточку из результатов.'};
  }
  const article=raw.match(/^(?:найди|найти|покажи|открой)\s+(?:мне\s+)?(?:артикул|sku|скю|товар\s+по\s+артикулу)[\s:]+(.+)$/iu);
