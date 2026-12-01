@@ -43,6 +43,7 @@ const PREPARE={type:'function',name:'prepare_action',strict:true,
  description:'Подготовить запрос создать поручение, встречу, чат, личное напоминание или плановый визит. Только по просьбе пользователя; ничего не записывается. Подготовка К совещанию означает анализ CRM, а не создание встречи.',
  parameters:{type:'object',additionalProperties:false,properties:{question:{type:'string',
  description:'Полный запрос с исполнителем, предметом, клиентом и сроком из разговора. Не выдумывай недостающие сведения.'}},required:['question']}};
+const UNKNOWN_WORKSPACE='Уточнить экран';
 const WORKSPACE_TITLES=[
  'Центр управления','Сигналы','Продажи','Продажи по номенклатуре','ВИП-клиенты',
  'Падающие клиенты','ABC-анализ','Триовист','Продажи Триовиста','Товарные группы Триовиста',
@@ -54,15 +55,22 @@ const WORKSPACE_TITLES=[
  'Приёмка товара','Заказы склада','Перелимит склада','Автозаказ','Акции','Акции на согласовании',
  'Действующие акции','Завершённые акции','Запланированные акции','Стенды филиала','Заявки на стенды',
  'Учёт и документы по стендам','Реестр основных средств','Бюджеты','Задолженность','Поступления',
- 'Безналичная оплата','Пользователи и роли','Техподдержка'
+ 'Безналичная оплата','Пользователи и роли','Техподдержка',UNKNOWN_WORKSPACE
 ];
 const WORKSPACE={type:'function',name:'open_crm_workspace',strict:true,
  description:'Открыть разрешённый экран CRM, если человек попросил показать экран, перейти или подсказать куда зайти. Для вопроса о цифрах, итогах, клиентах или сроках используй проверенные источники, а для записи — prepare_action. Не утверждай, что экран уже открыт.',
  parameters:{type:'object',additionalProperties:false,properties:{
-  title:{type:'string',enum:WORKSPACE_TITLES},
+  title:{type:'string',enum:WORKSPACE_TITLES,
+   description:'Сверка полки — остатки в торговой точке или у клиента. Инвентаризация — пересчёт на складе филиала. Акции на согласовании — акции, которые ждут утверждения. Поступления — деньги от клиентов, Безналичная оплата — счета к оплате. Уточнить экран — если запрос неоднозначен.'},
   search:{type:['string','null'],description:'При переходе к Клиентам — точное название для поиска, к Продажам по номенклатуре — артикул, к Техподдержке — номер обращения цифрами. Используй известное из текущей реплики или однозначного контекста. Для остальных экранов null.'}
  },required:['title','search']}};
 const NAV_HINT=/(?:^|\s)(?:откро(?:й(?:те)?|ешь)|открыть|перей(?:ди|дите|ти)|переключ(?:и|ись|иться)|зайд(?:и|ите)|зайти|отведи|проведи|включи\s+раздел|мне\s+(?:на|во?|к)\s+(?:вкладк|экран|форм)|(?:покажи|выведи)\s+(?:мне\s+)?(?:вкладк|раздел|экран|страниц|форм|карточк|где\s)|(?:где|куда)\s+(?:(?:мне|можно|лучше)\s+)?(?:смотреть|посмотреть|найти|открыть|перейти|зайти|нажать|проверить|увидеть|попасть|внести|заполнить))/iu;
+const DIRECT_WORKSPACE=/^(?:(?:а|теперь|тогда|пожалуйста|давай|можешь|можно|лера)[,\s]+){0,4}(?:где\s+(?:(?:мне|можно|лучше)\s+)?(?:смотреть|посмотреть|найти|открыть|проверить|увидеть|внести|заполнить)|куда\s+(?:(?:мне|можно|лучше)\s+)?(?:зайти|перейти|нажать|попасть)|в\s+како(?:й|м|ю)\s+(?:раздел|вкладк)|откро(?:й(?:те)?|ешь)|открыть|перейди|переключись|зайди|отведи|проведи|покажи\s+(?:мне\s+)?(?:экран|раздел|карточку|вкладку|где\s))/iu;
+const SECOND_INTENT=/(?:\s|[,.;])(?:а потом|затем|и)\s+(?:скажи|расскажи|проверь|объясни|сравни|посчитай|создай|поставь|покажи\s+(?:итог|цифр|сколько))/iu;
+const atRetailPoint=/торгов(?:ой|ую|ых|ые)\s+точк|(?:^|\s)в\s+тт(?:$|[\s,.!?])|(?:на\s+полке|у\s+клиента)/iu;
+const stockCheck=/свер|пересч[её]т|пересчита|инвентаризац|остатк/iu;
+const atWarehouse=/склад[аеуы]?(?:\s|$|[,.!?])/iu;
+const financeSubject=/задолженност|долг|плат[её]ж|оплат|денег|бюджет|сч[её]т(?:а|ов)?\s+к\s+оплате/iu;
 function workspaceOf(args){
  if(Object.keys(args).length!==2||!WORKSPACE_TITLES.includes(args.title))return null;
  if(args.search===null)return {title:args.title,search:null};
@@ -71,6 +79,9 @@ function workspaceOf(args){
  const search=args.search.trim();
  if(!search||(args.title==='Техподдержка'&&!/^\d{1,8}$/.test(search)))return null;
  return {title:args.title,search};
+}
+function workspaceResult(workspace,used=[]){
+ return {kind:'workspace',workspace,pair:{brief:'Подобрала раздел CRM.',detail:'',offer:''},used,error:null};
 }
 export function workspaceReply(output){
  return {mode:'agent360_workspace_v1',protocol:DIALOGUE_PROTOCOL,intent:'open_crm_workspace',
@@ -92,10 +103,17 @@ const pairOf=response=>{
 };
 export async function runDialogueCore({question,history=[],memory={},domains=[],readTool,
  request,readDefinition,model,address=''}){
- const mayOpenWorkspace=memory.workspace_v1===true&&NAV_HINT.test(question.split('\n',1)[0]);
+ const utterance=question.split('\n',1)[0];
+ const mayOpenWorkspace=memory.workspace_v1===true&&(NAV_HINT.test(utterance)||DIRECT_WORKSPACE.test(utterance));
  if(memory.workspace_v1!==undefined){const {workspace_v1,...facts}=memory;memory=facts;}
  const meeting=clientMeetingTarget(question,memory);
  memory=clientMeetingMemory(memory,meeting);
+ const directWorkspace=mayOpenWorkspace&&!meeting&&DIRECT_WORKSPACE.test(utterance)&&!SECOND_INTENT.test(utterance);
+ // A retail stock check and warehouse inventory lead to different screens.
+ // Resolve the explicit retail case without sending it for model classification.
+ if(directWorkspace&&atRetailPoint.test(utterance)&&stockCheck.test(utterance)&&
+    !atWarehouse.test(utterance)&&!financeSubject.test(utterance))
+  return workspaceResult({title:'Сверка полки',search:null});
  const input=[{role:'system',content:[
   'Ты Лера, русскоязычный помощник РЕСАНТА. Говори о себе в женском роде. Обращайся уважительно, только по подтверждённому имени: '+address+'.',
   'Общение, анализ CRM и подготовка поручений — один разговор. Пользователь не выбирает режимы.',
@@ -148,7 +166,7 @@ export async function runDialogueCore({question,history=[],memory={},domains=[],
   let response;
   try{response=await request({model,input,tools,store:false,parallel_tool_calls:false,
    reasoning:{effort:'low'},max_output_tokens:1100,
-   tool_choice:round===4?'none':'auto',
+   tool_choice:round===0&&directWorkspace?{type:'function',name:WORKSPACE.name}:round===4?'none':'auto',
    text:{format:{type:'json_schema',name:'lera_dialogue_answer_v2',strict:true,schema}}});}
   catch(e){return {pair:null,used,error:String(e).slice(0,90)};}
   if(!Array.isArray(response?.output))return {pair:null,used,error:'model_result_invalid'};
@@ -177,7 +195,9 @@ export async function runDialogueCore({question,history=[],memory={},domains=[],
   if(call.name===WORKSPACE.name){
    const workspace=mayOpenWorkspace&&!meeting?workspaceOf(args):null;
    if(!workspace)return {pair:null,used,error:'agent_invalid_tool'};
-   return {kind:'workspace',workspace,pair:{brief:'Подобрала раздел CRM.',detail:'',offer:''},used,error:null};
+   if(workspace.title===UNKNOWN_WORKSPACE)return {kind:'clarification',pair:{kind:'clarification',
+    brief:'Какой экран CRM открыть?',detail:'',offer:''},used,error:null};
+   return workspaceResult(workspace,used);
   }
   if(call.name!=='crm_read')return {pair:null,used,error:'agent_invalid_tool'};
   const allowedKeys=['domain','manager','month','client','level','group','subgroup','offset'];
