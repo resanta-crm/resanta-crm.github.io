@@ -390,57 +390,31 @@ def main():
         flush=True,
     )
 
+    queues = (
+        ("inventory", active_inventory_request, process_inventory_request),
+        ("order", active_request, process_request),
+    )
     while True:
-        inv = active_inventory_request()
-        if inv:
-            rid = "inventory:" + str(inv["id"])
-            status = str(inv.get("status") or "")
-            last_ts = last_attempt.get(rid, 0.0)
-            due = status == "pending" or (time.monotonic() - last_ts >= retry_seconds)
-            if status == "running":
-                due = True
-            if due:
-                last_attempt[rid] = time.monotonic()
-                result = process_inventory_request(inv)
-                if result in {"ready", "error"}:
-                    last_attempt.pop(rid, None)
-            else:
-                time.sleep(min(poll_seconds, max(1, retry_seconds - (time.monotonic() - last_ts))))
-            if deadline and time.monotonic() >= deadline:
-                print("Окно наблюдения worker завершено; следующая смена запустится по расписанию.", flush=True)
-                return 0
-            continue
-
-        row = active_request()
-        if row:
-            rid = row["id"]
-            status = str(row.get("status") or "")
-            last_ts = last_attempt.get(rid, 0.0)
-            due = status == "pending" or (time.monotonic() - last_ts >= retry_seconds)
-
-            if status == "running":
-                # A cancelled GitHub run may leave a request in running.
-                # The new single worker safely reclaims it.
-                due = True
-
-            if due:
-                last_attempt[rid] = time.monotonic()
-                result = process_request(row)
-                if result == "error":
-                    last_attempt.pop(rid, None)
-                elif result == "ready":
-                    last_attempt.pop(rid, None)
-            else:
-                time.sleep(min(poll_seconds, max(1, retry_seconds - (time.monotonic() - last_ts))))
-        else:
+        try:
+            for queue, fetch, process in queues:
+                row = fetch()
+                if not row:
+                    continue
+                rid = (queue, row["id"])
+                status = row.get("status")
+                last_ts = last_attempt.get(rid, float("-inf"))
+                if status in {"pending", "running"} or time.monotonic() - last_ts >= retry_seconds:
+                    last_attempt[rid] = time.monotonic()
+                    if process(row) in {"ready", "error"}:
+                        last_attempt.pop(rid, None)
+        except (requests.RequestException, RuntimeError) as exc:
             if not deadline:
-                print("Нет активной заявки CRM на подготовку автозаказа.", flush=True)
-                return 0
-            time.sleep(poll_seconds)
+                raise
+            print(f"Очередь временно недоступна: {exc}", flush=True)
 
-        if deadline and time.monotonic() >= deadline:
-            print("Окно наблюдения worker завершено; следующая смена запустится по расписанию.", flush=True)
+        if not deadline or time.monotonic() >= deadline:
             return 0
+        time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
 
 
 if __name__ == "__main__":

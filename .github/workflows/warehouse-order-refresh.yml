@@ -8,19 +8,18 @@ on:
       - 'warehouse_order_refresh_worker.py'
       - '.github/workflows/warehouse-order-refresh.yml'
   schedule:
-    # Длинная смена: одна задача живёт почти 6 часов и сама слушает очередь.
-    # Следующий запуск каждые 4 часа заменяет предыдущий без окна ожидания.
-    - cron: '7 */4 * * *'
+    # Maintain a short gap if the previous watcher exits or GitHub delays a run.
+    - cron: '11,26,41,56 * * * *'
   workflow_dispatch:
 
 concurrency:
   group: warehouse-order-refresh-worker
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
+    timeout-minutes: 125
     steps:
       - name: Забрать код
         uses: actions/checkout@v4
@@ -45,9 +44,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
 
-          # Worker живёт 5 ч 45 мин и постоянно слушает очередь CRM.
-          # Поэтому кнопка в CRM не ждёт следующего cron-запуска GitHub.
-          WAREHOUSE_ORDER_WATCH_SECONDS: '20700'
+          # A running importer is never cancelled by a newly scheduled watcher.
+          WAREHOUSE_ORDER_WATCH_SECONDS: '6900'
           WAREHOUSE_ORDER_POLL_SECONDS: '15'
           WAREHOUSE_ORDER_RETRY_SECONDS: '60'
 
