@@ -1,5 +1,5 @@
 import {routeEvidenceAnswer,riskEvidenceAnswer} from './scoped-planning.mjs';
-import {dialogueName,clientMeetingTarget,clientMeetingMemory,shouldUseClientRiskAnswer,workspaceReply} from './dialogue-core.mjs';
+import {dialogueName,clientMeetingTarget,clientMeetingMemory,shouldUseClientRiskAnswer} from './dialogue-core.mjs';
 // Same AI360 tool-orchestrator as director v4, but every data read is reauthorized
 // through the existing staff-scoped Edge gateway under the caller's own JWT.
 // No write APIs, no service-role data returned to LLM without a branch-scope check.
@@ -190,7 +190,7 @@ Deno.serve(async req=>{
   factualEvidence.push(result);return result;
  };
  const output=await runToolCore({
-  question,history,memory:{...memory,today:day,workspace_v1:body.workspace_v1===true,explicit_manager:directMatches[0]||null,
+  question,history,memory:{...memory,today:day,explicit_manager:directMatches[0]||null,
    role:permission.tier,permitted_managers:permitted,
    instruction:permission.tier==='triovist_category'?
      'Только личные категории Триовиста и 21vek. Смотри свежесть импорта, карточки, позиции, ошибки, инфографику и свои задачи. Не выдумывай данные конкурентов; если они запрещены — скажи об этом. Создание поручений строго запрещено.':
@@ -205,7 +205,6 @@ Deno.serve(async req=>{
   p_rounds:rounds,p_status:output?.pair?'ok':'failed'
  });
  if(settle.error||settle.data?.ok!==true)return reply(req,{error:'budget_settlement_unavailable'},503);
- if(dialogue&&output.kind==='workspace')return reply(req,workspaceReply(output));
  if(dialogue&&output.pair&&output.kind==='action')return reply(req,{
   mode:'agent360_action_request_v2',protocol:'lera_dialogue_v2',intent:'prepare_action',
   action_question:output.actionQuestion,answer:output.pair.brief,

@@ -43,39 +43,6 @@ const PREPARE={type:'function',name:'prepare_action',strict:true,
  description:'Подготовить запрос создать поручение, встречу, чат, личное напоминание или плановый визит. Только по просьбе пользователя; ничего не записывается. Подготовка К совещанию означает анализ CRM, а не создание встречи.',
  parameters:{type:'object',additionalProperties:false,properties:{question:{type:'string',
  description:'Полный запрос с исполнителем, предметом, клиентом и сроком из разговора. Не выдумывай недостающие сведения.'}},required:['question']}};
-const WORKSPACE_TITLES=[
- 'Центр управления','Сигналы','Продажи','Продажи по номенклатуре','ВИП-клиенты',
- 'Падающие клиенты','ABC-анализ','Триовист','Продажи Триовиста','Товарные группы Триовиста',
- 'Остатки и заказ Триовиста','Задачи ИИ Триовиста','Бонусы и план Триовиста','Парсер 21vek',
- 'Конкуренты 21vek','Менеджеры','Переговоры','Клиенты','Торговые сети','ЛПР и дни рождения',
- 'Чаты','Календарь','Задачи','Сверка полки','Контроль задач','История задач','Визиты',
- 'Очередь решений по визитам','История визитов','Мой маршрут','Маршрут дня','Рабочий день',
- 'Руководитель','GPS-контроль','Маршруты','Мой пробег','Уценка','Склад','Инвентаризация',
- 'Приёмка товара','Заказы склада','Перелимит склада','Автозаказ','Акции','Акции на согласовании',
- 'Действующие акции','Завершённые акции','Запланированные акции','Стенды филиала','Заявки на стенды',
- 'Учёт и документы по стендам','Реестр основных средств','Бюджеты','Задолженность','Поступления',
- 'Безналичная оплата','Пользователи и роли','Техподдержка'
-];
-const WORKSPACE={type:'function',name:'open_crm_workspace',strict:true,
- description:'Открыть разрешённый экран CRM, если человек попросил показать экран, перейти или подсказать куда зайти. Для вопроса о цифрах, итогах, клиентах или сроках используй проверенные источники, а для записи — prepare_action. Не утверждай, что экран уже открыт.',
- parameters:{type:'object',additionalProperties:false,properties:{
-  title:{type:'string',enum:WORKSPACE_TITLES},
-  search:{type:['string','null'],description:'При переходе к Клиентам — точное название для поиска, к Продажам по номенклатуре — артикул, к Техподдержке — номер обращения цифрами. Используй известное из текущей реплики или однозначного контекста. Для остальных экранов null.'}
- },required:['title','search']}};
-const NAV_HINT=/(?:^|\s)(?:откро(?:й(?:те)?|ешь)|открыть|перей(?:ди|дите|ти)|переключ(?:и|ись|иться)|зайд(?:и|ите)|зайти|отведи|проведи|включи\s+раздел|мне\s+(?:на|во?|к)\s+(?:вкладк|экран|форм)|(?:покажи|выведи)\s+(?:мне\s+)?(?:вкладк|раздел|экран|страниц|форм|карточк|где\s)|(?:где|куда)\s+(?:(?:мне|можно|лучше)\s+)?(?:смотреть|посмотреть|найти|открыть|перейти|зайти|нажать|проверить|увидеть|попасть|внести|заполнить))/iu;
-function workspaceOf(args){
- if(Object.keys(args).length!==2||!WORKSPACE_TITLES.includes(args.title))return null;
- if(args.search===null)return {title:args.title,search:null};
- if(!['Клиенты','Продажи по номенклатуре','Техподдержка'].includes(args.title)||
-    typeof args.search!=='string'||args.search.length>120||/[\u0000-\u001f\u007f]/u.test(args.search))return null;
- const search=args.search.trim();
- if(!search||(args.title==='Техподдержка'&&!/^\d{1,8}$/.test(search)))return null;
- return {title:args.title,search};
-}
-export function workspaceReply(output){
- return {mode:'agent360_workspace_v1',protocol:DIALOGUE_PROTOCOL,intent:'open_crm_workspace',
-  workspace:output.workspace,answer:output.pair.brief,read_only:true,answer_verified:false,created:0};
-}
 const schema={type:'object',additionalProperties:false,properties:{
  kind:{type:'string',enum:['chat','clarification','crm']},brief:{type:'string'},
  detail:{type:'string'},offer:{type:'string'}},required:['kind','brief','detail','offer']};
@@ -92,8 +59,6 @@ const pairOf=response=>{
 };
 export async function runDialogueCore({question,history=[],memory={},domains=[],readTool,
  request,readDefinition,model,address=''}){
- const mayOpenWorkspace=memory.workspace_v1===true&&NAV_HINT.test(question.split('\n',1)[0]);
- if(memory.workspace_v1!==undefined){const {workspace_v1,...facts}=memory;memory=facts;}
  const meeting=clientMeetingTarget(question,memory);
  memory=clientMeetingMemory(memory,meeting);
  const input=[{role:'system',content:[
@@ -121,7 +86,6 @@ export async function runDialogueCore({question,history=[],memory={},domains=[],
   'Работай только в разрешённых направлениях: '+domains.join(', ')+'. Сохраняй серверные ограничения области данных.'
  ].join(' ')},...dialogueHistory(history),{role:'user',content:JSON.stringify({question,memory})}];
  const seen=new Map(),used=[],evidence=[],tools=[readDefinition,PREPARE];
- if(mayOpenWorkspace&&!meeting)tools.push(WORKSPACE);
  const missingMeeting=(ambiguous=false)=>({kind:'clarification',pair:{kind:'clarification',
   brief:ambiguous?'Не смогла однозначно определить клиента для встречи. Уточни его название в CRM.':
    'Не удалось получить подтверждённые данные этого клиента для подготовки к встрече. Общим отчётом по филиалу их не заменяю.',
@@ -173,11 +137,6 @@ export async function runDialogueCore({question,history=[],memory={},domains=[],
     args.question.trim().length<5||args.question.length>2400)return {pair:null,used,error:'agent_invalid_tool'};
    return {kind:'action',actionQuestion:args.question.trim(),
     pair:{brief:'Подготовлю предложение для подтверждения.',detail:'',offer:''},used,error:null};
-  }
-  if(call.name===WORKSPACE.name){
-   const workspace=mayOpenWorkspace&&!meeting?workspaceOf(args):null;
-   if(!workspace)return {pair:null,used,error:'agent_invalid_tool'};
-   return {kind:'workspace',workspace,pair:{brief:'Подобрала раздел CRM.',detail:'',offer:''},used,error:null};
   }
   if(call.name!=='crm_read')return {pair:null,used,error:'agent_invalid_tool'};
   const allowedKeys=['domain','manager','month','client','level','group','subgroup','offset'];

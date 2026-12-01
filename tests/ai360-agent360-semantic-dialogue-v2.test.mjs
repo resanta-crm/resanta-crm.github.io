@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {dialogueHistory,dialogueName,workspaceReply} from '../supabase/functions/_shared/lera-dialogue-core-v2.mjs';
+import {dialogueHistory,dialogueName} from '../supabase/functions/_shared/lera-dialogue-core-v2.mjs';
 import {runToolCore} from '../supabase/functions/crm-ai360-dialog-v4/core.mjs';
 import {normalizeAgentRequest,agentGreeting} from '../supabase/functions/crm-ai360-agent-v1/contract.mjs';
 const args={domain:'sales',manager:'Руднев',month:'2026-09',client:null,level:null,group:null,subgroup:null,offset:0};
@@ -40,49 +40,6 @@ test('implicit action proposes preparation; model has no commit tool',async()=>{
  const f=fixture([call('prepare_action',{question:'Поставь Рудневу задачу проверить клиента'})]);
  const result=await runToolCore(f.opts);assert.equal(result.kind,'action');assert.equal(result.actionQuestion,'Поставь Рудневу задачу проверить клиента');
  assert.equal(f.reads.length,0);assert.deepEqual(f.requests[0].tools.map(x=>x.name),['crm_read','prepare_action']);
-});
-test('natural request to find a screen returns one typed workspace in the existing model turn',async()=>{
- const workspace={title:'Акции на согласовании',search:null};
- const f=fixture([call('open_crm_workspace',workspace)]);
- f.opts.question='Где мне посмотреть, какие акции ждут утверждения?';
- f.opts.memory={workspace_v1:true};
- const result=await runToolCore(f.opts);
- assert.deepEqual(result.workspace,workspace);
- assert.equal(result.kind,'workspace');
- assert.equal(f.requests.length,1);
- assert.deepEqual(f.requests[0].tools.map(x=>x.name),['crm_read','prepare_action','open_crm_workspace']);
- assert.equal(f.reads.length,0);
- assert.equal(workspaceReply(result).created,0);
- assert.equal(workspaceReply(result).read_only,true);
-});
-test('workspace tool is absent for old clients and data questions',async()=>{
- for(const [question,memory] of [
-  ['Где мне посмотреть акции?',{}],
-  ['Сколько отгрузили за ноябрь?',{workspace_v1:true}]
- ]){
-  const f=fixture([call('open_crm_workspace',{title:'Акции',search:null})]);
-  Object.assign(f.opts,{question,memory});
-  const result=await runToolCore(f.opts);
-  assert.equal(result.error,'agent_invalid_tool');
-  assert.ok(!f.requests[0].tools.some(x=>x.name==='open_crm_workspace'));
- }
-});
-test('model can prepare only typed local searches and cannot trigger URLs or write operations',async()=>{
- for(const args of [
-  {title:'Клиенты',search:'Фирма',url:'https://example.com'},
-  {title:'Отправить платеж',search:null},
-  {title:'Задачи',search:'Выполни'},
-  {title:'Техподдержка',search:'Взять № 11'}
- ]){
-  const f=fixture([call('open_crm_workspace',args)]);
-  Object.assign(f.opts,{question:'Где открыть нужный экран?',memory:{workspace_v1:true}});
-  const result=await runToolCore(f.opts);
-  assert.equal(result.error,'agent_invalid_tool');
-  assert.equal(f.reads.length,0);
- }
- const valid=fixture([call('open_crm_workspace',{title:'Клиенты',search:'ООО «Могилёв»'})]);
- Object.assign(valid.opts,{question:'Покажи карточку лидера',memory:{workspace_v1:true}});
- assert.equal((await runToolCore(valid.opts)).workspace.search,'ООО «Могилёв»');
 });
 test('unknown, multiple, malformed and internal-only tools execute nothing',async()=>{
  for(const response of [call('commit'),{output:[...call().output,...call().output]},{output:[{type:'function_call',name:'crm_read',arguments:'{'}]},call('crm_read',{...args,serverResolvedClient:{id:'foreign'},serverForceLevel:true})]){
