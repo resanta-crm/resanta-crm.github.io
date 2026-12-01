@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {prepareMeetingChange,commitMeetingChange} from '../supabase/functions/crm-ai360-actions-v1/meeting-actions.mjs';
 import {runFreeConversation} from '../supabase/functions/crm-ai360-agent-v1/conversation.mjs';
+import {weatherRequest} from '../supabase/functions/crm-ai360-agent-v1/weather.mjs';
+import {clientSalesRequest} from '../supabase/functions/crm-ai360-agent-v1/client-sales.mjs';
 import {agentPrincipal,normalizeAgentRequest,agentGreeting} from '../supabase/functions/crm-ai360-agent-v1/contract.mjs';
 const OWNER='544fb1e2-ef70-44de-bc62-e0e1596a4bfc',ID='a9d05f99-4810-4c35-b56d-0c1f9f6480ee',PREP='a8cfc7af-b657-4cdd-8b88-f2526f3d7bc4';
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -38,7 +40,7 @@ test('meeting explanation returns the protocol required by the live voice bridge
  let handler;const profile={id:OWNER,name:'Александр Паюшин',role:'boss',region:'Витебск'};
  const svc={auth:{getUser:async()=>({data:{user:{id:OWNER}}})},from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:profile})}}};
  const source=fs.readFileSync('supabase/functions/crm-ai360-agent-v1/index.ts','utf8').replace(/^import .*\n/gm,'');
- vm.runInNewContext(source,{Deno:{serve:fn=>{handler=fn},env:{get:()=> 'configured'}},createClient:()=>svc,agentPrincipal,normalizeAgentRequest,agentGreeting,prepareRouteRequest:async()=>null,readMeetingContext:async()=>({month:'2026-11',text:'19 подтверждённых просроченных'}),runFreeConversation:async()=>({answer:'19 подтверждённых просроченных',mode:'agent360_free_conversation_v1',read_only:true}),saveHistoryTurn:async()=>({saved:false}),Request,Response,Intl,Date,Set});
+ vm.runInNewContext(source,{Deno:{serve:fn=>{handler=fn},env:{get:()=> 'configured'}},createClient:()=>svc,agentPrincipal,normalizeAgentRequest,agentGreeting,weatherRequest,clientSalesRequest,prepareRouteRequest:async()=>null,readMeetingContext:async()=>({month:'2026-11',text:'19 подтверждённых просроченных'}),runFreeConversation:async()=>({answer:'19 подтверждённых просроченных',mode:'agent360_free_conversation_v1',read_only:true}),saveHistoryTurn:async()=>({saved:false}),Request,Response,Intl,Date,Set});
  const res=await handler(new Request('https://example.test',{method:'POST',headers:{Authorization:'Bearer abcdefghijklmnop','Content-Type':'application/json'},body:JSON.stringify({action:'ask',protocol:'lera_dialogue_v2',question:'Почему высокий приоритет совещания?',meeting_context:{focus:'2026-11-15'}})}));assert.equal(res.status,200);const data=await res.json();assert.equal(data.protocol,'lera_dialogue_v2');assert.match(data.answer,/19/);
 });
 

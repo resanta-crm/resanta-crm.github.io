@@ -10,6 +10,8 @@ import {readMeetingContext} from './meeting-context.mjs';
 import {controlCenterPlanRequest,readControlCenterPlan} from './control-center.mjs';
 import {prepareRouteRequest} from './route-tasks.mjs';
 import {selectedTaskQuestion} from './task-context.mjs';
+import {weatherRequest,weatherReply} from './weather.mjs';
+import {clientSalesRequest,readClientSales} from './client-sales.mjs';
 
 const ORIGINS=new Set(['https://resanta-crm.by','https://www.resanta-crm.by']);
 const headers=origin=>({
@@ -77,8 +79,30 @@ Deno.serve(async req=>{
    history_retention_days:30,history_audio_saved:false,dialogue_protocol:'lera_dialogue_v2'});
  }
  const taskCaller=createClient(url,anon,{global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const question=input.question;
+ const utterance=question.split(/\nКонтекст (?:интерфейса|карточки клиента), не подтверждение цифр:/iu,1)[0];
+ const memory=parsed.payload.memory;
+ const weather=weatherRequest(utterance,memory,profile.data.region);
+ const sales=weather?null:clientSalesRequest(utterance,memory,today);
+ if(weather||sales){
+  const result=weather
+   ?await weatherReply(svc,weather)
+   :await readClientSales({caller:taskCaller,svc,principal,profile:profile.data,request:sales})
+    .catch(()=>({answer:'Отчёт 1С сейчас недоступен. Попробуй позже.',answer_verified:false,memory}));
+  const stored=await saveHistoryTurn(svc,user.id,{mode:weather?'chat':'crm',question,answer:result.answer,
+   answerVerified:result.answer_verified});
+  return reply(req,{...result,brief:result.answer,protocol:'lera_dialogue_v2',
+   agent:'resanta_ai_agent360_v1',route_tier:principal.tier,role:principal.tier,
+   scope:principal.tier==='triovist_category'?'Триовист / 21vek.by':'Витебск',
+   mode:principal.tier==='network_director'?'ai360_shared_core_v1':'staff_ai360_shared_core_v1',
+   subject_manager:['field_manager','triovist_category'].includes(principal.tier)?profile.data.name:'',
+   domains_used:sales&&result.answer_verified?['sales']:[],as_of:sales?.date?.to||today,
+   answer_source:weather?'met_norway_locationforecast':'1c_field_sales',
+   read_only:true,writes_enabled:false,history_saved:stored.saved,
+   history_enabled:stored.enabled===true,history_turn_id:stored.turn_id||null});
+ }
  try{
-  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const routeRequest=await prepareRouteRequest(taskCaller,input,profile.data,today);
   if(routeRequest)return reply(req,{...routeRequest,agent:'resanta_ai_agent360_v1'});
  }catch(e){return fault(req,String(e.message||'route_context_unavailable'),503);}
@@ -93,7 +117,6 @@ Deno.serve(async req=>{
  }
  // Calendar context is owner-scoped and uses only server-created preparation records.
  if(input.meeting_context){
-  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const calendar=await readMeetingContext(svc,user,profile.data,input.meeting_context,today);
   if(calendar.error)return fault(req,calendar.error,403);
   parsed.payload.memory={...parsed.payload.memory,month:calendar.month};
