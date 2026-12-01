@@ -4,13 +4,15 @@
 (function(w,d){
 'use strict';
 if(w.RESANTA_TRIOVIST_DEMAND_AI_V1)return;
-const VERSION='2026.11.23-task-assignment',ID='tri-ai179',STYLE='tri-ai179-style';
+const VERSION='2026.12.01-sales-planning-25',ID='tri-ai179',STYLE='tri-ai179-style';
 const A='aleksandrenko_av@resanta.ru',K='krishtal_na@resanta.ru';
 let selected=A,snapshot=null,loadedMonth='',busy=false,message='',messageKind='',messageTarget='',expanded=new Set(),rejected=new Set(),drafts=new Map();
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
 const money=x=>n(x).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
 const qty=x=>n(x).toLocaleString('ru-RU',{maximumFractionDigits:0});
+const knownQty=x=>x==null?'—':Number(x).toLocaleString('ru-RU',{maximumFractionDigits:2});
+const periodLabel=value=>value?new Date(String(value).slice(0,7)+'-01T12:00:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}):'—';
 const profile=()=>{try{return typeof currentProfile!=='undefined'?currentProfile||{}:w.currentProfile||{}}catch(_){return w.currentProfile||{}}};
 const director=()=>String(profile()?.role||'').toLowerCase()==='boss'&&String(profile()?.email||'').toLowerCase()==='payushin_ar@resanta.ru';
 const active=()=>d.getElementById('page-triovist')?.classList?.contains('active')&&d.querySelector('#tr14-shell [data-tr14="tasks"]')?.classList?.contains('on');
@@ -95,6 +97,21 @@ function draftOf(x){let k=key(x);if(!drafts.has(k))drafts.set(k,initial(x));retu
 function stat(name,value,detail){
  return '<div class="ab-stat"><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong><span>'+esc(detail)+'</span></div>';
 }
+function planningEvidence(x){
+ const p=x.planning;
+ if(!p)return '';
+ const factor=p.season_factor==null?'—':'×'+knownQty(p.season_factor);
+ const coverage=p.partner_stock_months==null?'—':knownQty(p.partner_stock_months)+' мес.';
+ return '<details><summary>Остатки, сезонность и ABC</summary>'+
+  '<p>Сопоставимый оборот · '+money(x.sales_previous_year)+' → '+money(x.sales_current_year)+'</p>'+
+  '<p>Сезон месяца '+factor+(p.season_level?' · '+esc(p.season_level):'')+
+  ' · ABC 1С '+esc(p.abc_ours||'—')+' · ABC клиента '+esc(p.abc_client||'—')+'</p>'+
+  '<p>Отгрузки за предыдущий месяц '+knownQty(p.previous_qty)+' шт. · запас к отгрузкам '+coverage+'</p>'+
+  '<p>21vek · свободно '+knownQty(p.partner_free)+' · в пути '+knownQty(p.partner_in_transit)+
+  ' · всего '+knownQty(p.partner_available)+' шт.</p>'+
+  '<p>Витебск '+knownQty(p.vitebsk_qty)+' · Чехов '+knownQty(p.chekhov_qty)+
+  ' · Техномир '+knownQty(p.technomir_qty)+' · учтённый общий запас '+knownQty(p.eligible_supplier_qty)+' шт.</p></details>';
+}
 function proposalHtml(x){
  const id=key(x),edit=expanded.has(id),draft=draftOf(x),pending=busy&&messageTarget===id;
  const samples=Array.isArray(x.listing_skus)?x.listing_skus:[],
@@ -124,13 +141,13 @@ function proposalHtml(x){
  '<div class="ab-row"><span class="ab-tag">'+esc(x.manager_name)+'</span><span class="ab-tag bad">Падение '+esc(x.change_pct)+'%</span>'+
  '<span class="ab-tag">Потери '+money(x.loss)+'</span><span class="ab-tag">Приоритет №'+esc(x.priority_rank)+'</span></div>'+
  '<div class="ab-cols"><section class="ab-sect"><b>1 · Объём продаж</b>'+
- '<p>Сопоставимый период 2025: '+money(x.sales_previous_year)+'</p>'+
- '<p>Сопоставимый период 2026: <b>'+money(x.sales_current_year)+'</b></p>'+
- '<p>Аналогичный месяц 2025: '+money(x.analogous_month_last_year)+'</p>'+
- '<p>Первичный ориентир: <b>'+(x.suggested_target==null?'не определён — укажи вручную':money(x.suggested_target))+'</b></p>'+
+ '<p>'+esc(periodLabel(snapshot?.timeframe?.baseline_month))+' · '+money(x.previous_month_revenue)+'</p>'+
+ '<p>'+esc(periodLabel(snapshot?.timeframe?.same_month_last_year))+' · '+money(x.analogous_month_last_year)+'</p>'+
+ (x.previous_basis!=null&&Number(x.previous_basis)<Math.max(0,Number(x.previous_month_revenue))?
+   '<p>База предыдущего месяца с сезонностью · '+money(x.previous_basis)+'</p>':'')+
+ '<p>Цель +25% · <b>'+(x.suggested_target==null?'указать вручную':money(x.suggested_target))+'</b></p>'+
  '<p>'+esc(x.target_note||'')+'</p>'+
- '<p>Свободно 21vek: '+qty(x.partner_free)+'; Витебск: '+qty(x.vitebsk_qty)+
- '; Чехов справочно: '+qty(x.chekhov_reference)+' шт.</p></section>'+
+ (x.stock_warning?'<p>'+esc(x.stock_warning)+'</p>':'')+planningEvidence(x)+'</section>'+
  '<section class="ab-sect"><b>2 · Обязательный листинг 21vek</b>'+
  '<p>SKU '+qty(x.sku_count)+', известные позиции '+qty(x.positions_known)+
  ', ниже TOP-60 '+qty(x.outside_top60)+', без подтверждения '+qty(x.rank_unknown)+
@@ -159,9 +176,10 @@ function resultHelp(data){
  return help('basis','Сравнимые продажи и остатки',
  '<p><b>Сравнимые продажи.</b> '+esc(period.last_year_start||'—')+' — '+esc(period.last_year_end||'—')+
  ' против '+esc(period.current_start||'—')+' — '+esc(period.current_end||'—')+
- '.</p><p>Ориентир на выбранный месяц — продажи того же месяца прошлого года ×1,15. Сумму можно откорректировать перед утверждением.</p>'+
+ '.</p><p>Ориентир — среднее оборота прошлого месяца и аналогичного месяца прошлого года × 1,25. При сезонном снижении повышенный оборот прошлого месяца корректируется по помесячным коэффициентам.</p>'+
+ '<p>ABC 1С — по обороту за последний закрытый месяц. ABC клиента — по проданным штукам за три месяца.</p>'+
  '<p><b>Остатки.</b> 21vek '+esc(q.partner_date||'—')+' · Витебск '+esc(q.vitebsk_date||'—')+
- ' · Чехов справочно '+esc(q.chekhov_date||'—')+'. '+esc(q.transit_note||'')+'</p>');
+ ' · Чехов и Техномир '+esc(q.chekhov_date||'—')+'. '+esc(q.transit_note||'')+'</p>');
 }
 function reveal(selector,region){
  const root=host();
@@ -207,7 +225,8 @@ async function brainstorm(){
  try{
   const r=await cli.rpc('triovist_ai_brainstorm_preview_v20261105',{p_month:m+'-01',p_manager_email:owner==='all'?null:owner});
   if(r?.error)throw r.error;
-  if(!r?.data||r.data.version!=='uni-brainstorm-subgroup-v2'||r.data.month!==m)throw Error('Неверный период или версия ИИ');
+  if(r?.data?.version!=='uni-brainstorm-subgroup-v3'||r.data.policy_revision!=='sales-planning-25-v1'||r.data.month!==m)throw Error('Сервер не подтвердил правила и период расчёта');
+  if(r.data.quality?.complete!==true)throw Error('В 1С нужны данные предыдущего месяца, аналогичного месяца прошлого года и сопоставимого периода.');
   if(!Array.isArray(r.data.proposals)||[A,K].some(email=>r.data.proposals.filter(x=>x.manager_email===email).length>30))throw Error('Превышен лимит 30 предложений');
   if(month()!==m||selected!==owner)return false;
   snapshot=r.data;loadedMonth=m;expanded.clear();rejected.clear();drafts.clear();

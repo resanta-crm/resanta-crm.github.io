@@ -10,10 +10,13 @@ const proposal=(email,subgroup)=>({
  manager_email:email,manager_name:email===A?'Александренко':'Кришталь',
  group:'Инструмент Ресанта',subgroup,
  sales_previous_year:44647.49,sales_current_year:27514.09,loss:17133.40,
- change_pct:-38.4,analogous_month_last_year:3751.06,suggested_target:4300,
+ change_pct:-38.4,previous_month_revenue:3128.94,previous_basis:3128.94,analogous_month_last_year:3751.06,suggested_target:4300,
  sku_count:10,partner_free:13,vitebsk_qty:30,chekhov_reference:2689,
  positions_known:6,rank_unknown:4,outside_top60:0,card_issues:1,priority_rank:11,
- target_note:'Аналогичный месяц прошлого года ×1,15',
+ target_note:'Среднее двух месяцев × 1,25',
+ planning:{partner_free:13,partner_in_transit:7,partner_available:20,previous_qty:10,
+  partner_stock_months:2,vitebsk_qty:30,chekhov_qty:1000,technomir_qty:1689,
+  eligible_supplier_qty:2689,abc_ours:'A',abc_client:'B',season_level:'подгруппа',season_factor:.6},
  listing_skus:[{sku:'75/3/1',position:8,listing_state:'current_confirmed'}, {sku:'75/3/5',position:null,listing_state:'out_of_stock',position_last_exact:11,position_last_seen:'2026-10-20T08:42:57+00:00'}]
 });
 const managers=[
@@ -33,11 +36,11 @@ function fixture({email='payushin_ar@resanta.ru',role='boss',confirm=false,overs
   addEventListener(type,fn){(handlers[type]??=[]).push(fn)}
  };
  const preview={
-  version:'uni-brainstorm-subgroup-v2',month:m(),
+  version:'uni-brainstorm-subgroup-v3',policy_revision:'sales-planning-25-v1',month:m(),
   timeframe:{current_start:'2026-01-01',current_end:'2026-10-31',
-   last_year_start:'2025-01-01',last_year_end:'2025-10-31'},
+   last_year_start:'2025-01-01',last_year_end:'2025-10-31',baseline_month:'2026-10-01',same_month_last_year:'2025-11-01'},
   quality:{complete:true,partner_date:'2026-11-04',vitebsk_date:'2026-11-04',
-    chekhov_date:'2026-11-04',transit_note:'Не прибавлять в пути'},
+    chekhov_date:'2026-11-04',transit_note:'Свободно и в пути'},
   managers,proposals:[proposal(A,'Перфораторы Ресанта'),proposal(K,'Мойки высокого давления')]
  };
  if(oversized)preview.proposals=Array.from({length:31},(_,i)=>proposal(A,'Подгруппа '+i));
@@ -97,6 +100,10 @@ test('explicit brainstorm proposes only declining subgroups and no DB writes',as
  assert.match(f.node().innerHTML,/id="ab-tip-basis" class="ab-tip" role="tooltip".*2025-10-31.*2026-11-04/);
  assert.match(f.node().innerHTML,/44[\s\u00a0\u202f]?647,49 BYN/);
  assert.match(f.node().innerHTML,/27[\s\u00a0\u202f]?514,09 BYN/);
+ assert.match(f.node().innerHTML,/Цель \+25%.*4[\s\u00a0\u202f]?300,00 BYN/);
+ assert.match(f.node().innerHTML,/ABC 1С A · ABC клиента B/);
+ assert.match(f.node().innerHTML,/свободно 13 · в пути 7 · всего 20 шт/);
+ assert.match(f.node().innerHTML,/Техномир 1[\s\u00a0\u202f]?689/);
  assert.match(f.node().innerHTML,/Подтверждённые позиции/);assert.match(f.node().innerHTML,/21vek: нет в наличии/);assert.match(f.node().innerHTML,/ранее №11/);
  assert.doesNotMatch(f.node().innerHTML,/создано задач: 30/);
 });

@@ -49,16 +49,19 @@ function mock(role='boss',options={}){
     return {data:JSON.parse(JSON.stringify(snapshot(args.p_end_month))),error:null};
    }
    if(name==='triovist_ai_demand_preview_v20261105'){
-    return {data:{version:'uni-demand-20261105-v1',month:args.p_month.slice(0,7),sources:{
-      history_complete:true,partner_date:'2026-11-04',vitebsk_date:'2026-11-04',chekhov_date:'2026-11-04',
-      ...(args.p_month==='2026-12-01'?{last_year_month:'2025-12',baseline_month:'2026-10',calendar_previous_month:'2026-11'}:{}),
-      transit_warning:'Transit not verified'
+    return {data:{version:'uni-demand-20261201-v2',policy:{revision:'sales-planning-25-v1'},month:args.p_month.slice(0,7),sources:{
+      last_year_imported:true,baseline_imported:true,partner_date:'2026-11-04',vitebsk_date:'2026-11-04',chekhov_date:'2026-11-04',
+      ...(args.p_month==='2026-12-01'?{last_year_month:'2025-12',baseline_month:'2026-10'}:{})
     },groups:[
-     {group:'Инструмент',manager_email:M[0],last_year:235732.57,previous_month:562611.56,season_ratio:0.6,proposed:309334.52,partner_free:200,vitebsk_qty:50,chekhov_qty_reference:100,readiness:'review',action:'Проверить листинг'},
-     {group:'Садовая техника',manager_email:M[1],last_year:134711.03,previous_month:235863.98,season_ratio:0.67,proposed:153414.1,partner_free:300,vitebsk_qty:80,chekhov_qty_reference:60,readiness:'review',action:'Проверить листинг'}
+     {group:'Инструмент',manager_email:M[0],last_year:235732.57,previous_month:562611.56,proposed:294665.71,
+      planning:{season_factor:0.6,abc_ours:'A',abc_client:'B',partner_free:200,partner_in_transit:20,partner_available:220,
+       vitebsk_qty:50,chekhov_qty:100,technomir_qty:2000,eligible_supplier_qty:2100,action:'Проверить листинг'}},
+     {group:'Садовая техника',manager_email:M[1],last_year:134711.03,previous_month:235863.98,proposed:168388.79,
+      planning:{season_factor:0.67,abc_ours:'B',abc_client:'A',partner_free:300,partner_in_transit:10,partner_available:310,
+       vitebsk_qty:80,chekhov_qty:60,technomir_qty:100,eligible_supplier_qty:0,action:'Проверить листинг'}}
     ],managers:[
-     {email:M[0],name:'Александренко',suggested:309334.52,last_year:235732.57,previous_month:562611.56,included_groups:9,total_groups:10,requires_review:true},
-     {email:M[1],name:'Кришталь',suggested:153414.1,last_year:134711.03,previous_month:235863.98,included_groups:4,total_groups:5,requires_review:true}
+     {email:M[0],name:'Александренко',suggested:294665.71,last_year:235732.57,previous_month:562611.56},
+     {email:M[1],name:'Кришталь',suggested:168388.79,last_year:134711.03,previous_month:235863.98}
     ]},error:null};
    }
    if(name==='triovist_set_plan'){
@@ -110,7 +113,7 @@ test('director screen keeps manager rates and moves four summary KPI and methodo
  assert.doesNotMatch(h,/class="trmot-kpi"|Короткий директорский брифинг/);
  assert.match(x.ratesHelp.innerHTML,/Базовая ставка.*Дополнительный KPI.*Текущая ставка.*Планы на месяц/);
  assert.match(x.api.reportHelp(),/role="tooltip".*Месяц и сравнение с предыдущим месяцем/);
- assert.match(h,/id="trmot-plan-tip" role="tooltip">ИИ предлагает суммы/);
+ assert.match(h,/id="trmot-plan-tip" role="tooltip">ИИ предлагает оборот/);
  assert.match(h,/Александренко/);assert.match(h,/Кришталь/);
  assert.match(h,/−0,30 п.п.|-0,30 п.п./);
  assert.match(h,/id="trmot-manager-tip-0" role="tooltip">.*Ход работы по задачам/);
@@ -128,32 +131,34 @@ test('manager sees only self, no AI plan generator, no save, and no other manage
  assert.doesNotMatch(h,/data-trmot-calc|data-trmot-save|data-trmot-input/);
  assert.equal(x.calls.filter(r=>r.name==='triovist_set_plan').length,0);
 });
-test('seasonal plan adds 10% and protects the same-month baseline for a falling group',()=>{
+test('plan uses the server-calculated same-month baseline plus 25% with stock and season evidence',()=>{
  const x=mock();
- const base={version:'uni-demand-20261105-v1',sources:{history_complete:true},managers:[
-  {email:M[0],last_year:235732.57,previous_month:562611.56},
-  {email:M[1],last_year:134711.03,previous_month:50000}
+ const base={version:'uni-demand-20261201-v2',sources:{last_year_imported:true},managers:[
+  {email:M[0],suggested:294665.71,last_year:235732.57,previous_month:562611.56},
+  {email:M[1],suggested:168388.79,last_year:134711.03,previous_month:50000}
  ],groups:[
-  {manager_email:M[0],group:'Инструмент',last_year:235732.57,previous_month:562611.56,season_ratio:0.6,partner_free:200},
-  {manager_email:M[1],group:'Садовая техника',last_year:134711.03,previous_month:50000,season_ratio:0.67,partner_free:0}
+  {manager_email:M[0],group:'Инструмент',last_year:235732.57,previous_month:562611.56,planning:{season_factor:0.6,partner_free:200}},
+  {manager_email:M[1],group:'Садовая техника',last_year:134711.03,previous_month:50000,planning:{season_factor:0.67,partner_free:0}}
  ]};
- const trends=new Map([[M[1]+'|Садовая техника',{current:50000,previous:63000}]]);
- const a=x.api.forecast(base,month,M[0]),k=x.api.forecast(base,month,M[1],trends);
- assert.equal(a.amount,304112.95);
- assert.equal(k.amount,148182.13);
- assert.equal(k.growth,0.10);
- assert.match(k.groups[0].action,/пополнение ходовых SKU/);
- assert.equal(x.api.forecast({...base,sources:{history_complete:false}},month,M[0]),null);
+ const a=x.api.forecast(base,month,M[0]),k=x.api.forecast(base,month,M[1]);
+ assert.equal(a.amount,294665.71);
+ assert.equal(k.amount,168388.79);
+ assert.equal(k.increment,33677.76);
+ assert.equal(k.groups[0].planning.season_factor,0.67);
+ assert.equal(x.api.forecast({...base,sources:{last_year_imported:false}},month,M[0]),null);
 });
 test('AI button produces drafts only after explicit second click; without user approval nothing is written',async()=>{
  const x=mock();x.paint();await tick();
  x.fire('click','[data-trmot-calc]');await tick();
  assert.equal(x.calls.filter(c=>c.name==='triovist_set_plan').length,0);
- assert.match(x.body.innerHTML,/304[ \u00a0\u202f]?112,95 BYN/);
- assert.match(x.body.innerHTML,/158[ \u00a0\u202f]?441,98 BYN/);
+ assert.match(x.body.innerHTML,/294[ \u00a0\u202f]?665,71 BYN/);
+ assert.match(x.body.innerHTML,/168[ \u00a0\u202f]?388,79 BYN/);
+ assert.match(x.body.innerHTML,/свободно 200 · в пути 20 · всего 220 шт/);
+ assert.match(x.body.innerHTML,/Техномир 2[ \u00a0\u202f]?000/);
+ assert.match(x.body.innerHTML,/ABC по отгрузкам 1С A · ABC клиента B/);
  x.fire('click','[data-trmot-use]');await tick();
- assert.match(x.body.innerHTML,/value="304112\.95"/);
- assert.match(x.body.innerHTML,/value="158441\.98"/);
+ assert.match(x.body.innerHTML,/value="294665\.71"/);
+ assert.match(x.body.innerHTML,/value="168388\.79"/);
  assert.equal(x.planSaves.length,0);
 });
 test('future-month proposal shows the closed baseline and applies amounts only to its own draft',async()=>{
@@ -162,13 +167,13 @@ test('future-month proposal shows the closed baseline and applies amounts only t
  x.fire('click','[data-trmot-calc]');await tick();
  assert.deepEqual(x.calls.find(c=>c.name==='triovist_ai_demand_preview_v20261105').args,{p_month:'2026-12-01'});
  assert.match(x.body.innerHTML,/декабрь 2025.*октябрь 2026 · последний закрытый месяц/);
- assert.match(x.body.innerHTML,/Расчётная база с сезонностью/);
- assert.match(x.body.innerHTML,/Рост \+10%/);
+ assert.match(x.body.innerHTML,/План равен обороту того же месяца прошлого года × 1,25/);
+ assert.match(x.body.innerHTML,/Рост \+25%/);
  assert.match(x.body.innerHTML,/aria-label="Откуда взялась сумма для Александренко"/);
  x.fire('click','[data-trmot-use]');await tick();
- assert.match(x.body.innerHTML,/value="304112\.95"/);
+ assert.match(x.body.innerHTML,/value="294665\.71"/);
  x.fire('change','[data-trmot-month]',{value:'2026-11'});await tick();
- assert.doesNotMatch(x.body.innerHTML,/value="304112\.95"/);
+ assert.doesNotMatch(x.body.innerHTML,/value="294665\.71"/);
  assert.equal(x.planSaves.length,0);
 });
 test('save requires confirm, uses exact target period and original protected RPC; after confirmation saved values refresh',async()=>{
@@ -182,7 +187,7 @@ test('save requires confirm, uses exact target period and original protected RPC
  assert.equal(x.planSaves.length,2);
  assert.deepEqual(x.planSaves.map(z=>z.p_manager_email),M);
  assert.deepEqual(x.planSaves.map(z=>z.p_period_month),['2026-11','2026-11']);
- assert.deepEqual(x.planSaves.map(z=>z.p_plan_amount),[304112.95,158441.98]);
+ assert.deepEqual(x.planSaves.map(z=>z.p_plan_amount),[294665.71,168388.79]);
  assert.ok(x.calls.some(z=>z.name==='refresh'));
 });
 test('save detects concurrent plan overwrite and never writes stale recommendations',async()=>{
