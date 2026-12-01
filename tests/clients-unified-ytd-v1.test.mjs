@@ -21,7 +21,7 @@ function fixture(options={}){
  const row=i=>({client_id:ids[i],name:'Клиент '+i,cards:1,points:1,managers:['Руднев'],revenue:100,open_tasks:0,members:[{id:ids[i],name:'Клиент '+i,code:'code-'+i,manager_name:'Руднев'}]});
  const detail={version:'clients.detail.1',month:'2026-11',entity:{id:ids[59],name:'Юрлицо <script>не исполнять</script>'},members:Array.from({length:5},(_,i)=>row(i).members[0]),points:Array.from({length:5},(_,i)=>({id:'p'+i,city:'Витебск',address:'Адрес '+i,clients:[row(i).members[0]],visits:i,last_visit:'2026-11-10',next_visit:null,lat:null,lng:null})),sales:[{month:'2026-11',revenue:500}],debt:{amount:50,report_date:'2026-11-14'},tasks:[],visits:[],audit:[],requests:[{city:'Витебск',address:'Новый адрес',status:'pending',created_at:'2026-11-14'}],can_edit:options.edit!==false};
  const calls=[],events={};let legacy=0;
- const ctx={document,console,Date:FixtureDate,Intl,Map,Set,Promise,AbortController,setTimeout,clearTimeout,Event:document.defaultView.Event,MutationObserver:document.defaultView.MutationObserver,currentUser:{id:owner.id},currentProfile:{...owner,...options.profile},addEventListener:(n,f)=>events[n]=f,dispatchEvent:e=>events[e.type]?.(e),alert:()=>{},confirm:()=>true,renderClients:()=>legacy++,goPage:()=>{},openAddClient:()=>{},openClient:()=>{},db:{rpc(name,args){calls.push({name,args});if(options.rpc)return options.rpc(name,args);return Promise.resolve({data:name==='crm_clients_registry_v1'?{version:'clients.unified.1',total:60,rows:Array.from({length:args.p_offset?10:50},(_,i)=>row(args.p_offset+i)),metrics:{clients:60,cards:60,points:60,revenue:6000,debt:50},managers:['Руднев'],branches:['Витебск'],can_link:options.edit!==false}:name==='crm_clients_detail_v1'?detail:name==='crm_control_sales_year_v1'?annual():{ok:true,requests:[]}});}}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(read('assets/285-clients-unified-v1.js'),ctx);
+ const ctx={document,console,Date:FixtureDate,Intl,Map,Set,Promise,AbortController,setTimeout,clearTimeout,Event:document.defaultView.Event,MutationObserver:document.defaultView.MutationObserver,currentUser:{id:owner.id},currentProfile:{...owner,...options.profile},addEventListener:(n,f)=>events[n]=f,dispatchEvent:e=>events[e.type]?.(e),alert:()=>{},confirm:()=>true,renderClients:()=>legacy++,goPage:()=>{},openAddClient:()=>{},openClient:()=>{},db:{rpc(name,args){calls.push({name,args});if(options.rpc)return options.rpc(name,args);return Promise.resolve({data:name==='crm_clients_registry_v1'?{version:'clients.unified.1',total:60,rows:Array.from({length:args.p_offset?10:50},(_,i)=>row(args.p_offset+i)),metrics:{clients:60,cards:60,points:60,revenue:6000,debt:50},managers:['Руднев'],branches:['Витебск'],can_link:options.edit!==false}:name==='crm_clients_detail_v1'?detail:name==='crm_control_sales_year_v1'?(options.annual||annual()):{ok:true,requests:[]}});}}};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(read('assets/285-clients-unified-v1.js'),ctx);
  const click=selector=>{const el=document.querySelector(selector);assert.ok(el,selector);el.dispatchEvent(new document.defaultView.Event('click',{bubbles:true}));};
  return {ctx,document,calls,click,detail,legacy:()=>legacy};
 }
@@ -55,6 +55,39 @@ test('annual UI: exact closed months, incomplete exclusion, missing month gap, e
  a.months[3].tri_current=null;assert.equal(api.summarize(a).ytd,null);assert.equal(api.summarize(a).percent,null);
  f.click('[data-ys-expand]');assert.ok(f.document.getElementById('year-sales-dialog'));f.click('#year-sales-dialog [data-ys-month="1"]');assert.match(f.document.querySelector('.ys-body .ys-selected-head').textContent,/январь 2026/);assert.equal(f.document.querySelectorAll('.ys-body tbody tr').length,2);f.click('[data-ys-close]');assert.equal(f.document.getElementById('year-sales-dialog'),null);
  assert.match(api.graph([{month:'2026-01',current:-10,previous:0}]),/-0,1 тыс.|-0/);
+});
+test('annual UI uses the branch grand total once and keeps scoped views available',async()=>{
+ const a=annual();
+ a.include_branch=true;
+ for(const [i,m] of a.months.entries())Object.assign(m,{
+  branch_current:i===11?null:i===10?1200:1000,branch_previous:800,
+  branch_current_through:i===10?'2026-11-14':null,
+  imvbrb_current:i===11?null:60,imvbrb_previous:null
+ });
+ const f=fixture({annual:a});await flush();
+ vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);
+ f.ctx.RESANTA_YEAR_SALES_V1.mount(f.document.getElementById('cc-year-chart'),2026);
+ await flush();
+ const api=f.ctx.RESANTA_YEAR_SALES_V1,s=api.summarize(a);
+ assert.equal(s.closedCurrent,10000);
+ assert.equal(s.closedPrevious,8000);
+ assert.equal(s.ytd,11200);
+ assert.equal(s.percent,25);
+ assert.equal(api.summarize(a,'Триовист').closedCurrent,2000);
+ assert.equal(api.summarize(a,'Руднев').closedCurrent,1000);
+ assert.equal(api.summarize(a,'ИМВБРБ').closedCurrent,600);
+ const chart=f.document.getElementById('cc-year-chart');
+ assert.match(chart.querySelector('.ys-scope-summary').textContent,/Витебский филиал.*все каналы 1С/);
+ assert.match(chart.querySelector('.ys-top').textContent.replace(/\s/g,' '),/10 000 BYN/);
+ assert.match(chart.querySelector('.ys-selected-cards').textContent,/Нет сравнения/);
+ f.click('[data-ys-month="1"]');
+ assert.deepEqual([...chart.querySelectorAll('tbody tr td:first-child')].map(e=>e.textContent),
+  ['Витебский филиал','Руднев','Триовист','ИМВБРБ']);
+ a.months[0].branch_current=null;
+ assert.equal(api.summarize(a).closedCurrent,null);
+ assert.equal(api.summarize(a).rows[0].current,null);
+ a.months[0].branch_current=0;
+ assert.equal(api.summarize(a).closedCurrent,9000);
 });
 test('Lera rereads annual/client facts via caller RPC, without accepting browser totals or an action',async()=>{
  const principal=agentPrincipal(owner.id,owner),hint='\nКонтекст интерфейса, не подтверждение цифр: '+JSON.stringify({screen:'Центр управления',sales_month:'2026-11',revenue:99999999});

@@ -2,7 +2,7 @@
 (function(w,d){
 'use strict';if(w.RESANTA_YEAR_SALES_V1)return;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const finite=x=>x!==null&&x!==undefined&&Number.isFinite(Number(x));
+const finite=x=>x!==null&&x!==undefined&&x!==''&&Number.isFinite(Number(x));
 const help=(label,content)=>w.crmWorkspaceHelp?.(label,esc(content),{floating:true})||'';
 const money=x=>finite(x)?Number(x).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN':'Нет данных';
 const num=x=>Number(x).toLocaleString('ru-RU',{maximumFractionDigits:1});
@@ -14,6 +14,10 @@ const identity=()=>{try{return [currentUser?.id,currentProfile?.id,currentProfil
 let state={actor:'',year:0,data:null,error:'',loading:false,at:0,run:0,month:0,from:1,to:12,scope:'all'},mountRoot=null,modal=null;
 function summarize(data,scope='all',from=1,to=12){
  const rows=(data?.months||[]).slice(from-1,to).map(m=>{
+  if(data.include_branch===true){
+   if(scope==='all')return {...m,current:m.branch_current,previous:m.branch_previous};
+   if(scope==='ИМВБРБ')return {...m,current:m.imvbrb_current,previous:m.imvbrb_previous};
+  }
   const members=(m.managers||[]).filter(x=>scope==='all'||x.name===scope);
   const shop=data.include_triovist&&(scope==='all'||scope==='Триовист');
   const values=scope==='Триовист'?[]:members;
@@ -48,16 +52,32 @@ function html(expanded=false){
  if(!data)return '<p class="cc-muted">'+esc(state.error||'Загружаю годовую динамику…')+'</p>'+(state.error?'<button type="button" class="cc-btn" data-ys-retry>Повторить</button>':'');
  const s=summarize(data,state.scope,state.from,state.to),allMonths=summarize(data,state.scope,1,12).rows,m=allMonths.find(x=>Number(x.month.slice(5))===state.month)||allMonths.at(-1);
  const names=data.months[0]?.managers?.map(x=>x.name)||[];
+ const branch=data.include_branch===true,showBranch=branch&&state.scope==='all';
+ const showMarket=branch&&state.scope==='ИМВБРБ';
+ const marketAvailable=branch&&data.months.some(x=>finite(x.imvbrb_current)||finite(x.imvbrb_previous));
+ const allLabel=branch?'Витебский филиал':data.scope;
+ const scopeLabel=showBranch?'Витебский филиал · все каналы 1С':state.scope==='all'?allLabel:state.scope;
+ const sources=names.concat(data.include_triovist?['Триовист']:[],marketAvailable?['ИМВБРБ']:[]);
  const actualMonths=s.rows.filter(x=>!x.future),closedMonths=actualMonths.filter(x=>!x.partial);
  const period=rows=>rows.length?label(rows[0].month)+' – '+label(rows.at(-1).month):'нет месяцев';
- const details=m?'<div class="ys-selected"><div class="ys-selected-head"><strong>'+esc(monthLabel(m.month))+'</strong>'+help('Данные за месяц',m.future?'Период ещё не наступил.':!finite(m.current)?'Отгрузки '+data.year+' года за этот месяц пока не подтверждены в 1С.':m.partial?'Данные за текущий месяц обновляются до его закрытия.':'Сравнение с тем же месяцем '+data.previous_year+' года.')+'</div><div class="ys-selected-cards"><div><span>'+data.year+'</span><strong>'+esc(finite(m.current)?money(m.current):'—')+'</strong></div><div><span>'+data.previous_year+'</span><strong>'+esc(money(m.previous))+'</strong></div><div><span>К '+data.previous_year+'</span><strong>'+esc(changeLabel(m.current,m.previous))+'</strong></div></div></div>':'';
- const cells=x=>'<td>'+esc(money(x.current))+'</td><td>'+esc(money(x.previous))+'</td><td>'+esc(changeLabel(x.current,x.previous))+'</td>';
- const breakdown=m?'<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Продажи</th><th>'+data.year+', BYN</th><th>'+data.previous_year+', BYN</th><th>К '+data.previous_year+'</th></tr></thead><tbody>'+(m.managers||[]).filter(x=>state.scope==='all'||x.name===state.scope).map(x=>'<tr><td>'+esc(x.name)+'</td>'+cells(x)+'</tr>').join('')+(data.include_triovist&&(state.scope==='all'||state.scope==='Триовист')?'<tr><td>Триовист</td>'+cells({current:m.tri_current,previous:m.tri_previous})+'</tr>':'')+'</tbody></table></div>':'';
- return '<div class="ys-top"><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.year+'</span><strong>'+esc(money(s.closedCurrent))+'</strong></div><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.previous_year+'</span><strong>'+esc(money(s.closedPrevious))+'</strong></div><div><span class="ys-kpi-label">К '+data.previous_year+'</span><strong>'+esc(changeLabel(s.closedCurrent,s.closedPrevious))+'</strong></div></div>'+
+ const comparable=!(m?.partial&&(showBranch||showMarket));
+ const cutoff=(showBranch||showMarket)&&m?.branch_current_through;
+ const monthNote=m?.future?'Период ещё не наступил.':!finite(m?.current)?'Данные 1С за этот месяц пока недоступны.':
+  m.partial?(cutoff?'Срез 1С по '+cutoff.split('-').reverse().join('.')+'.':'Данные за текущий месяц обновляются до его закрытия.'):
+  'Сравнение с тем же месяцем '+data.previous_year+' года.';
+ const details=m?'<div class="ys-selected"><div class="ys-selected-head"><strong>'+esc(monthLabel(m.month))+'</strong>'+help('Данные за месяц',monthNote)+'</div><div class="ys-selected-cards"><div><span>'+data.year+'</span><strong>'+esc(finite(m.current)?money(m.current):'—')+'</strong></div><div><span>'+data.previous_year+'</span><strong>'+esc(money(m.previous))+'</strong></div><div><span>К '+data.previous_year+'</span><strong>'+esc(comparable?changeLabel(m.current,m.previous):'Нет сравнения')+'</strong></div></div></div>':'';
+ const row=(name,current,previous,compare=true)=>'<tr><td>'+esc(name)+'</td><td>'+esc(money(current))+'</td><td>'+esc(money(previous))+'</td><td>'+esc(compare?changeLabel(current,previous):'Нет сравнения')+'</td></tr>';
+ const breakdown=m?'<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Продажи</th><th>'+data.year+', BYN</th><th>'+data.previous_year+', BYN</th><th>К '+data.previous_year+'</th></tr></thead><tbody>'+
+  (showBranch?row('Витебский филиал',m.branch_current,m.branch_previous,comparable):'')+
+  (m.managers||[]).filter(x=>state.scope==='all'||x.name===state.scope).map(x=>row(x.name,x.current,x.previous)).join('')+
+  (data.include_triovist&&(state.scope==='all'||state.scope==='Триовист')?row('Триовист',m.tri_current,m.tri_previous):'')+
+  (marketAvailable&&(showBranch||showMarket)?row('ИМВБРБ',m.imvbrb_current,m.imvbrb_previous,!m.partial):'')+
+  '</tbody></table></div>':'';
+ return '<p class="cc-muted ys-scope-summary">'+esc(scopeLabel)+'</p><div class="ys-top"><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.year+'</span><strong>'+esc(money(s.closedCurrent))+'</strong></div><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.previous_year+'</span><strong>'+esc(money(s.closedPrevious))+'</strong></div><div><span class="ys-kpi-label">К '+data.previous_year+'</span><strong>'+esc(changeLabel(s.closedCurrent,s.closedPrevious))+'</strong></div></div>'+
  '<div class="ys-chart-head"><div class="ys-legend"><span><i></i>'+data.year+'</span><span><i class="ys-old"></i>'+data.previous_year+'</span></div>'+
  (expanded?'':'<button type="button" class="cc-btn" data-ys-expand>Открыть крупно</button>')+'</div>'+graph(closedMonths)+
  '<label class="ys-month-pick">Месяц для подробностей<select data-ys-month-select>'+allMonths.map(x=>'<option value="'+Number(x.month.slice(5))+'"'+(x===m?' selected':'')+'>'+esc(monthLabel(x.month))+'</option>').join('')+'</select></label>'+details+
- '<details class="ys-extra"><summary>Фильтры и подробная таблица</summary><div class="ys-controls"><label>Показатели<select class="cc-btn" data-ys-scope><option value="all">'+esc(data.scope)+'</option>'+names.concat(data.include_triovist?['Триовист']:[]).map(n=>'<option'+(state.scope===n?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label>'+
+ '<details class="ys-extra"><summary>Фильтры и подробная таблица</summary><div class="ys-controls"><label>Показатели<select class="cc-btn" data-ys-scope><option value="all">'+esc(allLabel)+'</option>'+sources.map(n=>'<option'+(state.scope===n?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label>'+
  '<label>С месяца<select data-ys-from>'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(state.from===i+1?' selected':'')+'>'+label(state.year+'-'+String(i+1).padStart(2,'0'))+'</option>').join('')+'</select></label><label>По месяц<select data-ys-to>'+Array.from({length:12},(_,i)=>'<option value="'+(i+1)+'"'+(state.to===i+1?' selected':'')+'>'+label(state.year+'-'+String(i+1).padStart(2,'0'))+'</option>').join('')+'</select></label></div>'+breakdown+'</details>'+
  (state.error?'<p class="cc-muted">Показан предыдущий результат. '+esc(state.error)+'</p><button class="cc-btn" data-ys-retry>Повторить</button>':'');
 }
