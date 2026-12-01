@@ -4476,11 +4476,13 @@ function renderRoute(){
         +'<div class="route-addr">📍 '+esc(c.address||'')+'</div>'
         +'<div style="font-size:11px;margin-top:3px;color:'+(overdue?'var(--r)':isNetwork?'#1D4ED8':'var(--sub)')+'">'+sinceLabel+(overdue?' ⚠️':'')+'</div>'
         +taskLine
+        +(!isNetwork&&c.route_plan_id?'<div class="crm-stand-photo-reminder" hidden data-stand-photo-route="'+escAttr(c.route_plan_id)+'"></div>':'')
       +'</div>'
       +'<div class="route-actions">'+action+gpsBtn+skuBtn+'</div>'
       +(isNetwork?'':'<button class="route-del" onclick="event.stopPropagation();removeFromRoute(\''+c.id+'\')">×</button>')
     +'</div>';
   }).join('');
+  window.crmStandPhotoReminders?.routeList(TODAY);
   document.getElementById('btn-yandex-route').href=buildYandexUrl();
   document.getElementById('btn-google-route').href=buildGoogleUrl();
   const geoEl=document.getElementById('geo-status');
@@ -4691,6 +4693,7 @@ function openQuickVisit(clientId,visitDate,routePlanId){
     }
   }
   document.getElementById('modal-quick-visit').classList.add('open');
+  window.crmStandPhotoReminders?.visit(qvVisitDate,qvRoutePlanId);
 }
 
 

@@ -16,20 +16,24 @@ test('Lera calls director «Александр» by user ID even if name starts 
  assert.equal(greet({id:'3d935a76-c6fe-44b6-b248-fcbe58c6bf1c',name:'Ачинович'}),'Екатерина');
  assert.equal(greet({id:'4fd79fa0-232d-4768-8099-25f47923cc4f',name:'Шкуран'}),'Татьяна');
 });
-test('one director screen and a separate collapsible legacy document section',()=>{
- for(const term of ['Стенды филиала','Управление стендами','Что сделать','Учёт и документы','Заявки','История','ОС'])
+test('one stand workspace for overview and account documents',()=>{
+ for(const term of ['Управление стендами','Что сделать','Следующий визит','ОС'])
   assert.ok(ui.includes(term),term);
  assert.match(ui,/data-s268-detail/);
  assert.doesNotMatch(ui,/Лера · Что требует решения|s268-pipeline/);
  assert.match(ui,/s268-table/);
- assert.match(shell,/if\(state\.tab==='overview360'\)return ''/);
+ assert.match(shell,/Стенды филиала/);
+ assert.match(shell,/Учёт и документы/);
+ assert.match(shell,/Заявки/);
+ assert.match(shell,/История/);
+ assert.doesNotMatch(shell,/Внутренняя логика|Действующие \/ ОС/);
  assert.match(loader,/268-stands360-uniai-unix-v2\.js/);
  assert.match(index,/20261112-stands360-feedback-v3/);
  assert.match(css,/--s268-brand:var\(--a/);
 });
 test('unverified stock descriptions cannot be labelled zero sales and source 1C remains protected',()=>{
  assert.match(ui,/Сверить контрагента 1С/);
- assert.match(ui,/dataOk\(p\)&&x.chosen&&x.ship_6m!=null/);
+ assert.match(ui,/x.chosen&&Number\(s\?\.client_history_rows\)>0&&Number\(s\?\.months_loaded\)===6/);
  assert.match(ui,/sales_confidence/);
  assert.match(sql,/client_history_rows/);
  assert.match(sql,/sku_unverified/);

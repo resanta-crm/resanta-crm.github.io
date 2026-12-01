@@ -527,7 +527,7 @@ window.renderPayments=function(){
         '<div class="card" style="text-align:center;padding:26px">'
         +'<div style="font-size:18px;font-weight:700">За '+escLocal(monthLabel(chosen))+' поступлений пока нет</div>'
         +'<div style="font-size:12px;color:var(--sub);margin-top:7px">Выбранный месяц сохранён и не будет переключаться на предыдущий.</div>'
-        +(chosen===current?'<div style="font-size:12px;color:var(--sub);margin-top:5px">Последний загруженный период 1С: <b>'+escLocal(report)+'</b>. Августовские документы появятся здесь автоматически после первого отчёта за август.</div>':'')
+        +(chosen===current?'<div style="font-size:12px;color:var(--sub);margin-top:5px">Последний загруженный период 1С: <b>'+escLocal(report)+'</b>. Поступления за выбранный месяц появятся после загрузки отчёта 1С.</div>':'')
         +'</div>';
     }
   }
