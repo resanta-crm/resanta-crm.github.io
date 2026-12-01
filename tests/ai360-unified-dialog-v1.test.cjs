@@ -18,7 +18,9 @@ assert.ok(api.includes(".in('status',['submitted','approved'])"),'limited paymen
 assert.ok(api.includes(".eq('status','in_work')"),'exclude rejected campaigns');
 assert.ok(api.includes("Могу подготовить проект решения, но голосом ничего не утвердил."),'payments are readonly');
 assert.ok(!/\.update\(|\.insert\(|\.delete\(|\.upsert\(/.test(api),'no direct record writes');
-assert.ok(pilot.includes("crmAI360UnifiedDialogHandleV1(query"),'assistant connected to new gateway after safeguards');
+const agentCall=pilot.indexOf('crmAI360UnifiedDialogHandleV1?.(question,ui)');
+assert.ok(agentCall>pilot.indexOf('crmAI360ActionHandleV1?.(question,ui)')&&
+ agentCall>pilot.indexOf('crmAI360NavigateV1?.(input,ui)'),'assistant connected to gateway after signed action and native navigation guards');
 const calls=[],said=[];
 const ctx={
  navigator:{userAgent:'Macintosh'},
