@@ -220,9 +220,6 @@ async function makeDraft({req,kind,question,actor,svc,caller,secret,openai,calen
  }
  if(model.action==='none')return respond(req,{mode:'not_an_action',read_only:true,created:0});
  if(model.action==='reminder'){
-  const runtime=await svc.from('crm_telegram_runtime').select('value').eq('key','dispatch_secret').maybeSingle();
-  if(!Deno.env.get('TELEGRAM_BOT_TOKEN')||runtime.error||String(runtime.data?.value?.secret||'').length<24)
-    return fail(req,'reminder_delivery_not_configured',503);
   return respond(req,await reminderDraft({svc,actor,model,startsAt:moment(model.due_date,model.due_time),proof:draft=>prepareToken(secret,actor.id,draft)}));
  }
  if(model.action==='task'){

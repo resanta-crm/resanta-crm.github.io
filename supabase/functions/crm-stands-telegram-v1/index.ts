@@ -1,5 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.56.0';
 import {assessStand,recipientStandRows,briefing,monthStart,surname,routeMatchesStand,selectDelivery} from './stands-brief.mjs';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 
 const sb=createClient(Deno.env.get('SUPABASE_URL')||'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'',{auth:{persistSession:false}});
 const token=Deno.env.get('TELEGRAM_BOT_TOKEN')||'';
@@ -127,6 +128,7 @@ Deno.serve(async(req:Request)=>{
   const payload=await req.json().catch(()=>({}));
   const pilot=payload?.mode==='pilot_owner',dryRun=payload?.mode==='dry_run';
   if(payload?.mode&&!pilot&&!dryRun)return reply({ok:false,error:'UNKNOWN_MODE'},400);
+  if(!dryRun&&!(await leraTelegramEnabled(sb)))return reply({ok:true,sent:0,reason:'TELEGRAM_NOTIFICATIONS_DISABLED'});
   const config=await setting('stand360_telegram_config');
   if(!pilot&&!dryRun&&config?.enabled!==true)return reply({ok:true,enabled:false,reason:'FEATURE_DISABLED'});
   const now=today(),all=await loadRows(now);

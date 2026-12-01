@@ -1,5 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.56.0';
 import {minskDate,evaluate,personalFor,voiceBrief} from './logic.mjs';
+import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 
 const sb=createClient(Deno.env.get('SUPABASE_URL')||'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'',
  {auth:{persistSession:false,autoRefreshToken:false}});
@@ -158,7 +159,8 @@ async function executeDaily(req:Request,mode:string){
    script:mode==='dry_run'?script:undefined,user_id:u.id});
  }
  if(mode==='dry_run')return respond(200,{ok:true,mode,today,promotions:promos.length,proposed,would_escalate:wouldEscalate.length,preview:previews,emails_sent:0,text_sent:0,voice_sent:0});
- if(!cfg.telegram_enabled)return respond(200,{ok:true,mode,today,tasks_created:cfg.auto_tasks_enabled?proposed.length:0,voice_enabled:false,preview:previews.map(x=>({recipient:x.recipient,actions:x.actions}))});
+ if(!cfg.telegram_enabled||!(await leraTelegramEnabled(sb)))
+  return respond(200,{ok:true,mode,today,tasks_created:cfg.auto_tasks_enabled?proposed.length:0,text_sent:0,voice_sent:0,reason:'TELEGRAM_NOTIFICATIONS_DISABLED'});
  const uid=previews.map(x=>x.user_id);
  const binds=uid.length?await sb.from('crm_telegram_bindings').select('user_id,chat_id,active').in('user_id',uid).eq('active',true):{data:[],error:null};
  if(binds.error)throw new Error('TELEGRAM_LINKS_FAILED');
