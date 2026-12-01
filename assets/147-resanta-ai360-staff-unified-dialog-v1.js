@@ -96,7 +96,8 @@ root.crmAI360BranchUnifiedHandleV1=function(q,ui){
    memory=data.memory||{};
    history.push({role:'user',content:question},{role:'assistant',content:data.answer.slice(0,800)});
    history=history.slice(-12);
-   const directSource={met_norway_locationforecast:'Лера · прогноз погоды',1c_field_sales:'Лера · полевые продажи 1С'}[data.answer_source];
+   const directSource=data.answer_source==='met_norway_locationforecast'?'Лера · прогноз погоды':
+    data.answer_source==='1c_field_sales'?'Лера · полевые продажи 1С':'';
    ui.setStatus?.(directSource||'Проверено через CRM · '+String(data.as_of||'')+' · филиал Витебск');
    ui.show(data.answer,{speechSummary:data.speech_summary});
   }catch(e){

@@ -52,7 +52,7 @@
    // remain available if a particular WebView cannot use audio capture.
    for(const file of [
     '146-resanta-ai360-branch-premium-voice-v1.js?v=6&lera=20261113-turntaking&videoRelease=20261113-v3',
-    '147-resanta-ai360-staff-unified-dialog-v1.js?v=5&lera=20261112-naturalvoice&dialogueRelease=20261113-v2&rolloutRelease=20261113-v4&controlRelease=20261113-v2&leraGrounded=20261201-1'
+    '147-resanta-ai360-staff-unified-dialog-v1.js?v=5&lera=20261112-naturalvoice&dialogueRelease=20261113-v2&rolloutRelease=20261113-v4&controlRelease=20261113-v2'
    ]){
     if(!permitted()||identity()?.id!==expected)throw Error('Сессия CRM изменилась');
     try{await load(file);}
