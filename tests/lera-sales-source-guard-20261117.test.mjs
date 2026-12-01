@@ -7,6 +7,8 @@ import * as conversation from '../supabase/functions/crm-ai360-agent-v1/conversa
 import * as history from '../supabase/functions/crm-ai360-agent-v1/history.mjs';
 import * as controlCenter from '../supabase/functions/crm-ai360-agent-v1/control-center.mjs';
 import {prepareRouteRequest} from '../supabase/functions/crm-ai360-agent-v1/route-tasks.mjs';
+import {weatherRequest} from '../supabase/functions/crm-ai360-agent-v1/weather.mjs';
+import {clientSalesRequest} from '../supabase/functions/crm-ai360-agent-v1/client-sales.mjs';
 import * as planning from '../supabase/functions/crm-ai360-dialog-v4/scoped-planning.mjs';
 import * as gps from '../supabase/functions/crm-ai360-dialog-v4/gps-evidence.mjs';
 import * as catalog from '../supabase/functions/crm-ai360-dialog-v4/catalog.mjs';
@@ -40,7 +42,7 @@ function backend(outputs,options={}){
   vm.runInNewContext(code,{...imports,createClient:()=>svc,fetch:fetcher,Deno:{env:{get:k=>({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'local-service',SUPABASE_ANON_KEY:'local-public',OPENAI_API_KEY:'local-provider'}[k])},serve:f=>handler=f},Response,Request,AbortSignal,Intl,Date,console});return handler;
  }
  director=load('crm-ai360-dialog-v4',{...planning,...gps,...catalog,...context,...managerSales,runToolCore,dialogueName,clientMeetingTarget,clientMeetingMemory,shouldUseClientRiskAnswer,readTasks,resolveClient:async()=>({error:'not_found'}),resolveAnyClient:async()=>({error:'not_found'})});
- const gateway=load('crm-ai360-agent-v1',{...contract,...conversation,...history,...controlCenter,prepareRouteRequest});
+ const gateway=load('crm-ai360-agent-v1',{...contract,...conversation,...history,...controlCenter,prepareRouteRequest,weatherRequest,clientSalesRequest});
  const ask=question=>gateway(new Request('https://fixture.supabase.co/functions/v1/crm-ai360-agent-v1',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json',Origin:'https://resanta-crm.by'},body:JSON.stringify({action:'ask',protocol:'lera_dialogue_v2',question})}));
  return {ask,calls,modelCalls:()=>modelCalls};
 }
