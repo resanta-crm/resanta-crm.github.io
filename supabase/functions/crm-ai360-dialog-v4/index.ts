@@ -1,6 +1,6 @@
 import {readRouteWindow,readClientRisk,branchScope,routeEvidenceAnswer,riskEvidenceAnswer} from './scoped-planning.mjs';
 import {readGpsEvidence,gpsStartAnswer} from './gps-evidence.mjs';
-import {dialogueName,clientMeetingTarget,clientMeetingMemory,shouldUseClientRiskAnswer} from './dialogue-core.mjs';
+import {dialogueName,clientMeetingTarget,clientMeetingMemory,shouldUseClientRiskAnswer,workspaceReply} from './dialogue-core.mjs';
 import { createClient } from 'npm:@supabase/supabase-js@2.56.0';
 import { CRM_AI360_ALL_DOMAINS, CRM_AI360_TOOLS, getTool, collectTool, inferVoiceDomain, getVoiceCapabilities } from './catalog.mjs';
 import { runToolCore } from './core.mjs';
@@ -490,7 +490,7 @@ Deno.serve(async req => {
      (/^(а\s|и\s|ещё|еще|какие|покажи|расскажи|а теперь|продолж|дальше|остальн|следующ)/i.test(question)&&
        DOMAINS.includes(memory.domain)?memory.domain:null);
   const output = await runToolCore({
-    question, history, memory: { ...memory,month:allowedMonth,
+    question, history, memory: { ...memory,month:allowedMonth,workspace_v1:body.workspace_v1===true,
       manager:subject.manager||'',subject:subject.subject,client:memory.client||'',
       subject_is_client:subject.client,explicit_manager:subject.explicitManager||null,
       catalog: CRM_AI360_TOOLS.map(x => x.id + ': ' + x.label).join('; '),
@@ -525,6 +525,7 @@ Deno.serve(async req => {
     partial_sources:[...new Set(evidence.filter(x=>x.partial).map(x=>x.domain))],
     mode:'director_readonly_v4',protocol:'lera_dialogue_v2'
   },503);
+  if(dialogue&&output.kind==='workspace')return respond(req,workspaceReply(output));
   if(dialogue&&output.pair&&output.kind==='action')return respond(req,{
     mode:'agent360_action_request_v2',protocol:'lera_dialogue_v2',intent:'prepare_action',
     action_question:output.actionQuestion,answer:output.pair.brief,
