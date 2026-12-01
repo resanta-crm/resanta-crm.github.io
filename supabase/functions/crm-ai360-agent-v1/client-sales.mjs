@@ -1,7 +1,7 @@
 import {norm,staffPermission,targetManagers} from './permissions.mjs';
 
 const MONTHS=['январ','феврал','март','апрел','ма[йея]','июн','июл','август','сентябр','октябр','ноябр','декабр'];
-const MONTH_LABEL=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'long',timeZone:'UTC'});
+const MONTH_LABEL=new Intl.DateTimeFormat('ru-RU',{month:'long',timeZone:'UTC'});
 const DAY_LABEL=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'numeric',year:'numeric',timeZone:'UTC'});
 const MONEY=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
 const LEGAL_FORM=/(?:^|\s)(?:ип|ооо|одо|чтуп|чтсуп|чуп|руп|оао|зао|уп)(?=\s|$)/giu;
@@ -58,6 +58,7 @@ export function clientSalesRequest(question,memory,today){
  if(/(?:\bsku\b|артикул|подгрупп|категори|по\s+товар|(?:в|сколько)\s+штук|по\s+количеству)/iu.test(q))return null;
  const client=clientName(q);
  const hasSales=SALES.test(q),ranking=RANK.test(q);
+ if(ranking&&/(?:сниз|паден|просел|просад|вырос|рост|сравн)/iu.test(q))return null;
  const rank=ranking&&(CLIENT.test(q)||/кто\s+.{0,30}(?:купил|покупал)/iu.test(q));
  const followup=memory?.domain==='client_sales_rank'&&/^(?:а|и)\s+(?:за\s+|в\s+|у\s+|по\s+|топ|этот\s+месяц|прошлый\s+месяц)/iu.test(q);
  if(!(rank&&(hasSales||/топ|лучши[а-я]+\s+клиент/iu.test(q)))&&!(client&&hasSales)&&!followup)return null;
@@ -127,7 +128,7 @@ export async function readClientSales({caller,svc,principal,profile,request}){
  if(error||data?.version!=='sales.client.periods.1'||!Array.isArray(data.items)){
   return answer('Не удалось получить подтверждённый отчёт 1С по клиентам.',memory);
  }
- const month=MONTH_LABEL.format(new Date(date.from));
+ const month=MONTH_LABEL.format(new Date(date.from))+' '+date.month.slice(0,4);
  const period=date.to.slice(0,7)===date.month&&new Date(Date.parse(date.to)+86400000).toISOString().slice(0,7)===date.month
   ?month+' по '+DAY_LABEL.format(new Date(date.to)):month;
  const scoped=data.items.filter(row=>!manager||norm(row.manager_name)===norm(manager));
@@ -147,7 +148,7 @@ export async function readClientSales({caller,svc,principal,profile,request}){
   return answer(rows[0].client_name+' · '+period+' · полевые продажи '+MONEY.format(rows[0].current_revenue)+' BYN по данным 1С.',memory,true);
  }
  const leaders=rows.filter(row=>Number(row.current_revenue)>0).slice(0,limit);
- const scope=manager?' у менеджера '+manager:' в полевых продажах';
+ const scope=manager?' по клиентам менеджера «'+manager+'»':' в полевых продажах';
  if(!leaders.length)return answer('За '+period+scope+' нет клиентов с положительным оборотом по данным 1С.',memory,true);
  const list=leaders.map(row=>row.client_name+' · '+MONEY.format(row.current_revenue)+' BYN').join('\n');
  return answer((limit===1?'Первое место по обороту':'Лидеры по обороту')+scope+' за '+period+'.\n'+list+'\nИсточник 1С.',memory,true);

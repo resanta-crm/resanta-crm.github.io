@@ -20,6 +20,16 @@ test('ABC aggregates repeat purchases and separately compares previous Oct-Nov-D
 });
 function caller(routes=[]){return {from(table){const rows=table==='users'?[{name:'Руднев'},{name:'Ачинович'},{name:'Шкуран'}]:routes;const q={select(){return q},eq(){return q},limit(){return q},then(f){return Promise.resolve({data:rows}).then(f)}};return q;}};}
 const boss={role:'boss',region:'Все филиалы'},today='2026-11-16';
+test('one task with its own instructions does not open or prepare a route',async()=>{
+ const forbidden={from(){throw Error('unexpected route read');}};
+ for(const question of [
+  'Поставь Шкурану задачу на завтра: проверить карточку тестового клиента.',
+  'Создай поручение Шкурану, чтобы проверить задачи и записать результат.'
+ ]){
+  assert.equal(await prepareRouteRequest(forbidden,{question},boss,today),null);
+  assert.equal(await prepareRouteRequest(forbidden,{question,memory:{route_task_prepare:{manager:'Шкуран'}}},boss,today),null);
+ }
+});
 test('video command bypasses selected historical client and preserves Rudnev November 17',async()=>{
  const input={question:'Ты можешь поставить задачу на эту неделю, на 17 число по менеджеру Рудневу?',task_context:{client_id:'11111111-1111-4111-8111-111111111111'}};
  assert.equal(selectedTaskQuestion(input),null);

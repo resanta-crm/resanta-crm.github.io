@@ -13,19 +13,23 @@ export function spokenRouteDate(question,today){
  return !Number.isNaN(Date.parse(date+'T12:00:00Z'))&&new Date(date+'T12:00:00Z').toISOString().slice(0,10)===date?date:null;
 }
 export async function prepareRouteRequest(caller,input,profile,today){
- const q=String(input.question||''),pending=input.memory?.route_task_prepare;
- const formation=routeTaskCommand(q)&&(/маршрут|менеджер|недел|числ|на\s+\d|завтра|сегодня/.test(norm(q))||/задачи/.test(norm(q)));
+ const q=String(input.question||''),text=norm(q),pending=input.memory?.route_task_prepare;
+ const command=text.match(/(?:сформир|подготов|постав|созда|назнач)[а-я]*\s+[^.!?]{0,80}?(задач[уи]|поручени[ея])(?=$|[^\p{L}])/iu);
+ const routeScope=/(?:по|из)\s+маршрут/u.test(text)||/недел/u.test(text)&&/по\s+менеджер/u.test(text);
+ const formation=routeTaskCommand(q)&&(command?.[1]==='задачи'||command?.[1]==='задачу'&&routeScope);
  if(!formation&&!pending)return null;
  const base={protocol:'lera_dialogue_v2',read_only:true,writes_enabled:false,created:0,requires_confirmation:true,mode:'route_task_clarify_v5'};
- if(profile.role!=='boss'||!['Витебск','Все филиалы'].includes(profile.region))return {...base,answer:'Формировать задачи по маршруту может руководитель. Вы можете посмотреть свои задачи.'};
- if(pending&&/отмен|не надо|не нужно/.test(norm(q)))return {...base,answer:'Подготовка отменена. Задачи не создавались.',memory:{route_task_prepare:null}};
+ if(pending&&/^(?:нет|отмена|отмени подготовку|не надо|не нужно|стоп)[.!?\s]*$/iu.test(text))return {...base,answer:'Подготовка отменена. Задачи не создавались.',memory:{route_task_prepare:null}};
  // Do not reinterpret a new unrelated question as a pending route choice.
- if(pending&&!routeTaskCommand(q)&&q.length>140)return null;
+ if(!formation&&(command||/^(?:кто|что|как|какой|какая|почему)(?:\s|$)/u.test(text)||q.length>140))return null;
+ if(profile.role!=='boss'||!['Витебск','Все филиалы'].includes(profile.region))return {...base,answer:'Формировать задачи по маршруту может руководитель. Вы можете посмотреть свои задачи.'};
  const users=await caller.from('users').select('name').eq('role','manager').eq('region','Витебск');
  if(users.error)throw Error('staff_directory_unavailable');
  const names=(users.data||[]).map(x=>x.name),matches=names.filter(n=>norm(q).split(/[^а-я]+/).some(word=>norm(n).split(' ').some(part=>part.length>=4&&new RegExp('^'+part+'(?:а|у|е|о|ом|ым|ой|ей)?$').test(word))));
+ const explicitDate=spokenRouteDate(q,today);
+ if(!formation&&matches.length===0&&!explicitDate)return null;
  const manager=matches.length===1?matches[0]:matches.length>1?null:names.includes(pending?.manager)?pending.manager:null;
- const explicitDate=spokenRouteDate(q,today),date=explicitDate||pending?.date||null;
+ const date=explicitDate||pending?.date||null;
  const memory={route_task_prepare:{manager,date}};
  if(!manager)return {...base,answer:'Для какого менеджера подготовить задачи из маршрута?',memory};
  if(!date)return {...base,answer:`На какую дату подготовить маршрут ${manager}? Назовите число и месяц.`,memory};
