@@ -145,8 +145,7 @@ function ensureControls(){
     '<div class="vip-range-actions"><label>Быстрый выбор периода 2<select id="vip-date-preset-v236434" class="form-input"><option value="custom">Свои даты</option><option value="yoy">Те же даты год назад</option><option value="yoy-full">Полный месяц год назад</option><option value="mom">Предыдущий месяц</option></select></label>'+
     '<button id="vip-date-apply-v236434" class="btn-primary" type="button">Сравнить периоды</button>'+
     '<button id="vip-date-reset-v236434" class="btn-secondary" type="button">Последний закрытый месяц</button></div>'+
-    '<div id="vip-date-status-v236434" role="status"></div>'+
-    '<div id="vip-date-totals-v236434" class="vip-range-pair" hidden></div>';
+    '<div id="vip-date-status-v236434" role="status"></div>';
   host.appendChild(box);
   box.querySelector('#vip-date-apply-v236434').addEventListener('click',apply);
   box.querySelector('#vip-date-reset-v236434').addEventListener('click',()=>{fill(defaults(true));void apply()});
@@ -170,8 +169,6 @@ function fill(d){
 }
 function showResults(visible){
   $('page-vip')?.classList.toggle('vip-exact-results',visible);
-  const totals=$('vip-date-totals-v236434');
-  if(totals)totals.hidden=!visible;
 }
 function status(text,kind='info'){
   const el=$('vip-date-status-v236434');if(!el)return;
@@ -190,14 +187,6 @@ async function readRange(db,from,to,openMonth){
     if(!full.error&&full.data?.exact_current)return {range:full.data.current,adjusted:true,missing};
   }
   return {range:null,missing};
-}
-function renderTotals(current,previous){
-  const totals=$('vip-date-totals-v236434');
-  if(!totals)return;
-  const card=(name,range)=>'<div class="vip-range-total"><span>'+name+'</span><strong>'+
-    (range?money.format(range.rows.reduce((sum,row)=>sum+N(row.revenue),0))+' BYN':'—')+'</strong>'+
-    '<small>'+(range?label(range.from,range.to):'Нет данных 1С')+'</small></div>';
-  totals.innerHTML=card('Оборот ВИП · период 1',current)+card('Оборот ВИП · период 2',previous);
 }
 async function apply(){
   if(S.loading)return;
@@ -231,7 +220,6 @@ async function apply(){
     const comparable=!!previous&&!first.value.adjusted&&!second.value.adjusted&&sameDuration(current,previous);
     S.active=true;S.data={current,previous,comparable};S.revision++;
     Object.assign(S,{from,to,compareFrom,compareTo});
-    renderTotals(current,previous);
     const messages=[];
     for(const [number,outcome] of [[1,first],[2,second]]){
       const result=outcome.value,missing=(result?.missing||[]).map(day).join(', ');

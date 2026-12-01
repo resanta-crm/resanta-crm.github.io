@@ -26,7 +26,7 @@ details.diag{border:1px solid var(--border);border-radius:12px;background:#fff;m
 @media(max-width:760px){main{padding:10px}#map{min-height:480px}.kpis{grid-template-columns:1fr 1fr}.visit{grid-template-columns:38px 1fr}.visit>div:last-child{grid-column:2}}
 body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:pointer}.legend[open] span{display:inline-block;margin:5px 10px 0 0}
 </style>
-<script src="./316-gps-track-display-v1.js?v=20261130"></script>
+<script src="./316-gps-track-display-v1.js?v=20261201-visit-status"></script>
 </head>
 <body data-gps-compact>
 <header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
@@ -168,7 +168,7 @@ function stale(a){
   const src=new Date(a.source_last_point_at||0).getTime(),gen=new Date(a.generated_at||0).getTime();
   return !!(src&&(!gen||src>gen));
 }
-function pendingText(a){return a?.workday_status==='active'?'⏳ Пока не посещён':'❌ Не посещён';}
+function pendingText(a){return a?.workday_status==='active'?'⏳ Визит ожидается':'Визит не подтверждён';}
 function visitPresentation(p,a){
   const within=window.crmGpsTrackDisplayV1.reportNear(p);
   if(within)return within;
@@ -178,14 +178,14 @@ function visitPresentation(p,a){
       const d=Number(p.report_distance_to_tt??p.report_gps_distance);
       return {cls:'st-ok',title:'✅ Визит записан',note:'⚠ GPS требует проверки'+(Number.isFinite(d)&&d>0?' · точка отчёта отличается на '+dist(d):'')};
     }
-    if(state==='gps_only')return{cls:'st-ok',title:'📍 Был у клиента по GPS',note:'Отчёт о визите ещё не записан'};
-    if(state==='gps_and_report')return{cls:'st-ok',title:'✅ Был у клиента',note:'GPS + отчёт подтверждены'};
-    if(String(p.gps_quality)==='confirmed')return{cls:'st-ok',title:'✅ Был у клиента',note:'GPS подтверждён'};
+    if(state==='gps_only')return{cls:'st-ok',title:'📍 Местоположение подтверждено',note:'Отчёт о визите ещё не записан'};
+    if(state==='gps_and_report')return{cls:'st-ok',title:'✅ Визит подтверждён',note:'Отчёт и остановка по GPS подтверждены'};
+    if(String(p.gps_quality)==='confirmed')return{cls:'st-ok',title:'📍 Местоположение подтверждено',note:'GPS подтверждён'};
     return{cls:'st-ok',title:'✅ Визит записан',note:'Посещение связано с маршрутом'};
   }
-  if(state==='report_no_gps')return{cls:'st-warn',title:'⚠ Отчёт есть, GPS не подтвердил',note:(p.report_distance_to_tt??p.report_gps_distance)?'Расхождение '+dist(p.report_distance_to_tt??p.report_gps_distance):'Нужна проверка руководителя'};
-  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Отчёт о визите записан':'Геозона ТТ не выверена',note:'Уточните положение магазина в карточке этой ТТ, чтобы CRM могла сопоставить визит с GPS.'};
-  return{cls:a?.workday_status==='active'?'st-muted':'st-bad',title:pendingText(a),note:'Отчёта и подтверждения посещения пока нет'};
+  if(state==='report_no_gps')return{cls:'st-warn',title:'⚠ Есть отчёт, требуется сверка GPS',note:(p.report_distance_to_tt??p.report_gps_distance)?'Расхождение '+dist(p.report_distance_to_tt??p.report_gps_distance):'Нужна проверка руководителя'};
+  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Есть отчёт, геозона ТТ не выверена':'Геозона ТТ не выверена',note:'Уточните положение магазина в карточке этой ТТ, чтобы CRM могла сопоставить визит с GPS.'};
+  return{cls:a?.workday_status==='active'?'st-muted':'st-bad',title:pendingText(a),note:'Нет отчёта и подтверждения по GPS'};
 }
 function renderVisits(a){
   const plans=Array.isArray(a.planned_points)?a.planned_points:[];

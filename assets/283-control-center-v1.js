@@ -35,7 +35,7 @@ const cacheKey=()=>actor()+'|'+state.month;
 function restore(){
  const hit=memoryCache.get(cacheKey());if(hit){state.slots=hit;return;}
  try{const saved=JSON.parse(w.sessionStorage?.getItem('crm_control_center_v2:'+user().id)||'null');
-  if(saved?.version===2&&saved.actor===actor()&&saved.month===state.month&&Date.now()-saved.savedAt<MAX_AGE){
+  if(saved?.version===3&&saved.actor===actor()&&saved.month===state.month&&Date.now()-saved.savedAt<MAX_AGE){
    for(const key of ['sales','triovist','pdz','receipts']){const v=saved.slots?.[key];if(v?.data&&Number.isFinite(v.at)&&Date.now()-v.at<MAX_AGE&&(key!=='triovist'||triAllowed()))state.slots[key]={data:v.data,at:v.at,error:'',loading:false};}
   }
  }catch(_){}
@@ -44,7 +44,7 @@ function restore(){
 function persist(){
  memoryCache.set(cacheKey(),slots());while(memoryCache.size>8)memoryCache.delete(memoryCache.keys().next().value);
  const safe={};for(const key of ['sales','triovist','pdz','receipts'])if(slots()[key]?.data&&(key!=='triovist'||triAllowed()))safe[key]={data:slots()[key].data,at:slots()[key].at};
- try{const encoded=JSON.stringify({version:2,actor:actor(),month:state.month,savedAt:Date.now(),slots:safe});if(encoded.length<32000)w.sessionStorage?.setItem('crm_control_center_v2:'+user().id,encoded);}catch(_){}
+ try{const encoded=JSON.stringify({version:3,actor:actor(),month:state.month,savedAt:Date.now(),slots:safe});if(encoded.length<32000)w.sessionStorage?.setItem('crm_control_center_v2:'+user().id,encoded);}catch(_){}
 }
 function resetActor(){if(state.actor===actor())return;state={actor:actor(),month:monthNow(),slots:{},legacy:false,coreRequested:false};checks={status:'idle',snapshot:null,error:'',run:checks.run+1};actions=new Map();operationCache=null;painted.clear();restore();}
 async function loadChecks(){
@@ -91,35 +91,31 @@ function localData(){
  const version=[actor(),day(),taskAPI?.revision?.(),...['tasks','visits','routes','absences'].map(k=>{const s=coreStatus(k);return [s.status,s.loadedAt,s.error].join(':')})].join('|');
  if(operationCache?.version===version)return operationCache.data;
  let tasks=[],routes=null;
- const tasksReady=taskAPI?taskAPI.ready():coreReady(['tasks','absences']);
+ const tasksReady=taskAPI?.preserveHistory?.()?taskAPI.ready()&&coreReady(['visits','routes','absences']):coreReady(['tasks','absences']);
  const routesReady=coreReady(['visits','routes','absences']);
- if(tasksReady){try{tasks=taskAPI?taskAPI.overview():(boss()?canonicalActiveTasks(allTasks):canonicalTasksForManager(profile().name))}catch(_){return{tasks:[],tasksReady:false,routesReady:false,routes:null};}}
+ if(tasksReady){try{tasks=taskAPI?.preserveHistory?.()?taskAPI.overview():(boss()?canonicalActiveTasks(allTasks):canonicalTasksForManager(profile().name))}catch(_){return{tasks:[],tasksReady:false,routesReady:false,routes:null};}}
  if(routesReady){try{routes=routeTruthMetrics(visibleVisitsForCurrentUser(),routePlansForCurrentUser());}catch(_){routes=null;}}
  const data={tasks,tasksReady,routesReady:routesReady&&Boolean(routes),routes};operationCache={version,data};return data;
 }
-function overdueTasks(data){return data.tasksReady?data.tasks.filter(t=>{try{return w.RESANTA_TASKS_ROUTE_V4?w.RESANTA_TASKS_ROUTE_V4.overdue(t):isTaskOverdue(t)}catch(_){return false}}):[];}
+function overdueTasks(data){return data.tasksReady?data.tasks.filter(t=>{try{return w.RESANTA_TASKS_ROUTE_V4?.preserveHistory?.()?w.RESANTA_TASKS_ROUTE_V4.overdue(t):isTaskOverdue(t)}catch(_){return false}}):[];}
 function salesRows(kpi,tri,month,manager=''){
  const list=arr(kpi?.sales).filter(x=>FIELD.includes(x.manager_name)&&(!manager||x.manager_name===manager)).map(x=>({name:x.manager_name,actual:kpi.latest_sales_month&&month<=kpi.latest_sales_month?n(x.shipment):null,plan:n(x.shipment_plan)>0?n(x.shipment_plan):null,kind:'field'}));
- if(tri){
-  const hasMonth=arr(tri.available_months).includes(month);
-  const plans=arr(tri.selected_month_plans);
-  list.push({name:'Триовист',actual:hasMonth?arr(tri.items).reduce((s,x)=>s+(n(x.current_revenue)||0),0):null,plan:plans.length?plans.reduce((s,x)=>s+(n(x.plan_amount)||0),0)||null:null,kind:'triovist'});
- }
+ if(tri)list.push({name:'Триовист',actual:n(tri.actual),plan:n(tri.plan),kind:'triovist'});
  return list;
 }
 function totals(rows){
  return {actual:rows.length&&rows.every(x=>n(x.actual)!==null)?rows.reduce((s,x)=>s+x.actual,0):null,plan:rows.length&&rows.every(x=>n(x.plan)>0)?rows.reduce((s,x)=>s+x.plan,0):null};
 }
 function loadSlot(key,job,force=false){
- const old=slots()[key];
+ const target=slots(),old=target[key];
  if(old?.loading||!force&&old&&Date.now()-(old.failedAt||old.at)<TTL)return old?.promise||Promise.resolve();
- const entry={data:old?.data||null,error:'',loading:true,at:old?.at||0};slots()[key]=entry;
- const owner=actor(),month=state.month;
+ const entry={data:old?.data||null,error:'',loading:true,at:old?.at||0};target[key]=entry;
+ const owner=actor(),valid=()=>actor()===owner&&target[key]===entry,current=()=>valid()&&slots()===target;
  const controller=typeof AbortController==='function'?new AbortController():null;let timer;
  const deadline=new Promise((_,reject)=>{timer=w.setTimeout(()=>{controller?.abort();reject(Error('Источник не ответил за 12 секунд'));},TIMEOUT);});
- entry.promise=(async()=>{try{const data=await Promise.race([Promise.resolve().then(()=>job(controller?.signal)),deadline]);if(actor()!==owner||state.month!==month||slots()[key]!==entry)return;entry.data=data;entry.at=Date.now();entry.failedAt=0;persist();}
- catch(e){if(actor()!==owner||state.month!==month||slots()[key]!==entry)return;entry.error=String(e?.message||e);entry.failedAt=Date.now();if(['42501','401','403'].includes(String(e?.code||e?.status||''))||/not.authoriz|нет доступа|требуется авторизац|необходима авторизац/i.test(entry.error)){entry.data=null;entry.at=0;persist();}}
- finally{w.clearTimeout(timer);entry.loading=false;if(actor()===owner&&state.month===month&&slots()[key]===entry&&active())scheduleRender();}})();
+ entry.promise=(async()=>{try{const data=await Promise.race([Promise.resolve().then(()=>job(controller?.signal)),deadline]);if(!valid())return;entry.data=data;entry.at=Date.now();entry.failedAt=0;if(current())persist();}
+ catch(e){if(!valid())return;entry.error=String(e?.message||e);entry.failedAt=Date.now();if(['42501','401','403'].includes(String(e?.code||e?.status||''))||/not.authoriz|нет доступа|требуется авторизац|необходима авторизац/i.test(entry.error)){entry.data=null;entry.at=0;if(current())persist();}}
+ finally{w.clearTimeout(timer);entry.loading=false;if(current()&&active())scheduleRender();}})();
  return entry.promise;
 }
 async function rpc(name,args,signal){const client=dbc();if(!client?.rpc)throw Error('Соединение с CRM недоступно');let query=client.rpc(name,args);if(signal&&typeof query.abortSignal==='function')query=query.abortSignal(signal);const r=await query;if(r.error)throw r.error;if(!r.data)throw Error('Источник не вернул данные');return r.data;}
@@ -136,17 +132,23 @@ async function receipts(month,signal){
 }
 function load(force=false){
  if(!active())return;resetActor();const month=state.month,owner=actor();
- // Core loader is unchanged and coalesces requests already started by navigation.
- if(!state.coreRequested||force){state.coreRequested=true;state.coreTimedOut=false;const owner=actor();
-  const timer=w.setTimeout(()=>{if(owner===actor()&&!coreReady(['tasks','visits','routes','absences'])){state.coreTimedOut=true;scheduleRender();}},TIMEOUT);
-  Promise.resolve(force?w.crmCoreRefreshV22733?.(['tasks','visits','routes','absences']):w.crmEnsurePageDataV22733?.('dashboard')).finally(()=>{w.clearTimeout(timer);if(owner===actor()&&active()){state.coreTimedOut=false;scheduleRender();}}).catch(()=>{});
- }
  const kpi=()=>loadSlot('sales',async signal=>{const x=await rpc('crm_control_sales_summary_v1',{p_month:month},signal);if(x.version!=='kpi360-sales-v1'||x.month!==month||!Array.isArray(x.sales))throw Error('Ответ плана продаж не подтверждён');return {version:x.version,month:x.month,latest_sales_month:x.latest_sales_month,sales:x.sales.filter(r=>FIELD.includes(r.manager_name)&&(boss()||r.manager_name===profile().name))};},force);
- const tri=()=>triAllowed()?loadSlot('triovist',async signal=>{const x=await rpc('triovist_get_dashboard',{p_end_month:month,p_mode:'month',p_start_month:null},signal);if(x.end_month!==month||!Array.isArray(x.items)||!Array.isArray(x.available_months))throw Error('Ответ Триовиста не подтверждён');return {end_month:x.end_month,available_months:x.available_months,selected_month_plans:x.selected_month_plans,items:[{current_revenue:x.items.reduce((s,r)=>s+(n(r.current_revenue)||0),0)}],last_import:x.last_import?{imported_at:x.last_import.imported_at,month:x.last_import.month}:null};},force):Promise.resolve();
- // Two small lanes: no background polling, no parser, stock or broad prefetch.
+ const tri=()=>triAllowed()?loadSlot('triovist',async signal=>{
+  const x=await rpc('crm_control_triovist_month_v1',{p_month:month+'-01'},signal);
+  if(x.version!=='control.triovist.month.1'||x.month!==month)throw Error('Ответ Триовиста не подтверждён');
+  return x;
+ },force):Promise.resolve();
  const stillHere=()=>owner===actor()&&month===state.month&&active();
  void kpi().then(()=>stillHere()?loadSlot('pdz',async signal=>{const x=await rpc('crm_pdz360_daily_v1',{p_manager:null,p_days:30},signal);if(x.version!=='pdz360.daily.1'||!Array.isArray(x.rows)||!Array.isArray(x.series))throw Error('Ответ ПДЗ не подтверждён');return {...x,rows:x.rows.slice(0,2)};},force):null);
  void tri().then(()=>stillHere()?loadSlot('receipts',signal=>receipts(month,signal),force):null);
+ if(!state.coreRequested||force){
+  state.coreRequested=true;state.coreTimedOut=false;
+  const dependencies=['visits','routes','absences'];
+  if(!w.RESANTA_TASKS_ROUTE_V4?.preserveHistory?.())dependencies.push('tasks');
+  const timer=w.setTimeout(()=>{if(owner===actor()&&!coreReady(dependencies)){state.coreTimedOut=true;scheduleRender();}},TIMEOUT);
+  Promise.resolve(force?w.crmCoreRefreshV22733?.(dependencies):w.crmEnsurePageDataV22733?.('dashboard'))
+   .finally(()=>{w.clearTimeout(timer);if(owner===actor()&&active()){state.coreTimedOut=false;scheduleRender();}}).catch(()=>{});
+ }
  scheduleRender();
 }
 function slotMessage(name){const s=slots()[name];return s?.error?'Данные недоступны · повторите загрузку':s?.loading?'Загружаю данные…':'Данные пока не загружены';}
@@ -211,7 +213,7 @@ function routeBlock(data){
  '<div class="cc-panel-head cc-lower">'+action('Открыть маршруты',boss()?'routes-boss':'my-routes')+(ok?help('Подробности проверки маршрутов',Math.max(0,total-done)+' точек требуют проверки. Внеплановых за неделю · '+r.offRouteWeek.length):'')+'</div>'+
  '<details><summary>Как считается · дополнительные сведения</summary><p class="cc-muted">Согласованные точки текущей недели до сегодняшней даты. Подтверждение — по действующим связям визитов с маршрутами. Отпуска и больничные учитываются по действующему регламенту.</p>'+(ok?'<p class="cc-muted">Отмечено «Был» без подтверждения за неделю: '+r.markedOnlyWeek.length+'. Исторических пропусков с '+esc(typeof ROUTE_CONTROL_START_LABEL!=='undefined'?ROUTE_CONTROL_START_LABEL:'начала контроля')+': '+r.overdue.length+'.</p>':'')+'</details></section>';
 }
-function problems(data,rows,pdz){
+function problems(data,rows,pdz,overdue){
  const list=[];
  arr(pdz?.rows).filter(x=>n(x.overdue)>0).slice(0,2).forEach(x=>list.push({title:'Проверить погашение: '+x.client_name,note:[x.manager_name,dateLabel(pdz.report_date),x.days_overdue+' дней просрочки'].join(' · '),amount:money(x.overdue),page:'debt',client:x.client_id}));
  const tri=rows.find(x=>x.kind==='triovist');
@@ -219,7 +221,6 @@ function problems(data,rows,pdz){
   if(tri.actual!==null&&!tri.plan)list.push({title:'Триовист: план месяца не задан',note:'Факт '+money(tri.actual)+' · проверьте сохранённые планы',amount:'Без плана',page:'triovist'});
  // A monthly target below 100% before month end is not evidence of a missed target.
  }
- const overdue=overdueTasks(data);
  if(overdue.length)list.push({title:'Разобрать просроченные обязательства',note:'Действующие рабочие задачи · на '+dateLabel(day()),amount:overdue.length+' задач',page:'tasks',filter:'overdue'});
  if(data.routesReady){const missed=data.routes.overdue.filter(x=>x.visit_date>=data.routes.wb.start&&x.visit_date<day());if(missed.length)list.push({title:'Проверить пропущенные точки маршрута',note:'Согласованные даты до сегодня · ответственные в маршрутах',amount:missed.length+' точек',page:boss()?'routes-boss':'my-routes'});}
  return list;
@@ -252,12 +253,12 @@ function render(){
  actions=new Map();
  const data=localData(),kpi=slots().sales?.data,tri=triAllowed()?slots().triovist?.data:null,pdz=slots().pdz?.data,receipt=slots().receipts?.data;
  const rows=salesRows(kpi,tri,state.month,boss()?'':profile().name),sum=totals(rows),allSalesReady=Boolean(kpi)&&(!triAllowed()||Boolean(tri));
- const issues=problems(data,rows,pdz);
+ const overdue=overdueTasks(data),issues=problems(data,rows,pdz,overdue);
  const amount=allSalesReady?sum.actual:null,plan=allSalesReady?sum.plan:null;
- const coverage=triAllowed()?'Команда Витебска и Триовист':boss()?'Команда Витебска · в пределах ваших прав':'Мои результаты · '+profile().name;
+ const coverage=boss()?'Витебский филиал':'Мои результаты · '+profile().name;
  const dates=Array.from({length:12},(_,i)=>{const dt=new Date(monthNow()+'-01T12:00:00');dt.setMonth(dt.getMonth()-i);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');});
  const metrics=planCard(amount,plan,allSalesReady);
- const overdue=overdueTasks(data),triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
+ const triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
  const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Рабочие задачи на '+dateLabel(day()):taskError||coreMessage(['tasks','absences']),'tasks')+
   card('Поступления · '+monthLabel(state.month),compact(receipt?.amount),receipt?(receipt.count?'BYN · последний документ '+dateLabel(String(receipt.latest).slice(0,10)):'За выбранный месяц документов нет'):slotMessage('receipts'),'payments')+
   card('Просроченная задолженность',compact(pdz?.report_date?pdz.metrics?.amount:null),pdz?.report_date?'BYN · отчёт '+dateLabel(pdz.report_date):pdz?.no_data?'Отчётов ПДЗ пока нет':slotMessage('pdz'),'debt');
@@ -293,7 +294,7 @@ function onClick(e){
  if(b.hasAttribute('data-cc-refresh')){w.RESANTA_TASKS_ROUTE_V4?.ensure?.(true);load(true);return;}
  if(b.hasAttribute('data-cc-checks')){void loadChecks();return;}
  if(b.hasAttribute('data-cc-more')){const key=b.dataset.ccMore;if(!['vip','promotions','tasks','clients','noMaster'].includes(key))return;checks.limits=checks.limits||{};checks.limits[key]=(checks.limits[key]||10)+10;scheduleRender();return;}
- if(b.hasAttribute('data-cc-legacy')){state.legacy=!state.legacy;painted.clear();if(state.legacy)legacyBuild?.();render();return;}
+ if(b.hasAttribute('data-cc-legacy')){state.legacy=!state.legacy;painted.clear();if(state.legacy){legacyBuild?.();void w.crmCoreGetV22733?.('tasks');}render();return;}
  if(!b.hasAttribute('data-cc-action'))return;
  const a=actions.get(b.dataset.ccAction);if(!a)return;
  if(a.scroll){d.getElementById(a.scroll)?.scrollIntoView({behavior:'smooth',block:'start'});return;}

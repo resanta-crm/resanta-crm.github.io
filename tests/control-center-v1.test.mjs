@@ -12,7 +12,7 @@ const sampleKpi={version:'kpi360-sales-v1',month:'2026-11',latest_sales_month:'2
  {manager_name:'Руднев',shipment:200,shipment_plan:300},
  {manager_name:'Ачинович',shipment:300,shipment_plan:500}
 ]};
-const sampleTri={end_month:'2026-11',available_months:['2026-11'],selected_month_plans:[{plan_amount:400},{plan_amount:600}],items:[{current_revenue:700},{current_revenue:100}]};
+const sampleTri={version:'control.triovist.month.1',month:'2026-11',actual:800,plan:1000};
 const samplePdz={version:'pdz360.daily.1',report_date:'2026-11-13',metrics:{amount:72000},series:[{report_date:'2026-11-10',total:74000},{report_date:'2026-11-13',total:72000}],rows:[{client_id:'c1',client_name:'Клиент <script>bad()</script>',manager_name:'Руднев',overdue:72000,days_overdue:12}]};
 function node(id=''){
  const classes=new Set();
@@ -25,7 +25,7 @@ function fixture(options={}){
  const profile={id:'owner',role:'boss',name:'Александр Паюшин',email:'payushin_ar@resanta.ru',region:'Витебск',access_scope:'standard',...options.profile};
  const statuses=Object.fromEntries(['tasks','visits','routes','absences'].map(x=>[x,{status:'ready',error:'',loadedAt:1}]));
  if(options.coreError)statuses.tasks={status:'error',error:'network'};
- const data={crm_control_sales_summary_v1:options.kpi||structuredClone(sampleKpi),triovist_get_dashboard:options.tri||structuredClone(sampleTri),crm_pdz360_daily_v1:options.pdz||structuredClone(samplePdz)};
+ const data={crm_control_sales_summary_v1:options.kpi||structuredClone(sampleKpi),crm_control_triovist_month_v1:options.tri||structuredClone(sampleTri),crm_pdz360_daily_v1:options.pdz||structuredClone(samplePdz)};
  const document={readyState:'complete',getElementById:id=>nodes.get(id)||null,createElement:()=>{const el=node();el.insertAdjacentElement=(_p,x)=>nodes.set(x.id,x);return el;},addEventListener(){}};
  const context={document,currentProfile:profile,currentUser:{id:profile.id},setTimeout:options.setTimeout||setTimeout,clearTimeout:options.clearTimeout||clearTimeout,AbortController,TODAY:'2026-11-13',ROUTE_CONTROL_START_LABEL:'13.08.2026',console,Date:options.Date||Date,Map,Set,Promise,sessionStorage:options.sessionStorage,
   allTasks:[{id:'t1',manager_name:'Руднев',due_date:'2026-11-12',text:'call'},{id:'t2',manager_name:'Шкуран',due_date:'2026-11-15'}],allClients:[],
@@ -155,7 +155,7 @@ test('real sources add Triovist exactly once and keep the approved weekly route 
  const api=f.context.RESANTA_CONTROL_CENTER_V1;
  const total=api.totals(api.salesRows(sampleKpi,sampleTri,'2026-11'));
  assert.equal(total.actual,1400);assert.equal(total.plan,2000);
- assert.equal(f.calls.filter(x=>x.name==='triovist_get_dashboard').length,1);
+ assert.equal(f.calls.filter(x=>x.name==='crm_control_triovist_month_v1').length,1);
  assert.ok(f.page.classList.contains('cc-installed'));
  assert.ok(!html.includes('<script>bad()'));assert.match(html,/&lt;script&gt;bad\(\)&lt;\/script&gt;/);
 });
@@ -170,27 +170,27 @@ test('initial/failed core resources cannot claim no overdue tasks or completed r
 test('missing monthly sales and plans remain unknown, not fabricated zero or 100 percent',()=>{
  const f=fixture();const api=f.context.RESANTA_CONTROL_CENTER_V1;
  const noMonth={...sampleKpi,latest_sales_month:'2026-10'};
- const rows=api.salesRows(noMonth,{...sampleTri,available_months:['2026-10']},'2026-11');
+ const rows=api.salesRows(noMonth,{...sampleTri,actual:null},'2026-11');
  assert.ok(rows.every(x=>x.actual===null));assert.equal(api.totals(rows).actual,null);
- const absentPlan=api.salesRows(sampleKpi,{...sampleTri,selected_month_plans:[]},'2026-11');
+ const absentPlan=api.salesRows(sampleKpi,{...sampleTri,plan:null},'2026-11');
  assert.equal(api.totals(absentPlan).plan,null);
 });
 test('denied Triovist source never produces a partial figure presented as the total',async()=>{
- const f=fixture({fail:'triovist_get_dashboard'});await flush();
+ const f=fixture({fail:'crm_control_triovist_month_v1'});await flush();
  assert.match(f.root().innerHTML,/Всего · неполные данные/);
  assert.match(f.root().innerHTML,/Данные недоступны|не удалось прочитать/);
  assert.ok(!f.root().innerHTML.includes('Триовист: проверить выполнение плана'));
 });
 test('field manager reads only their source and explicitly scopes receipt query; Triovist is not requested',async()=>{
  const f=fixture({profile:{id:'field',role:'manager',name:'Шкуран',email:'shkuran@resanta.ru'},kpi:{...sampleKpi,sales:[sampleKpi.sales[0]],scope:'manager'}});await flush();
- assert.equal(f.calls.filter(x=>x.name==='triovist_get_dashboard').length,0);
+ assert.equal(f.calls.filter(x=>x.name==='crm_control_triovist_month_v1').length,0);
  assert.ok(f.calls.find(x=>x.table)?.filters.some(([k,v])=>k==='manager_name'&&v==='Шкуран'));
  assert.match(f.root().innerHTML,/Мои результаты/);
  assert.ok(!f.root().innerHTML.includes('Триовист:'));
 });
 test('executive without existing Triovist permissions keeps those restrictions',async()=>{
  const f=fixture({profile:{email:'petrovichev@resanta.ru'}});await flush();
- assert.equal(f.calls.filter(x=>x.name==='triovist_get_dashboard').length,0);
+ assert.equal(f.calls.filter(x=>x.name==='crm_control_triovist_month_v1').length,0);
  assert.ok(!f.root().innerHTML.includes('Триовист</strong>'));
 });
 for(const p of [{role:'auditor'},{role:'executive_viewer'},{role:'office_manager'},{role:'manager',access_scope:'triovist'},{role:'manager',access_scope:'standard',name:'Другой менеджер'}])test('special start page and permissions are retained: '+JSON.stringify(p),async()=>{
@@ -210,7 +210,7 @@ test('pagination totals every receipt, not just the first API page',async()=>{
 test('new month clears previous source data and sends the exact month to both sales sources',async()=>{
  const f=fixture();await flush();f.root().events.change({target:{matches:()=>true,value:'2026-10'}});await flush();
  assert.ok(f.calls.some(x=>x.name==='crm_control_sales_summary_v1'&&x.args.p_month==='2026-10'));
- assert.ok(f.calls.some(x=>x.name==='triovist_get_dashboard'&&x.args.p_end_month==='2026-10'));
+ assert.ok(f.calls.some(x=>x.name==='crm_control_triovist_month_v1'&&x.args.p_month==='2026-10-01'));
  assert.match(f.root().innerHTML,/октябрь 2026/);
  assert.match(f.root().innerHTML,/не удалось прочитать/,'wrong-month fixture responses are rejected');
 });
@@ -268,7 +268,7 @@ test('previous compact result paints immediately after reload, is marked stale, 
  const values=new Map();const storage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)};
  let clock=Date.now();class Clock extends Date{static now(){return clock}}
  const first=fixture({sessionStorage:storage,Date:Clock});await flush();
- const saved=JSON.parse(values.get('crm_control_center_v2:owner'));assert.equal(saved.version,2);assert.ok(values.get('crm_control_center_v2:owner').length<32000);
+ const saved=JSON.parse(values.get('crm_control_center_v2:owner'));assert.equal(saved.version,3);assert.ok(values.get('crm_control_center_v2:owner').length<32000);
  clock+=240000;
  const next=fixture({sessionStorage:storage,Date:Clock,rpc:()=>new Promise(()=>{}),setTimeout:()=>1,clearTimeout(){}});
  assert.match(next.root().innerHTML,/80%/);assert.match(next.nodes.get('cc-refresh-status').innerHTML,/последние данные/);
@@ -280,7 +280,7 @@ test('timeouts finish loading, abort the request, allow explicit retry and ignor
  const old=new Promise(r=>resolveOld=r);
  const f=fixture({setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId},clearTimeout:id=>timers.delete(id),rpc:name=>{
   if(name==='crm_control_sales_summary_v1'){salesCalls++;return salesCalls===1?old:Promise.resolve({data:sampleKpi});}
-  return Promise.resolve({data:name==='triovist_get_dashboard'?sampleTri:samplePdz});
+  return Promise.resolve({data:name==='crm_control_triovist_month_v1'?sampleTri:samplePdz});
  }});await flush();
  for(const [id,t] of [...timers]){timers.delete(id);t.fn();}await flush();
  assert.match(f.nodes.get('cc-refresh-status').innerHTML,/Повторить загрузку/);
@@ -290,7 +290,7 @@ test('timeouts finish loading, abort the request, allow explicit retry and ignor
 });
 test('an explicit permission denial removes the cached source instead of showing it as a network fallback',async()=>{
  let denied=false;const values=new Map();const storage={getItem:k=>values.get(k)||null,setItem:(k,v)=>values.set(k,v)};
- const f=fixture({sessionStorage:storage,rpc:name=>Promise.resolve(denied&&name==='crm_control_sales_summary_v1'?{error:{code:'42501',message:'Нет доступа'}}:{data:name==='crm_control_sales_summary_v1'?sampleKpi:name==='triovist_get_dashboard'?sampleTri:samplePdz})});
+ const f=fixture({sessionStorage:storage,rpc:name=>Promise.resolve(denied&&name==='crm_control_sales_summary_v1'?{error:{code:'42501',message:'Нет доступа'}}:{data:name==='crm_control_sales_summary_v1'?sampleKpi:name==='crm_control_triovist_month_v1'?sampleTri:samplePdz})});
  await flush();denied=true;f.context.RESANTA_CONTROL_CENTER_V1.refresh();await flush();
  assert.match(f.root().innerHTML,/Всего · неполные данные/);assert.equal(JSON.parse(values.get('crm_control_center_v2:owner')).slots.sales,undefined);
 });
@@ -309,4 +309,4 @@ for(const tier of ['director','staff'])test('real '+tier+' bridge sends selected
  if(tier==='staff')assert.doesNotMatch(captured.question,/Триовист/);
 });
 
-test('task counter and click use the unified task service instead of old hidden filters',async()=>{const f=fixture();let opened=0;f.context.RESANTA_TASKS_ROUTE_V4={ensure(){},ready:()=>true,revision:()=>991,overview:()=>[{id:'old-a'},{id:'old-b'},{id:'new-c'}],overdue:t=>t.id!=='new-c',openOverdue(){opened++;}};f.context.RESANTA_CONTROL_CENTER_V1.refresh();await flush();assert.match(f.root().innerHTML,/Просроченные задачи<\/span><strong>2<\/strong>/);const match=f.root().innerHTML.match(/data-cc-action="([^"]+)"[^>]*><span>Просроченные задачи/);assert.ok(match);controlClick(f,'data-cc-action',{ccAction:match[1]});assert.equal(opened,1);});
+test('task counter and click use the unified task service instead of old hidden filters',async()=>{const f=fixture();let opened=0;f.context.RESANTA_TASKS_ROUTE_V4={preserveHistory:()=>true,ensure(){},ready:()=>true,revision:()=>991,overview:()=>[{id:'old-a'},{id:'old-b'},{id:'new-c'}],overdue:t=>t.id!=='new-c',openOverdue(){opened++;}};f.context.RESANTA_CONTROL_CENTER_V1.refresh();await flush();assert.match(f.root().innerHTML,/Просроченные задачи<\/span><strong>2<\/strong>/);const match=f.root().innerHTML.match(/data-cc-action="([^"]+)"[^>]*><span>Просроченные задачи/);assert.ok(match);controlClick(f,'data-cc-action',{ccAction:match[1]});assert.equal(opened,1);});

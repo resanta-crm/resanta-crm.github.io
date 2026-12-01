@@ -50,6 +50,9 @@ function css(){
  '#tri-mot-compare-v236200 .trmot-rate{font-size:25px;color:var(--a);font-weight:650;font-variant-numeric:tabular-nums}',
  '#tri-mot-compare-v236200 .trmot-note{font-size:14px;color:var(--sub);line-height:1.5}',
  '#tri-mot-compare-v236200 .trmot-note{margin:5px 0}',
+ '#tri-mot-compare-v236200 .trmot-arithmetic{margin:8px 0;font-variant-numeric:tabular-nums}',
+ '#tri-mot-compare-v236200 .trmot-arithmetic div{display:flex;justify-content:space-between;gap:8px;padding:4px 0}',
+ '#tri-mot-compare-v236200 .trmot-arithmetic dd{margin:0;text-align:right;font-weight:650}',
  '#tri-mot-compare-v236200 .trmot-warn,#tri-mot-compare-v236200 .trmot-error,#tri-mot-compare-v236200 .trmot-success{border:1px solid var(--border);border-radius:9px;padding:10px 12px;font-size:14px;line-height:1.5;margin:9px 0}',
  '#tri-mot-compare-v236200 .trmot-warn{background:var(--amb);color:var(--am)}',
  '#tri-mot-compare-v236200 .trmot-error{background:var(--rb);color:var(--r)}',
@@ -135,12 +138,13 @@ function forecast(data,month,manager,trends=null){
    ?'Согласовать пополнение ходовых SKU и через неделю проверить наличие и продажи.'
    :'Проверить цену и позиции в выдаче у SKU с наибольшим падением. Через неделю сравнить продажи.')
    :group.action;
-  return {...group,proposed,trend:falling?trend:null,action};
+  return {...group,base,proposed,trend:falling?trend:null,action};
  });
  const cents=groups.reduce((sum,g)=>sum+Math.round((g.proposed||0)*100),0);
  if(!cents)return null;
+ const baseCents=Math.round(groups.reduce((sum,g)=>sum+g.base,0)*100);
  const included=groups.filter(g=>g.proposed!==null).length;
- return {manager,month,amount:cents/100,prior:finite(row.last_year),previousMonth:finite(row.previous_month),
+ return {manager,month,amount:cents/100,base:baseCents/100,increment:(cents-baseCents)/100,prior:finite(row.last_year),previousMonth:finite(row.previous_month),
   included,total:groups.length,groups,growth,
   reliable:included<groups.length?'По части групп требуется уточнение':'Группы с подтверждённой базой учтены'};
 }
@@ -160,35 +164,33 @@ function recommendationCards(month){
  if(rec.loading)return '<div class="trmot-note" role="status">Проверяю продажи 21vek, свободный остаток, Витебск и сезонность…</div>';
  if(rec.error)return '<div class="trmot-error">'+esc(rec.error)+'</div>';
  const source=rec.sources||{};
- const history=ym(source.last_year_month),baseline=ym(source.baseline_month),calendar=ym(source.calendar_previous_month);
- const fromLastClosed=baseline&&calendar&&baseline!==calendar;
- const periodNote=fromLastClosed?'<p class="trmot-note">База расчёта · '+esc(mlabel(history))+' и '+esc(mlabel(baseline))+
-  '. '+esc(mlabel(baseline).replace(/^./,c=>c.toUpperCase()))+' — последний закрытый месяц с данными для расчёта.</p>':'';
- return periodNote+(rec.missingTrends?'<p class="trmot-note">Сопоставимые данные о падении товарных групп пока недоступны.</p>':'')+'<div class="trmot-grid">'+MANAGERS.map(m=>{
+ const history=ym(source.last_year_month),baseline=ym(source.baseline_month);
+ return '<div class="trmot-grid">'+MANAGERS.map(m=>{
   const r=rec.data?.[m.email];
-  return '<div class="trmot-manager"><h4>'+esc(m.name)+'</h4>'+
-   (r?'<div class="trmot-rate">'+money(r.amount)+'</div>'+
-   '<p class="trmot-note">'+esc(history?mlabel(history):'Аналогичный месяц прошлого года')+': '+money(r.prior)+
-   ' · '+esc(baseline?mlabel(baseline):'предыдущий закрытый месяц')+': '+money(r.previousMonth)+
-   ' · целевой рост от расчётной базы +10%.</p>'+
-   (r.groups.some(g=>g.trend)?'<p class="trmot-note"><b>Падающие группы к тому же месяцу прошлого года</b></p><ul>'+
-    r.groups.filter(g=>g.trend).map(g=>'<li><b>'+esc(g.group)+'</b> · '+money(g.trend.current)+' / '+money(g.trend.previous)+
-     (g.proposed!==null?' · цель '+money(g.proposed):' · нужна база для цели')+'. '+esc(g.action)+'</li>').join('')+'</ul>':'')+
-   '<p class="trmot-note">Проверено групп: '+r.included+' из '+r.total+'. '+esc(r.reliable)+'.</p>'+
-   '<details class="trmot-details"><summary>Показать формулу, группы и ограничения</summary><div>'+
-   'По каждой группе берём большую из двух баз: факт за тот же месяц прошлого года или прогноз (60% факта прошлого года и 40% последнего закрытого месяца с сезонной поправкой). К базе добавляем 10%. Сезонный коэффициент 0,20–2,50.'+
-   r.groups.map(g=>'<p>'+esc(g.group)+': '+(g.proposed==null?'не хватает данных':money(g.proposed))+
-    ' · коэффициент '+(g.season_ratio==null?'—':Number(g.season_ratio).toFixed(2))+
-    ' · 21vek свободно '+Number(g.partner_free||0).toLocaleString('ru-RU')+' шт.'+
-    ' · Витебск '+Number(g.vitebsk_qty||0).toLocaleString('ru-RU')+' шт.'+
-    ' · Чехов справочно '+Number(g.chekhov_qty_reference||0).toLocaleString('ru-RU')+' шт.'+
-    ' · '+esc(g.action||'')+'</p>').join('')+'</div></details>':
-   '<p class="trmot-note">Для расчёта не хватает подтверждённой истории или сезонного спроса. Никакая сумма автоматически не назначена.</p>')+'</div>';
- }).join('')+'</div>'+
- '<div class="trmot-warn">Это предложение, а не утверждённый план. Даты: 21vek '+esc(source.partner_date||'—')+
- ', Витебск '+esc(source.vitebsk_date||'—')+', Чехов '+esc(source.chekhov_date||'—')+
- '. '+esc(source.transit_warning||'Товар в пути не подтверждён отдельно')+
- '. Неполные группы и отсутствие цены отмечены отдельно. Подстановка не создаёт задач; сохранение только после согласия руководителя.</div>';
+  const head='<div class="trmot-manager"><h4>'+esc(m.name)+'</h4>';
+  if(!r)return head+'<p class="trmot-note">Для расчёта не хватает подтверждённой истории или сезонного спроса.</p></div>';
+  const measures=[
+   [history?mlabel(history):'Аналогичный месяц прошлого года',r.prior],
+   [(baseline?mlabel(baseline):'Предыдущий месяц')+' · последний закрытый месяц',r.previousMonth],
+   ['Расчётная база с сезонностью',r.base],['Рост +10%',r.increment],['Рекомендованный план',r.amount]
+  ];
+  const breakdown='<dl class="trmot-arithmetic">'+measures.map(([label,amount])=>
+   '<div><dt>'+esc(label)+'</dt><dd>'+money(amount)+'</dd></div>').join('')+'</dl>'+
+   '<p>По каждой группе сравниваем факт того же месяца прошлого года с расчётом: 60% этого факта плюс 40% последнего закрытого месяца, умноженные на сезонный коэффициент. Берём большее значение. Прибавляем 10%, округляем до копеек и складываем планы групп.</p>'+
+   '<p>Рассчитано групп '+r.included+' из '+r.total+'. '+esc(r.reliable)+'.'+
+   (rec.missingTrends?' Сопоставимые данные о падении групп пока недоступны.':'')+'</p>'+
+   '<details class="trmot-details"><summary>Расчёт по группам</summary>'+
+   r.groups.map(g=>'<p><b>'+esc(g.group)+'</b> · база '+money(g.proposed==null?null:g.base)+
+    ' · сезонность '+(g.season_ratio==null?'—':Number(g.season_ratio).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2}))+
+    ' · план '+money(g.proposed)+(g.trend?' · продажи '+money(g.trend.current)+' против '+money(g.trend.previous):'')+
+    (g.action?'. '+esc(g.action):'')+'</p>').join('')+'</details>'+
+   '<p>Срезы остатков · 21vek '+esc(source.partner_date||'—')+' · Витебск '+esc(source.vitebsk_date||'—')+
+   ' · Чехов '+esc(source.chekhov_date||'—')+'. '+esc(source.transit_warning||'Товар в пути не подтверждён отдельно')+'.</p>';
+  const label='Откуда взялась сумма для '+m.name;
+  const helpHtml=window.crmWorkspaceHelp?.(label,breakdown)||
+   '<details class="trmot-details"><summary aria-label="'+esc(label)+'">✦</summary>'+breakdown+'</details>';
+  return head+'<div class="trmot-title"><div class="trmot-rate">'+money(r.amount)+'</div>'+helpHtml+'</div></div>';
+ }).join('')+'</div>';
 }
 function editor(month){
  if(!isBoss())return '<div class="trmot-panel"><h4>Утверждённый план продаж</h4><p class="trmot-note">Менеджеру доступен просмотр своего плана. Ввод и утверждение выполняет руководитель.</p></div>';

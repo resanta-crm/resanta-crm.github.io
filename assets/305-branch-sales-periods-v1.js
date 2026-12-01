@@ -14,14 +14,30 @@
   const gaps = missing.slice(0, 3).map(slice => rangeLabel(slice.from, slice.to)).join(', ');
   const scope = data.include_triovist ? 'Весь филиал · полевые продажи и Триовист' :
    'Полевые продажи' + (data.manager ? ' · ' + data.manager : '');
-  const timestamp = data.source_message_at ? new Intl.DateTimeFormat('ru-RU', {
+  const cut = new Intl.DateTimeFormat('ru-RU', {
    dateStyle:'short', timeStyle:'short', timeZone:'Europe/Minsk'
-  }).format(new Date(data.source_message_at)) : '';
-  const source=esc(scope)+(timestamp?' · последний срез полевых продаж 1С · '+esc(timestamp):'');
+  });
+  const stamps=[['Полевые продажи 1С',data.source_message_at],['Отчёт Триовиста',data.shop_source_message_at]];
+  const source=esc(scope)+stamps.filter(([,date])=>date).map(([label,date])=>'<p>'+label+' · '+esc(cut.format(new Date(date)))+'</p>').join('')+
+   (data.include_triovist?'<p>«Триовист» в этой таблице — оборот канала интернет-продаж. В списке клиентов «Триовист ООО» — контрагент по отгрузкам 1С.</p>':'');
   const gapsNote=missing.length?'Нет полного среза 1С'+(gaps?' за '+esc(gaps):'')+
    (missing.length>3?' и ещё '+(missing.length-3):'')+'.':'';
-  return w.crmWorkspaceHelp?.('Источники продаж',source+(gapsNote?'<p>'+gapsNote+'</p>':''))||
-   '<p class="s360-muted">'+source+'</p>'+(gapsNote?'<p class="s360-muted">'+gapsNote+'</p>':'');
+  const help=w.crmWorkspaceHelp?.('Источники продаж',source+(gapsNote?'<p>'+gapsNote+'</p>':''))||
+   '<details><summary>Источники продаж</summary>'+source+(gapsNote?'<p>'+gapsNote+'</p>':'')+'</details>';
+  if(!data.include_triovist)return help;
+  const [first,second]=data.periods;
+  const comparable=first.full_months&&second.full_months&&first.months===second.months;
+  const percent=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
+  const channels=[['Полевые продажи','field'],['Триовист','triovist'],['Витебский филиал','total']];
+  const rows=channels.map(([label,key])=>{
+   const current=first[key],previous=second[key];
+   const growth=comparable&&current!=null&&previous>0?percent.format((current-previous)/previous):'—';
+   return '<tr><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
+  }).join('');
+  return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
+   '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Канал</th>'+
+   data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(rangeLabel(p.from_date,p.to_date))+'</small></th>').join('')+
+   '<th scope="col">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
  }
 
  const months = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];

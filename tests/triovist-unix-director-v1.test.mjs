@@ -67,7 +67,7 @@ test('director summary contains only three sales KPIs and manager sales with pla
  const out=f.root().innerHTML.replace(/\u00a0/g,' ');
  assert.match(out,/<h2 class="ux-brand">Триовист<\/h2>/);
  assert.equal([...out.matchAll(/class="ux-tile"/g)].length,3);
- for(const phrase of ['Товарные группы','Карточки 21vek','Конкуренты 21vek','Ключевые задачи','Финансовый итог','Заказы и остатки','Короткий ИИ-брифинг','Свежесть','Задачи ИИ'])assert.ok(!out.includes(phrase),phrase);
+ for(const phrase of ['Работа по позициям 21vek','data-ux-market-work','Товарные группы','Карточки 21vek','Конкуренты 21vek','Ключевые задачи','Финансовый итог','Заказы и остатки','Короткий ИИ-брифинг','Свежесть','Задачи ИИ'])assert.ok(!out.includes(phrase),phrase);
  assert.match(out,/role="tooltip">Факт 1С · импорт: 2026-11-03<\/span>/);
  assert.match(out,/role="tooltip">Выполнение 117,3%<\/span>/);
  assert.match(out,/Александренко<\/th><td><strong>562 611,56 BYN<\/strong>.*ux-execution">103,6%<\/strong>.*role="tooltip">План на месяц · 543 000,00 BYN<\/span>/);
