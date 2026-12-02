@@ -174,7 +174,7 @@
    }
    return [...bySku.values()];
   }
-  const groupOf=item=>item.category||'Вне текущего прайса';
+  const groupOf=item=>item.category||'Не сопоставлено';
   const subgroupOf=item=>item.subgroup||'Без подгруппы';
   const sortRu=(a,b)=>a.localeCompare(b,'ru');
   function fillOptions(select,values,empty,selected=select.value) {

@@ -181,10 +181,10 @@ test('denied Triovist source never produces a partial figure presented as the to
  assert.match(f.root().innerHTML,/Данные недоступны|не удалось прочитать/);
  assert.ok(!f.root().innerHTML.includes('Триовист: проверить выполнение плана'));
 });
-test('field manager reads only their source and explicitly scopes receipt query; Triovist is not requested',async()=>{
+test('field manager reads their sales source without requesting Triovist or receipts',async()=>{
  const f=fixture({profile:{id:'field',role:'manager',name:'Шкуран',email:'shkuran@resanta.ru'},kpi:{...sampleKpi,sales:[sampleKpi.sales[0]],scope:'manager'}});await flush();
  assert.equal(f.calls.filter(x=>x.name==='crm_control_triovist_month_v1').length,0);
- assert.ok(f.calls.find(x=>x.table)?.filters.some(([k,v])=>k==='manager_name'&&v==='Шкуран'));
+ assert.equal(f.calls.filter(x=>x.table).length,0);
  assert.match(f.root().innerHTML,/Мои результаты/);
  assert.ok(!f.root().innerHTML.includes('Триовист:'));
 });
@@ -203,9 +203,12 @@ test('all navigation uses existing goPage, and original dashboard is recoverable
  assert.ok(!f.page.classList.contains('cc-installed'));assert.match(f.root().innerHTML,/Вернуться в Центр управления/);
  f.root().events.click({target:{closest:()=>b}});assert.ok(f.page.classList.contains('cc-installed'));
 });
-test('pagination totals every receipt, not just the first API page',async()=>{
+test('Home shows operational work and does not request receipts or the annual sales chart',async()=>{
  const f=fixture({receipts:Array.from({length:1003},(_,i)=>({id:'r'+i,amount:1,document_at:'2026-11-12T12:00:00Z'}))});await flush();
- assert.equal(f.calls.filter(x=>x.table).length,2);assert.match(f.root().innerHTML,/Последний|последний/);
+ assert.equal(f.calls.filter(x=>x.table).length,0);
+ assert.doesNotMatch(f.root().innerHTML,/Поступления|cc-year-chart/);
+ assert.match(f.root().innerHTML,/Просроченные задачи/);
+ assert.match(f.root().innerHTML,/Просроченная задолженность/);
 });
 test('new month clears previous source data and sends the exact month to both sales sources',async()=>{
  const f=fixture();await flush();f.root().events.change({target:{matches:()=>true,value:'2026-10'}});await flush();
@@ -232,9 +235,9 @@ test('core readiness accessor is read-only and preserves refresh errors instead 
  const ctx={window:{},states:new Map([['tasks',{status:'ready',loadedAt:3,refreshing:false,error:Error('offline')} ]])};vm.runInNewContext(code.slice(start,end),ctx);
  const before=ctx.states.get('tasks');assert.equal(ctx.window.crmCoreResourceStatusV1('tasks').error,'offline');assert.equal(ctx.window.crmCoreResourceStatusV1('missing').status,'idle');assert.equal(ctx.states.size,1);assert.equal(ctx.states.get('tasks'),before);
 });
-test('four financial arrivals reuse one route calculation and never build hidden legacy lists',async()=>{
+test('three financial arrivals reuse one route calculation and never build hidden legacy lists',async()=>{
  const f=fixture();await flush();assert.equal(f.routeCalls(),1);assert.equal(f.baseCalls(),0);
- assert.equal(f.calls.filter(x=>x.name||x.table).length,4);
+ assert.equal(f.calls.filter(x=>x.name||x.table).length,3);
  f.context.buildDashboard();await flush();assert.equal(f.baseCalls(),0);assert.equal(f.nativeCalls(),1);
  f.context.buildDashboard();await flush();assert.equal(f.nativeCalls(),1,'native/GPS hooks are not restarted on every render');
  const legacy={hasAttribute:k=>k==='data-cc-legacy'};f.root().events.click({target:{closest:()=>legacy}});assert.equal(f.baseCalls(),1);

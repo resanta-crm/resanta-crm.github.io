@@ -34,6 +34,26 @@ function harness(role='boss',extra={}){
 }
 test('route client shows explicit SKU plan/fact and has no manual fulfillment',async()=>{const h=harness();await h.settle();assert.match(h.document.getElementById('tasks-route-v4').textContent,/75\/6\/1/);assert.match(h.document.getElementById('tasks-route-v4').textContent,/Факт: 1/);assert.ok(!h.document.querySelector('[data-tr="done"]'));});
 test('assigned manager sees own route, not another manager',async()=>{const h=harness('manager');await h.settle();assert.doesNotMatch(h.document.getElementById('tasks-route-v4').textContent,/ЧУЖОЙ КЛИЕНТ/);});
+test('deadline filters distinguish planned work, todays control and overdue obligations',async()=>{
+ class Wednesday extends Date {
+  constructor(...args){super(...(args.length?args:['2026-11-18T12:00:00Z']));}
+  static now(){return Date.parse('2026-11-18T12:00:00Z');}
+ }
+ const h=harness('boss',{Date:Wednesday}),task=h.data.tasks[0],contract=h.data.crm_task_contracts_v4[0];
+ h.data.tasks.push({...task,id:'today',title:'Проверка сегодня',due_date:'2026-11-16'},
+  {...task,id:'overdue',title:'Просроченная проверка',due_date:'2026-11-18'},
+  {...task,id:'cancelled',title:'Отменённая проверка',due_date:'2026-11-16'});
+ h.data.crm_task_contracts_v4.push({...contract,task_id:'today',control_at:'2026-11-18T13:00:00Z'},
+  {...contract,task_id:'overdue',control_at:'2026-11-17T17:00:00Z'},
+  {...contract,task_id:'cancelled',state:'cancelled',control_at:'2026-11-17T17:00:00Z'});
+ await h.settle();
+ await h.click('deadline','today');
+ assert.deepEqual([...h.document.querySelectorAll('.tr-client')].map(x=>x.dataset.value),['t:today']);
+ await h.click('deadline','upcoming');
+ assert.deepEqual([...h.document.querySelectorAll('.tr-client')].map(x=>x.dataset.value),['t:'+tid]);
+ await h.click('deadline','overdue');
+ assert.deepEqual([...h.document.querySelectorAll('.tr-client')].map(x=>x.dataset.value),['t:overdue']);
+});
 test('shelf filters combine manager, name, address and route date without mixing trading points',async()=>{
  const h=harness();
  h.ctx.allClients.push({id:'other',name:'Ёлка ООО',client_status:'Рабочий',manager_name:'Шкуран'});

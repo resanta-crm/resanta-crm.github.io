@@ -166,17 +166,19 @@ test('branch comparison shows the independent 1C total before both channels', as
  const ranges=[{dataset:{branchRange:'0'}},{dataset:{branchRange:'1'}}];
  const closed={dataset:{},hasAttribute:name=>name==='data-closed-month'};
  const dialog={addEventListener(){},querySelector(){},showModal(){this.open=true},close(){this.open=false}};
- const status={},results={},calls=[],monthRows={},monthlyBody={};
+ const status={},results={},calls=[],monthlyBody={},annualSummary={},yearChart={},mountedYears=[];
+ const monthRows={parentElement:monthlyBody,replaceChildren(){}};
+ const annual={querySelector:()=>annualSummary,addEventListener(key,handler){this[key]=handler;}};
  const nodes={'dialog':dialog,'[data-branch-status]':status,'[data-branch-results]':results,
-  '[data-closed-month]':closed,'[data-field-months]':monthRows,'.s360-field-months':monthlyBody};
+  '[data-closed-month]':closed,'[data-field-months]':monthRows,'[data-branch-year]':annual,'[data-branch-year-chart]':yearChart};
  const host={querySelector:selector=>nodes[selector],querySelectorAll:selector=>selector==='[data-branch-range]'?ranges:[],
   contains:()=>true};
  const click=target=>host.onclick({target:{closest:()=>target}});
- const window={};
+ const window={RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
  vm.runInNewContext(read(branchFile),{window});
  const complete=(pos,month,end,field,triovist,full_months)=>({
   pos,from_date:month+'-01',to_date:month+'-'+end,complete:true,field,triovist,total:field+triovist+50000,imvbrb:50000,
-  months:1,full_months,missing:[]
+  months:1,full_months,missing:[],field_months:[{month,field,complete:full_months}]
  });
  const november=complete(1,'2026-11','26',230359.94,861855.06,false);
  const missing={pos:2,from_date:'2025-11-01',to_date:'2025-11-26',complete:false,
@@ -193,6 +195,10 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.doesNotMatch(host.innerHTML,/type="(?:date|month)"/);
  assert.equal((host.innerHTML.match(/data-branch-range=/g)||[]).length,2);
  assert.match(host.innerHTML,/По номенклатуре/);
+ assert.match(annualSummary.textContent,/Продажи с начала года · 2026 \/ 2025/);
+ assert.equal(mountedYears.length,0);
+ annual.open=true;annual.toggle();
+ assert.deepEqual(mountedYears,[[yearChart,2026]]);
  click(ranges[1]);
  assert.match(dialog.innerHTML,/Выберите период сравнения/);
  assert.equal((dialog.innerHTML.match(/data-calendar-month=/g)||[]).length,24);
@@ -213,6 +219,7 @@ test('branch comparison shows the independent 1C total before both channels', as
  }]);
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid|Нет полного среза 1С/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>798\s475,54 BYN<\/td><td>522\s519,67 BYN<\/td>/);
+ assert.match(monthRows.innerHTML,/Окт 2026.*Окт 2025.*↑ \+6(?:,\d)?\s*%/s);
 });
 test('annual comparison excludes incomplete November and future months',()=>{
  const a=fixture();
