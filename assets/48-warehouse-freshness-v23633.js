@@ -3,7 +3,7 @@
 'use strict';
 if(window.RESANTA_WAREHOUSE_FRESHNESS_V23633)return;
 
-const VERSION='v23.6.83';
+const VERSION='v23.6.84';
 const $=id=>document.getElementById(id);
 let lastFreshness=null,lastRequest=null,lastMeta=null,busy=false,pollTimer=null,readyReloadedId=null,statusFlight=null;
 
@@ -31,6 +31,7 @@ function ensureBox(){
   }
   return box
 }
+const activeRequest=status=>['pending','running','waiting'].includes(status);
 function requestStatusHtml(){
   const r=lastRequest,f=lastFreshness||{},st=String(r?.status||'');
   const prepare='<button id="wc-prepare-order-v23680" class="primary">Запросить свежие данные</button>';
@@ -38,8 +39,10 @@ function requestStatusHtml(){
   const sources=f.auto_sources_fresh?'':`<div class="wc-refresh-dates">${dates}</div>`;
   if(st==='pending'){
     const queued=Date.now()-Date.parse(r.requested_at)>60000;
+    const delayed=Date.now()-Date.parse(r.requested_at)>300000;
     return sources+'<div class="wc-refresh-detail" role="status">'+
-      (queued?'Запрос в очереди. Обработка ещё не началась.':'Запрос принят. Ожидаю обработку.')+'</div>';
+      (delayed?'Загрузчик 1С пока не принял запрос от '+hm(r.requested_at)+'. Расчёт доступен по последним загруженным данным.':
+       queued?'Запрос в очереди. Обработка ещё не началась.':'Запрос принят. Ожидаю обработку.')+'</div>';
   }
   if(st==='waiting'||st==='running'){
     const missing=[!f.cost_fresh&&'себестоимость 1С',!f.vitebsk_stock_fresh&&'остаток Витебска',!f.sales_fresh&&'продажи'].filter(Boolean).join(', ');
@@ -94,7 +97,7 @@ async function refreshCalculation(){
 async function recalcReady(rid){
   if(!rid||readyReloadedId===rid||!['overview','order'].includes(getMode()))return;
   readyReloadedId=rid;
-  await refreshCalculation();
+  try{await refreshCalculation()}catch(e){readyReloadedId=null;throw e}
 }
 function checkRequestStatus(){
   if(!active())return;
@@ -106,7 +109,7 @@ function checkRequestStatus(){
       decorate(data?.freshness);
       const st=lastRequest?.status;
       if(st==='ready'&&data?.freshness?.auto_sources_fresh)await recalcReady(lastRequest.id);
-      schedulePoll(['pending','running','waiting'].includes(st)?15000:60000);
+      schedulePoll(activeRequest(st)?15000:60000);
       return data;
     }catch(error){
       console.warn(VERSION+' request status',error);
@@ -121,6 +124,7 @@ async function prepareOrder(){
   if(btn){btn.disabled=true;btn.textContent='Запрашиваю…'}
   try{
     await statusFlight;
+    if(activeRequest(lastRequest?.status))return;
     const data=await rpc('warehouse_order_refresh_request_v23680');
     lastRequest=data?.request||null;lastMeta=data||null;decorate(data?.freshness||lastFreshness);
     if(lastRequest?.status==='ready')await recalcReady(lastRequest.id);
@@ -135,8 +139,15 @@ async function manualRefresh(){
   const button=$('wc-refresh');if(!button||button.disabled)return;
   button.disabled=true;button.textContent='Обновляю расчёт…';
   try{
-    await refreshCalculation();
-    await checkRequestStatus();
+    const reloadedBefore=readyReloadedId;
+    const data=await checkRequestStatus();
+    if(data&&!data.freshness?.auto_sources_fresh){
+      if(!activeRequest(data.request?.status))await prepareOrder();
+    }else if(readyReloadedId===reloadedBefore){
+      await refreshCalculation();
+    }
+  }catch(e){
+    alert('Не удалось обновить расчёт: '+(e?.message||e));
   }finally{
     if(button.isConnected){button.disabled=false;button.textContent='↻ Обновить расчёт'}
   }

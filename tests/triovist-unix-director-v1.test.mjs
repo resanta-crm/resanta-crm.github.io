@@ -31,6 +31,7 @@ function fixture(role='boss',failedSales=false,sales=liveSales){
   throw new Error('unexpected request '+name);
  }};
  const ctx={is_leader:role==='boss',is_manager:role==='manager',email:role==='boss'?'payushin_ar@resanta.ru':'aleksandrenko_av@resanta.ru'};
+ vm.runInNewContext(read('assets/sales-display-v1.js'),{window:w});
  vm.runInNewContext(unix,{window:w,document,db:d,console,Date,Intl,Promise,setTimeout});
  return {api:w.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1,ctx,calls,clicked,elements,root:()=>elements.get('tr14-unix-home')};
 }
@@ -59,8 +60,8 @@ test('manager overview never renders another manager revenue or plan',async()=>{
  const f=fixture('manager');
  assert.equal(await f.api.open(f.ctx),true);
  const page=f.root().innerHTML.replace(/\u00a0/g,' ');
- assert.match(page,/562 611,56/);
- assert.doesNotMatch(page,/235 863,98|Кришталь|138 000,00/);
+ assert.match(page,/562 612/);
+ assert.doesNotMatch(page,/235 864|Кришталь|138 000/);
 });
 test('director summary contains only three sales KPIs and manager sales with plan tooltips',async()=>{
  const f=fixture();assert.equal(await f.api.open(f.ctx),true);
@@ -70,8 +71,8 @@ test('director summary contains only three sales KPIs and manager sales with pla
  for(const phrase of ['Работа по позициям 21vek','data-ux-market-work','Товарные группы','Карточки 21vek','Конкуренты 21vek','Ключевые задачи','Финансовый итог','Заказы и остатки','Короткий ИИ-брифинг','Свежесть','Задачи ИИ'])assert.ok(!out.includes(phrase),phrase);
  assert.match(out,/role="tooltip">Факт 1С · импорт: 2026-11-03<\/span>/);
  assert.match(out,/role="tooltip">Выполнение 117,3%<\/span>/);
- assert.match(out,/Александренко<\/th><td><strong>562 611,56 BYN<\/strong>.*ux-execution">103,6%<\/strong>.*role="tooltip">План на месяц · 543 000,00 BYN<\/span>/);
- assert.match(out,/Кришталь<\/th><td><strong>235 863,98 BYN<\/strong>.*ux-execution">170,9%<\/strong>.*role="tooltip">План на месяц · 138 000,00 BYN<\/span>/);
+ assert.match(out,/Александренко<\/th><td><strong>562 612<\/strong>.*ux-execution">103,6%<\/strong>.*role="tooltip">План на месяц · 543 000<\/span>/);
+ assert.match(out,/Кришталь<\/th><td><strong>235 864<\/strong>.*ux-execution">170,9%<\/strong>.*role="tooltip">План на месяц · 138 000<\/span>/);
  assert.match(f.elements.get('tr14-unix-css').textContent,/\.ux-help:is\(:hover,:focus-within\) \.ux-tooltip\{display:block\}/);
  assert.equal(f.root().dataset.visible,'true');
  assert.ok(f.elements.get('tr14-unix-back'));
@@ -153,7 +154,7 @@ test('an absent manager plan keeps sales visible and does not produce a percenta
  await f.api.open(f.ctx);
  const html=f.root().innerHTML;
  assert.match(html,/План на месяц не задан<\/span>/);
- assert.match(html,/Кришталь<\/th><td><strong>235[\s\u00a0]863,98 BYN<\/strong>.*ux-execution">—<\/strong>/);
+ assert.match(html,/Кришталь<\/th><td><strong>235[\s\u00a0]864<\/strong>.*ux-execution">—<\/strong>/);
  assert.match(html,/<strong>Не задан<\/strong>/);
 });
 

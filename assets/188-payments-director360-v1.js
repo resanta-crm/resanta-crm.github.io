@@ -23,10 +23,13 @@ function receipts(){try{return Array.isArray(allCashReceipts)?allCashReceipts:[]
 function filters(){
  return{month:$('payments-month')?.value||'all',report:$('payments-period')?.value||'all',manager:$('payments-manager')?.value||'all',search:$('payments-search')?.value||''};
 }
+function reportMatches(key,start,end){
+ return w.crmReceiptReportMatchesV1?.(key,start,end)??(key==='all'||start+'|'+end===key);
+}
 function selected(rows,f,ignoreManager=false){
  const q=norm(f.search);
  return (rows||[]).filter(r=>(f.month==='all'||monthKey(r.document_at)===f.month)
-   &&(f.report==='all'||(dateOnly(r.period_start)+'|'+dateOnly(r.period_end))===f.report)
+   &&reportMatches(f.report,dateOnly(r.period_start),dateOnly(r.period_end))
    &&(ignoreManager||f.manager==='all'||r.manager_name===f.manager)
    &&(!q||norm((r.client_name||'')+' '+(r.document_number||'')+' '+(r.manager_name||'')).includes(q)));
 }
@@ -157,7 +160,12 @@ function render(){
  const sourceInfo='<p>'+(latestReport?'Последний отчёт загружен по '+esc(dateRu(latestReport))+'.':'Период загруженного отчёта 1С пока неизвестен.')+'</p>'+
   '<p>Месяц платежа определяется датой документа 1С.</p>'+
   (importStatus?.status==='error'?'<p>Последняя попытка загрузки завершилась с ошибкой.</p>':'');
- const reportMissing=!rows.length&&!coversMonth;
+ const selectedReportMonth=/^month:(\d{4}-\d{2})$/.exec(f.report)?.[1];
+ const selectedReportMissing=selectedReportMonth&&!periods.some(([start,end])=>reportMatches(f.report,start,end));
+ const reportMissing=!rows.length&&(!coversMonth||selectedReportMissing);
+ const missingMonth=selectedReportMissing?selectedReportMonth:f.month;
+ const missingMonthLabel=monthKey(missingMonth)?new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'long',timeZone:'UTC'})
+  .format(new Date(missingMonth+'-01T12:00:00Z')):'';
  dataClients.clear();let nextId=0;
  let rowsHtml='';
  const chosenGroups=byManager(rows);
@@ -183,7 +191,7 @@ function render(){
  if(!rowsHtml)rowsHtml='<p class="p360-muted">'+(reportMissing?'За выбранный месяц отчёт 1С ещё не загружен.':
   'По выбранным фильтрам платежей нет.')+'</p>';
  const missing=reportMissing?'<p class="p360-source-status" role="status">'+
-  (f.month==='all'?'Отчёт 1С ещё не загружен':'За '+esc(f.month)+' ещё нет отчёта 1С')+
+  (missingMonthLabel?'Отчёт 1С ещё не загружен · '+esc(missingMonthLabel):'Отчёт 1С ещё не загружен')+
   (latestReport?' · последний по '+esc(dateRu(latestReport)):'')+'</p>':'';
  root.innerHTML=
   '<div class="p360-kpis">'+tile('Поступило',reportMissing?'—':money(s.amount))+

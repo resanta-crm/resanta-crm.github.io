@@ -52,10 +52,12 @@ test('SKU is confirmed against the exact catalog and original descriptions remai
  assert.match(ui,/crm_stands_catalog_v236350/);
  assert.match(ui,/crm_stands_multi_sku_save_v3/);
 });
-test('Vision and seller photographs stay route/GPS-independent, return is never automatic',()=>{
+test('archive recognition and seller photos stay route and GPS independent',()=>{
  assert.match(ui,/crm_stands_photo_control_v1/);
  assert.match(ui,/crm_stands_photo_request_v1/);
- assert.match(ui,/crm-stands-vision-v236347/);
+ assert.doesNotMatch(ui,/crm-stands-vision-v236347/);
+ assert.match(ui,/stands-archive-recognition-v1\.js/);
+ assert.match(ui,/brand_skus/);
  assert.doesNotMatch(ui,/geolocation|navigator\.permissions/);
  assert.doesNotMatch(ui,/crm_stands_return_placement_v236346/);
  assert.doesNotMatch(sql,/delete from public\.stand_photos_v236346/i);

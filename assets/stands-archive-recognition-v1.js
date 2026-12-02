@@ -79,21 +79,22 @@ function paint(view){
   action='Обновить';
  }else if(view.sending||!data)state='Проверяю состояние распознавания…';
  else if(data.status==='completed'&&data.report)state='';
- else if(!data.worker_online){
-  state=busy?'Фото в очереди. Ждём компьютер распознавания.':'Компьютер распознавания сейчас недоступен.';
-  action='Обновить';
- }else if(busy)state=data.status==='queued'?'Фото в очереди на распознавание.':'Определяю товары и читаю надписи…';
+ else if(busy)state=!data.worker_online?'Фото в очереди. Обработка начнётся, когда компьютер распознавания снова подключится.':
+  data.status==='queued'?'Фото в очереди на распознавание.':'Определяю товары и читаю надписи…';
  else if(data.status==='failed'){
-  state=data.error==='PHOTO_UNAVAILABLE'?'Снимок недоступен для распознавания.':'Не удалось завершить распознавание.';
-  action='Повторить';
- }else action='Распознать товары и бренды';
+  state=data.error==='PHOTO_UNAVAILABLE'?'Снимок недоступен для распознавания. Загрузите актуальное фото.':'Не удалось завершить распознавание.';
+  if(data.error!=='PHOTO_UNAVAILABLE'&&data.error!=='PHOTO_REPLACED')action='Повторить распознавание';
+ }else{
+  if(!data.worker_online)state='Компьютер распознавания отключён. Фото можно поставить в очередь.';
+  action='Распознать товары и бренды';
+ }
 
  const report=!mismatch&&data?.status==='completed'?data.report:null;
  view.host.innerHTML='<div class="s268-archive-head"><h3>Товары и бренды на фото</h3>'+
   (action?'<button type="button" class="s268-secondary" data-s268-archive-action>'+action+'</button>':'')+'</div>'+
   (state?'<p class="s268-muted" role="status">'+state+'</p>':'')+(report?result(report):'');
  const button=view.host.querySelector('[data-s268-archive-action]');
- if(button)button.onclick=()=>void update(view,action==='Обновить'?'status':action==='Повторить'?'retry':'request');
+ if(button)button.onclick=()=>void update(view,action==='Обновить'?'status':action==='Повторить распознавание'?'retry':'request');
  if(report)void annotate(view,report);
 }
 
@@ -133,8 +134,8 @@ async function update(view,action='status'){
  finally{view.loading=false;view.sending=false;}
  if(active!==view||!view.host.isConnected)return;
  paint(view);
- if(!view.error&&view.data?.worker_online&&view.data.photo_path===view.photoPath&&['queued','processing'].includes(view.data.status)){
-  view.timer=setTimeout(()=>void update(view),6000);
+ if(!view.error&&view.data?.photo_path===view.photoPath&&['queued','processing'].includes(view.data.status)){
+  view.timer=setTimeout(()=>void update(view),view.data.worker_online?6000:20000);
  }
 }
 

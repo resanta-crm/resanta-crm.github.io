@@ -128,6 +128,7 @@ function fixture(role='boss'){
    currentProfile:role==='boss'?{role,id:'boss-id',name:'Директор'}:{role,name:'Ачинович',id:'mgr-id'},
    TODAY:'2026-11-10',crmActivePage:()=>nodes.app.dataset.activePage,setTimeout};
  vm.createContext(context);
+ vm.runInContext(read('assets/sales-display-v1.js'),context);
  vm.runInContext(src,context,{filename:'190-sales-director360-v1.js'});
  return{window,context,nodes,events,calls,recoveryCalls,navigation,classes};
 }
@@ -175,6 +176,7 @@ test('branch comparison shows the independent 1C total before both channels', as
   contains:()=>true};
  const click=target=>host.onclick({target:{closest:()=>target}});
  const window={RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
+ vm.runInNewContext(read('assets/sales-display-v1.js'),{window});
  vm.runInNewContext(read(branchFile),{window});
  const complete=(pos,month,end,field,triovist,full_months)=>({
   pos,from_date:month+'-01',to_date:month+'-'+end,complete:true,field,triovist,total:field+triovist+50000,imvbrb:50000,
@@ -205,9 +207,9 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
  assert.match(results.innerHTML,/Витебский филиал · все торговые точки/);
  assert.match(results.innerHTML,/Продажи по каналам/);
- assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>861\s855,06 BYN<\/td><td>—<\/td>/);
- assert.match(results.innerHTML,/<tbody><tr data-branch-total><th scope="row">Витебский филиал<\/th><td>1\s142\s215,00 BYN<\/td><td>—<\/td>/);
- assert.match(results.innerHTML,/В том числе ИМВБРБ · Период 1 · 50\s000,00 BYN/);
+ assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>861\s855<\/td><td>—<\/td>/);
+ assert.match(results.innerHTML,/<tbody><tr data-branch-total><th scope="row">Витебский филиал<\/th><td>1\s142\s215<\/td><td>—<\/td>/);
+ assert.match(results.innerHTML,/В том числе ИМВБРБ · Период 1 · 50\s000/);
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid/);
  assert.match(results.innerHTML,/01\.11\.2025 — 26\.11\.2025 · нет отчёта по всем ТТ/);
  assert.doesNotMatch(results.innerHTML,/%/);
@@ -218,8 +220,21 @@ test('branch comparison shows the independent 1C total before both channels', as
   p_manager:null,p_from:'2026-10-01',p_to:'2026-10-31',p_previous_from:'2025-10-01',p_previous_to:'2025-10-31'
  }]);
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid|Нет полного среза 1С/);
- assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>798\s475,54 BYN<\/td><td>522\s519,67 BYN<\/td>/);
- assert.match(monthRows.innerHTML,/Окт 2026.*Окт 2025.*↑ \+6(?:,\d)?\s*%/s);
+ assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>798\s476<\/td><td>522\s520<\/td>/);
+ assert.match(monthRows.innerHTML,/Окт 2026.*Окт 2025.*data-sales-trend="up".*↑.* \+6(?:,\d)?\s*%/s);
+});
+test('the growth arrow follows the chronology of both selections',()=>{
+ const window={};
+ vm.runInNewContext(read('assets/sales-display-v1.js'),{window});
+ const {difference,growth,amount}=window.crmSalesDisplay;
+ const first={from:'2025-09-01',to:'2025-11-30'},second={from:'2026-09-01',to:'2026-11-30'};
+ const older=100.25,newer=175.44;
+ const a=difference(older,newer,first,second),b=difference(newer,older,second,first);
+ assert.equal(a.delta,75.19);assert.equal(a.rate,b.rate);assert.equal(a.delta,b.delta);
+ assert.match(growth(a.rate),/data-sales-trend="up".*↑/);
+ assert.match(growth(difference(newer,older,first,second).rate),/data-sales-trend="down".*↓/);
+ assert.equal(difference(null,0,first,second),null);
+ assert.equal(amount(175.44),'175');
 });
 test('annual comparison excludes incomplete November and future months',()=>{
  const a=fixture();
@@ -319,13 +334,13 @@ test('SQL RPC is authenticated and read-only; missing months are explicit',()=>{
  assert.doesNotMatch(sql,/\b(update|delete|insert|truncate)\s+public\./i);
 });
 
-test('selected periods share one graph with exact BYN and no old annual card',async()=>{
+test('selected periods share one graph with whole sales amounts',async()=>{
  const f=fixture();f.window.renderSales();await settle();
  const html=f.nodes['sales360-root'].innerHTML;
  assert.ok(html.indexOf('Период 1')<html.indexOf('s360-kpis'));
  assert.match(html,/Динамика выбранных периодов/);
- assert.match(html,/Точные суммы/);
- assert.match(html,/316\s*927,84 BYN/);
+ assert.match(html,/Суммы по периодам/);
+ assert.match(html,/316\s*928/);
  assert.doesNotMatch(html,/Годовая детализация|Период в карточке|Динамика с января/);
 });
 

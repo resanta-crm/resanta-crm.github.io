@@ -38,3 +38,7 @@
 #page-vip .vip-sales-loss{background:var(--rb,#fef2f2);color:var(--r,#a61b29)}
 #page-vip .vip-sales-gain{background:var(--gb,#f0fdf4);color:var(--g,#166534)}
 #page-vip .vip-sales-breakdown{justify-content:flex-end;flex-wrap:wrap;text-align:right}
+
+.crm-sales-trend{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:650}
+[data-sales-trend="up"]{color:var(--g,#166534)!important}
+[data-sales-trend="down"]{color:var(--r,#b91c1c)!important}

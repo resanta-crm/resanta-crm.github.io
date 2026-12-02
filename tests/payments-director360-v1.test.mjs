@@ -108,11 +108,11 @@ test('unloaded December is distinct from an empty confirmed November selection',
  const f=load(),root=f.nodes['payments360-director-v1'];
  f.nodes['payments-month'].value='2026-12';
  f.window.renderPayments();
- assert.match(root.innerHTML,/ещё нет отчёта 1С/);
+ assert.match(root.innerHTML,/Отчёт 1С ещё не загружен/);
  assert.match(root.innerHTML,/Поступило<\/small><strong>—<\/strong>/);
  f.nodes['payments-month'].value='2026-11';
  f.nodes['payments-search'].value='нет такого клиента';
  f.window.renderPayments();
  assert.match(root.innerHTML,/Поступило<\/small><strong>0,00 BYN<\/strong>/);
- assert.doesNotMatch(root.innerHTML,/ещё нет отчёта 1С/);
+ assert.doesNotMatch(root.innerHTML,/Отчёт 1С ещё не загружен/);
 });

@@ -9,7 +9,7 @@ const ID='tri-overview-360',STYLE='tri-overview-360-css';
 const state={mode:'groups',sources:null,loadedAt:0,busy:false,lastIdentity:'',closed:null,closedKey:'',closedAt:0,closedBusy:false,closedEpoch:0};
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
-const fmt=x=>n(x).toLocaleString('ru-RU',{maximumFractionDigits:2,minimumFractionDigits:2})+' BYN';
+const fmt=x=>w.crmSalesDisplay.amount(x);
 const short=x=>Math.abs(n(x))>=1000000?(n(x)/1000000).toLocaleString('ru-RU',{maximumFractionDigits:2})+' млн':Math.abs(n(x))>=1000?(n(x)/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' тыс.':n(x).toLocaleString('ru-RU');
 const percent=x=>n(x).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
 const page=()=>document.getElementById('page-triovist'),el=()=>document.getElementById(ID);
@@ -135,7 +135,7 @@ function mount(){
  }
  return box;
 }
-function kpi(label,value,note,cl=''){return '<div class="t360-kpi '+cl+'"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(note)+'</small></div>'}
+function kpi(label,value,note,cl='',trend=null){return '<div class="t360-kpi '+cl+'"><span>'+esc(label)+'</span><strong>'+(trend==null?esc(value):w.crmSalesDisplay.growth(trend))+'</strong><small>'+esc(note)+'</small></div>'}
 function graph(d){
  const data=(state.mode==='managers'?d.managers.map(x=>({name:x.name,cur:x.cur,prev:x.prev})):d.groups.map(x=>({name:x.name+' · '+x.manager,cur:x.cur,prev:x.prev}))).sort((a,b)=>b.cur-a.cur||b.prev-a.prev).slice(0,10);
  const max=Math.max(1,...data.map(x=>d.incomplete?x.cur:Math.max(x.cur,x.prev)));
@@ -171,7 +171,7 @@ function briefing(d){
 function managers(d){
  return '<div class="t360-card"><div class="t360-head"><h3>👥 Менеджеры и товарные группы</h3><button data-tri360="section" data-value="sales">Все продажи</button></div><div class="t360-people">'+
  (d.managers.length?d.managers.map(x=>'<div class="t360-person"><b>'+esc(x.name)+'</b><p>Продажи: <strong>'+esc(fmt(x.cur))+'</strong></p><p>План: <strong>'+esc(x.plan==null?'Не задан':fmt(x.plan))+'</strong></p>'+
- (d.incomplete?'<p>Месяц ещё открыт</p>':(x.prev>0?'<p>Динамика: '+(x.cur>x.prev?'+':'')+percent((x.cur/x.prev-1)*100)+'</p>':''))+'</div>').join(''):'<p class="t360-note">Нет данных менеджеров по выбранному фильтру.</p>')+'</div></div>';
+ (d.incomplete?'<p>Месяц ещё открыт</p>':(x.prev>0?'<p>Динамика: '+w.crmSalesDisplay.growth((x.cur/x.prev-1)*100)+'</p>':''))+'</div>').join(''):'<p class="t360-note">Нет данных менеджеров по выбранному фильтру.</p>')+'</div></div>';
 }
 function sourcePanel(d){
  const stock=String(state.sources?.stock?.snapshot_date||'').slice(0,10);
@@ -189,21 +189,20 @@ function render(){
  const identity=email()+'|'+(isManager()?'manager':'boss');
  if(identity!==state.lastIdentity){state.lastIdentity=identity;state.sources=null;state.loadedAt=0;state.mode='groups';state.closed=null;state.closedKey='';state.closedAt=0;state.closedEpoch++}
  const isPartial=d.incomplete;
- const pct=d.pct==null?'Не рассчитываем':(d.pct>0?'+':'')+percent(d.pct);
  const periodLabel=d.mode==='month'?'Выбранный месяц':d.mode==='ytd'?'С начала года':'Выбранный период';
  const last=closedData(d);
  root.innerHTML='<div class="t360-head"><div><h3 style="font-size:20px">Триовист · Сводка</h3></div><b>'+esc(d.end)+' · '+periodLabel+'</b></div>'+
- (isPartial?'<div class="t360-warning">ℹ️ Месяц продолжается. Факт за ноябрь показываем отдельно; сравнение год к году — за последний завершённый месяц.</div>':'')+
+ (isPartial?'<div class="t360-warning">ℹ️ Месяц продолжается. Факт открытого месяца показываем отдельно; сравнение год к году — за последний завершённый месяц.</div>':'')+
  '<div class="t360-kpis">'+(isPartial&&d.mode==='month'?
  kpi('💰 Факт '+monthLabel(d.end),fmt(d.current),'Источник: продажи 1С','good')+
  kpi('📅 Закрытый '+monthLabel(priorMonth(d.end)),last?fmt(last.current):'Загружаем…','Последний полный месяц')+
  kpi('📅 Год назад · '+monthLabel(String(Number(d.end.slice(0,4))-1)+'-'+priorMonth(d.end).slice(5,7)),last?fmt(last.previous):'Загружаем…','Тот же полный месяц предыдущего года')+
- kpi('📈 Год к году · '+monthLabel(priorMonth(d.end)),last&&last.pct!=null?(last.pct>=0?'+':'')+percent(last.pct):'Нет данных','Сравнение полных месяцев','good')+
+ kpi('📈 Год к году · '+monthLabel(priorMonth(d.end)),'Нет данных','Сравнение полных месяцев','',last?.pct)+
  kpi('🎯 План '+monthLabel(d.end),d.allPlan==null?'Не задан':fmt(d.allPlan),d.allPlan==null?'План не заполнен для всех менеджеров':'Выполнение '+(d.allPlan>0?percent(d.current/d.allPlan*100):'нет расчёта'))
  :
  kpi('💰 Продажи',fmt(d.current),'Источник: 1С','good')+
  kpi('📉 Прошлый год',fmt(d.previous),'Тот же период предыдущего года')+
- kpi('📈 Динамика',pct,'Сопоставимые полные периоды','good')+
+ kpi('📈 Динамика','Нет данных','Сопоставимые полные периоды','',d.pct)+
  kpi('🎯 План',d.allPlan==null?'Не задан':fmt(d.allPlan),d.allPlan==null?'Недостаточно планов':d.allPlan>0?'Выполнение '+percent(d.current/d.allPlan*100):'План равен нулю')+
  kpi('📦 Группы',d.groups.length,'В выбранном отчёте'))+'</div>'+
  '<div class="t360-grid">'+graph(d)+briefing(d)+'</div>'+

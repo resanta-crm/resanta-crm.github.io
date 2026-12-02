@@ -11,7 +11,7 @@ let selectedManager='',clientFilter='bonus';
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
 const money=x=>n(x).toLocaleString('ru-RU',{maximumFractionDigits:0});
 const amount=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const byn=x=>amount.format(n(x))+' BYN';
+const byn=money;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=x=>String(x||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 const percent=(x,y)=>n(y)>0?Math.round(n(x)/n(y)*100):null;
@@ -651,7 +651,7 @@ function renderAwaitingImport(data,el){
  const plans=planSnapshot(data),recent=data.latest_sales_month||'';
  const rows=plans.rows, max=Math.max(1,...rows.map(r=>n(r.shipment_plan)));
  const cells=[
-  ['План продаж',money(plans.sales)+' бел. руб.','Факт: ожидаем импорт 1С'],
+  ['План продаж',money(plans.sales),'Факт: ожидаем импорт 1С'],
   ['План АКБ',money(plans.akb)+' клиентов','','Показана сумма планов по активной клиентской базе.'],
   ['План по новым и вернувшимся',money(plans.bonus)+' клиентов','','Клиенты с первой отгрузкой или вернувшиеся после 6 полных месяцев без положительных отгрузок.'],
   ['Статус периода','Ожидаем 1С','Последние данные: '+(recent?nameMonth(recent):'нет отметки')]

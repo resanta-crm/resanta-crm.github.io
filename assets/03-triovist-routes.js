@@ -3074,8 +3074,16 @@ window.addEventListener('pageshow',function(){
   function paymentMonths(){
     return [...new Set((allCashReceipts||[]).map(r=>monthKey(r.document_at)).filter(Boolean))].sort().reverse();
   }
+  function reportMatches(value,start,end){
+    if(value==='all')return true;
+    const month=/^month:(\d{4}-\d{2})$/.exec(value)?.[1];
+    return month?!!start&&!!end&&start.slice(0,7)<=month&&end.slice(0,7)>=month:start+'|'+end===value;
+  }
+  window.crmReceiptReportMatchesV1=reportMatches;
   const baseV20Init=window.v20InitFilters;
   window.v20InitFilters=function(){
+    const reportSel=document.getElementById('payments-period');
+    const oldReport=reportSel?.value||'all';
     if(typeof baseV20Init==='function')baseV20Init();
     const monthSel=document.getElementById('payments-month');
     if(monthSel){
@@ -3084,9 +3092,7 @@ window.addEventListener('pageshow',function(){
       monthSel.innerHTML='<option value="all">Все месяцы</option>'+months.map(m=>'<option value="'+m+'">'+escHtml(monthLabelRu(m))+'</option>').join('');
       monthSel.value=(old&&(['all',...months].includes(old)))?old:(months[0]||'all');
     }
-    const reportSel=document.getElementById('payments-period');
     if(reportSel){
-      const old=reportSel.value||'all';
       const periods=typeof v20ReceiptPeriods==='function'?v20ReceiptPeriods():[];
       const meta=typeof crmImportStatus==='function'?crmImportStatus('payments'):null;
       const reportDates=meta?.last_success_at&&String(meta.report_period||'').match(/\d{4}-\d{2}-\d{2}/g);
@@ -3095,8 +3101,16 @@ window.addEventListener('pageshow',function(){
         if(!periods.some(p=>p.key===key))periods.push({start,end,key});
       }
       periods.sort((a,b)=>b.end.localeCompare(a.end)||b.start.localeCompare(a.start));
-      reportSel.innerHTML='<option value="all">Все отчёты 1С</option>'+periods.map(p=>'<option value="'+escHtml(p.key)+'">'+escHtml(p.start)+' — '+escHtml(p.end)+'</option>').join('');
-      reportSel.value=(old==='all'||periods.some(p=>p.key===old))?old:'all';
+      const current=monthKey(typeof TODAY!=='undefined'?TODAY:new Date().toISOString());
+      const keep=/^month:(\d{4}-\d{2})$/.exec(oldReport)?.[1];
+      const monthOptions=[...new Set([current,keep].filter(Boolean))].flatMap(month=>{
+        const key='month:'+month, loaded=periods.some(p=>reportMatches(key,p.start,p.end));
+        if(loaded&&month!==keep)return [];
+        return [{key,label:monthLabelRu(month)+(loaded?'':' · ожидается отчёт 1С')}];
+      });
+      const options=[...monthOptions,...periods.map(p=>({key:p.key,label:p.start+' — '+p.end}))];
+      reportSel.innerHTML='<option value="all">Все отчёты 1С</option>'+options.map(p=>'<option value="'+escHtml(p.key)+'">'+escHtml(p.label)+'</option>').join('');
+      reportSel.value=options.some(p=>p.key===oldReport)?oldReport:'all';
     }
   };
   window.renderPayments=function(){
@@ -3107,7 +3121,7 @@ window.addEventListener('pageshow',function(){
     const mgr=document.getElementById('payments-manager')?.value||'all';
     const q=typeof abcNorm==='function'?abcNorm(document.getElementById('payments-search')?.value||''):norm(document.getElementById('payments-search')?.value||'');
     let rows=(allCashReceipts||[]).filter(r=>(payMonth==='all'||monthKey(r.document_at)===payMonth)
-      &&(reportPeriod==='all'||(dateOnly(r.period_start)+'|'+dateOnly(r.period_end))===reportPeriod)
+      &&reportMatches(reportPeriod,dateOnly(r.period_start),dateOnly(r.period_end))
       &&(mgr==='all'||r.manager_name===mgr)
       &&(!q||(typeof abcNorm==='function'?abcNorm((r.client_name||'')+' '+(r.document_number||'')+' '+(r.manager_name||'')):norm((r.client_name||'')+' '+(r.document_number||'')+' '+(r.manager_name||''))).includes(q)));
     rows.sort((a,b)=>String(b.document_at||'').localeCompare(String(a.document_at||'')));

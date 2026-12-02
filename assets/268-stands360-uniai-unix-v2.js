@@ -11,7 +11,7 @@ const el=id=>document.getElementById(id);
 const str=x=>String(x??'');
 const esc=x=>str(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const rows=x=>Array.isArray(x)?x:[];
-const money=x=>Number(x||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN';
+const money=x=>window.crmSalesDisplay.amount(x);
 const date=x=>x?str(x).slice(0,10).split('-').reverse().join('.'):'—';
 const low=x=>str(x).toLocaleLowerCase('ru-RU');
 const photo=p=>p.evidence_photo_path||p.last_control_photo_path||p.installation_photo_path||'';
@@ -48,7 +48,7 @@ const stateOf=p=>messages[p.priority_code]||messages.maintain;
 function attachCSS(){
  if(el('s268-css-link'))return;
  const l=document.createElement('link');l.id='s268-css-link';l.rel='stylesheet';
- l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261201-stands-archive';
+ l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261202-stand-evidence';
  document.head.appendChild(l);
  const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-stands-visits';document.head.appendChild(extra);
 }
@@ -176,6 +176,18 @@ function photoHTML(p,source){
  '<button class="s268-secondary" data-s268-full="'+esc(x.storage_path)+'">Увеличить</button><small>'+date(x.captured_at)+'</small></div>').join('')+
  (pic.length===0?'<p class="s268-muted">У этого стенда пока нет фотографии.</p>':'')+'</div>';
 }
+function brandEvidence(s){
+ const totals=s?.brand_skus;
+ if(!totals)return '';
+ const known=Object.values(totals).reduce((sum,skus)=>sum+rows(skus).length,0);
+ return '<section class="s268-detailsection"><h3>Подтверждённые SKU по брендам</h3>'+
+  (known?'<div class="s268-detailkpis s268-brand-summary">'+brands.map(brand=>
+   '<div><small>'+esc(brandName(brand))+'</small><b>'+rows(totals[brand]).length+'</b></div>').join('')+'</div>'+
+   '<details class="s268-technical"><summary>Какие артикулы учтены</summary>'+
+   brands.filter(brand=>rows(totals[brand]).length).map(brand=>
+    '<p><b>'+esc(brandName(brand))+'</b> · '+esc(rows(totals[brand]).join(', '))+'</p>').join('')+'</details>':
+   '<p class="s268-muted">Бренды по подтверждённым артикулам пока не определены.</p>')+'</section>';
+}
 async function detail(id){
  const p=standRows().find(x=>x.id===id);if(!p)return;
  state.detailId=id;
@@ -225,10 +237,9 @@ async function detail(id){
    '<p>Загружено месяцев в 1С · '+esc(p.months_loaded??'—')+' из 6.</p>';
   const period=p.sales_from&&p.sales_to?date(p.sales_from)+'–'+date(p.sales_to):'';
   host.innerHTML='<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
-   explain(p)+
+   brandEvidence(s)+explain(p)+
    '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph?.data)+
    (photo(p)?'<section class="s268-archive-recognition" data-s268-archive><p class="s268-muted">Загружаю распознавание фото…</p></section>':'')+
-   '<div class="s268-reviewtools"><button class="s268-secondary" data-s268-vision="'+esc(p.id)+'">Проверить фото с ИИ</button></div>'+
    help('Источник фото и результат проверки','<p>Источник · '+esc(p.photo_origin==='seller'?'продавец':p.photo_origin==='manager'?'менеджер':'нет записи')+
     '</p><p>'+esc(p.vision_summary||'Проверка фото пока не записана.')+'</p>')+'</section>'+
    '<details class="s268-detailsection s268-technical"><summary>Артикулы и отгрузки 1С</summary>'+
@@ -238,7 +249,7 @@ async function detail(id){
    rowsHTML+'</tbody></table></div></details>'+
    scoreCard(p,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,own_brand_share_pct:p.vision_own_brand_pct,photo_quality_score:p.vision_photo_quality_score,storage_path:p.vision_photo_evidence_path});
   const recognition=host.querySelector('[data-s268-archive]');
-  if(recognition)import('./stands-archive-recognition-v1.js?v=20261201').then(module=>{
+  if(recognition)import('./stands-archive-recognition-v1.js?v=20261202-stand-photo').then(module=>{
    if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient());
   }).catch(()=>{recognition.textContent='Не удалось загрузить распознавание фото.'});
   loadThumbs();
@@ -277,18 +288,6 @@ function scoreCard(p,v){
   '<strong>'+esc(scoreLabel)+'</strong>'+help('Из чего складывается оценка',points+
    '<p>Давность фото: до 30 дней — 15 баллов, от 31 до 60 — 9, старше — 3.</p>'+
    '<p>Учёт ОС · '+(p.asset_code?esc(p.asset_code):'требуется подтверждение номера руководителем')+'.</p>')+'</div></section>';
-}
-async function rerunVision(id,btn){
- const p=standRows().find(x=>x.id===id);if(!p)return;
- if(!photo(p))return alert('Нет фото. Сначала загрузите или получите фотографию от продавца.');
- if(btn){btn.disabled=true;btn.textContent='Vision анализирует фото…'}
- try{
-  const {data,error}=await dbclient().functions.invoke('crm-stands-vision-v236347',{body:{placement_id:id,force:true}});
-  if(error||data?.ok!==true)throw error||new Error(data?.message||data?.error||'Vision не завершился');
-  await refresh();await detail(id);
-  alert('Vision завершён. Заключение Леры и оценка обновлены с учётом актуальных доказательств.');
- }catch(e){alert('Vision: '+str(e?.message||e))}
- finally{if(btn?.isConnected){btn.disabled=false;btn.textContent='✦ Проверить фото с ИИ'}}
 }
 async function openOriginalPhoto(path){
  if(!path)return;
@@ -416,7 +415,7 @@ function photoForm(id){
  '<input class="s268-input" id="s268-file" type="file" accept="image/jpeg,image/png,image/webp"></div>'+
  '<div style="margin:12px 0"><label>Источник</label><select class="s268-input" id="s268-origin"><option value="manager">МПП сделал фото</option><option value="seller">Прислал продавец</option></select></div>'+
  '<div style="margin:12px 0"><label>От кого фото / комментарий</label><textarea class="s268-input" id="s268-note" rows="3" placeholder="Для продавца укажите от кого и дату получения"></textarea></div>',
- '<button class="s268-primary" data-s268-upload="'+esc(id)+'">Сохранить и запустить Vision</button>'+
+ '<button class="s268-primary" data-s268-upload="'+esc(id)+'">Сохранить фото</button>'+
  '<button class="s268-secondary" data-s268-close>Отмена</button>');
 }
 async function upload(id,btn){
@@ -431,13 +430,10 @@ async function upload(id,btn){
   const response=await dbclient().storage.from('stand-files').upload(path,file,{upsert:false,contentType:file.type});
   if(response.error)throw response.error;
   await rpc('crm_stands_photo_control_v1',{p_placement_id:id,p_photo_path:path,p_origin:origin,p_source_note:note||null});
-  btn.textContent='Vision анализирует…';
-  const vision=await dbclient().functions.invoke('crm-stands-vision-v236347',{body:{placement_id:id,force:true}});
   el('s268-overlay')?.remove();window.crmStandPhotoReminders?.invalidate();await refresh();
-  alert(vision.error||!vision.data?.ok?'Фото сохранено. Vision пока не завершён, его можно повторить. SKU не изменены.':
-   'Фото сохранено и проверено Vision. Исходные SKU остались без изменений.');
+  await detail(id);
  }catch(e){alert('Ошибка сохранения фото: '+str(e?.message||e))}
- finally{btn.disabled=false;btn.textContent='Сохранить и запустить Vision'}
+ finally{btn.disabled=false;btn.textContent='Сохранить фото'}
 }
 async function request(id){
  const p=standRows().find(x=>x.id===id);if(!p)return;
@@ -530,7 +526,6 @@ document.addEventListener('click',e=>{
  const match=e.target.closest?.('[data-s268-match]');if(match){skuForm(Number(match.dataset.s268Match));return}
  const find=e.target.closest?.('[data-s268-find]');if(find){findCatalog();return}
  const full=e.target.closest?.('[data-s268-full]');if(full){openOriginalPhoto(full.dataset.s268Full);return}
- const v=e.target.closest?.('[data-s268-vision]');if(v){rerunVision(v.dataset.s268Vision,v);return}
  const legal=e.target.closest?.('[data-s268-client]');if(legal){clientForm(legal.dataset.s268Client);return}
  const cf=e.target.closest?.('[data-s268-client-find]');if(cf){findClients();return}
  const choice=e.target.closest?.('[data-s268-client-pick]');if(choice){chooseClient(choice.dataset.s268ClientPick);return}

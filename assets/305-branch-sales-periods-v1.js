@@ -1,23 +1,14 @@
 (function (w) {
  'use strict';
  const sessions = new WeakMap();
- const money = new Intl.NumberFormat('ru-RU', {minimumFractionDigits:2, maximumFractionDigits:2});
- const whole = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
- const percent = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
+ const display = w.crmSalesDisplay;
  const isoDate = value => new Date(value).toISOString().slice(0, 10);
  const dateLabel = value => value.split('-').reverse().join('.');
  const rangeLabel = (from, to) => dateLabel(from) + ' — ' + dateLabel(to);
- const amount = value => value == null ? '—' : money.format(value) + ' BYN';
+ const amount = value => display.amount(value);
  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
- const change = (current,previous) => {
-  if(current==null||!(previous>0))return '—';
-  const delta=(current-previous)/previous,formatted=percent.format(delta);
-  return delta===0?formatted:
-   '<span class="'+(delta>0?'s360-positive':'s360-negative')+'" aria-label="'+
-   (delta>0?'Рост ':'Снижение ')+esc(formatted)+'">'+(delta>0?'↑ ':'↓ ')+esc(formatted)+'</span>';
- };
-
+ const change = (a,b,first,second) => display.growth(display.difference(a,b,first,second)?.rate);
  function renderResult(data) {
   const missing = data.periods.flatMap(period => period.missing || []);
   const scope = data.include_triovist ? 'Витебский филиал · все торговые точки' :
@@ -42,13 +33,13 @@
   const channels=[['Витебский филиал','total'],['Триовист','triovist'],['Полевые продажи','field']];
   const rows=channels.map(([label,key])=>{
    const current=first[key],previous=second[key];
-   const growth=comparable?change(current,previous):'—';
+   const growth=comparable?change(current,previous,first,second):'—';
    return '<tr'+(key==='total'?' data-branch-total':'')+'><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
   }).join('');
   return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
    '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Показатель</th>'+
    data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(rangeLabel(p.from_date,p.to_date))+'</small></th>').join('')+
-   '<th scope="col">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+   '<th scope="col" title="Более поздний период к более раннему">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
  }
 
  const months = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
@@ -71,12 +62,12 @@
   const columns=Array.from({length},(_,i)=>{
    const [first,second]=periods.map(p=>p.field_months?.[i]);
    const cells=[first,second].map(month=>'<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong title="'+
-    esc(amount(month.field))+'">'+(month.field==null?'—':esc(whole.format(month.field)))+'</strong>':'—')+'</td>').join('');
-   const growth=first?.complete&&second?.complete?change(first.field,second.field):'—';
+    esc(amount(month.field))+'">'+(month.field==null?'—':esc(amount(month.field)))+'</strong>':'—')+'</td>').join('');
+   const growth=first?.complete&&second?.complete?change(first.field,second.field,first,second):'—';
    return '<tr>'+cells+'<td>'+growth+'</td></tr>';
   }).join('');
-  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table" aria-label="Сравнение полевых продаж по месяцам"><caption>Оборот · BYN</caption><thead><tr>'+headers+
-   '<th scope="col">Изменение</th></tr></thead><tbody>'+columns+'</tbody></table></div>';
+  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table" aria-label="Сравнение полевых продаж по месяцам"><caption>Оборот</caption><thead><tr>'+headers+
+   '<th scope="col" title="Более поздний период к более раннему">Изменение</th></tr></thead><tbody>'+columns+'</tbody></table></div>';
  }
 
  function monthCalendar(dialog,maxMonth,onApply){
@@ -156,7 +147,8 @@
    void load(readDates(session.selected.map((old,index)=>index===calendarIndex?range:old)));
   });
   function showYear(){
-   const year=Number(session.periods?.[0]?.to_date?.slice(0,4)),label=annual.querySelector('summary');
+   const year=session.periods?Math.max(...session.periods.map(p=>Number(p.to_date.slice(0,4)))):0;
+   const label=annual.querySelector('summary');
    annual.hidden=!year;
    if(!year)return;
    label.textContent='Продажи с начала года · '+year+' / '+(year-1);

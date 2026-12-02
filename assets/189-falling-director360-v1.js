@@ -1,7 +1,6 @@
 /* RESANTA CRM · Falling clients / Recovery 360 · director UI v1
- * Read-only view on top of the established v20/v22716 falling-client engine.
- * Neither overwrites imported sales nor creates/updates tasks or visits.
- * Existing AI task approval, recovery notes, Excel, and route checks stay authoritative.
+ * Recovery analytics on the existing v20/v22716 falling-client engine.
+ * The manager receives a recovery task only when the supervisor assigns it.
  */
 (function(w,d){
 'use strict';
@@ -10,18 +9,18 @@ const ID='falling360-root',CSS='falling360-style-v1',PAGE='page-falling';
 const $=id=>d.getElementById(id);
 const n=v=>Number(v)||0;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=v=>n(v).toLocaleString('ru-RU',{maximumFractionDigits:2,minimumFractionDigits:2});
+const fmt=v=>w.crmSalesDisplay.amount(v);
 const short=v=>Math.abs(n(v))>=1000000?(n(v)/1000000).toFixed(2).replace('.',',')+' млн':Math.abs(n(v))>=1000?(n(v)/1000).toFixed(1).replace('.',',')+' тыс.':fmt(v);
 const norm=v=>String(v||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/gi,' ').trim();
 const ymd=v=>String(v||'').slice(0,7);
 const monthName=v=>{try{return new Intl.DateTimeFormat('ru-RU',{month:'short',year:'2-digit'}).format(new Date(v+'-01T12:00:00'))}catch(_){return v}};
 const shift=(v,delta)=>{const a=String(v||'').split('-').map(Number);if(a.length!==2||!a[0]||!a[1])return v;const d=new Date(Date.UTC(a[0],a[1]-1+delta,1));return d.toISOString().slice(0,7)};
 const fromYear=v=>String(Number(v.slice(0,4))-1)+v.slice(4);
-const money=v=>fmt(v)+' BYN';
+const money=fmt;
 const isBoss=()=>{try{return currentProfile?.role==='boss'}catch(_){return false}};
 const asArray=v=>Array.isArray(v)?v:[];
 let wrapped=false,root=null,segment='all',showMore=false,focus='',rendering=false,desk='clients',taskLimit=20;
-let routesFlight=null,deskActor='';
+let routesFlight=null,deskActor='',assigning=false,taskNotice='',assignedTask='';
 const confirmedCache=new Map(),confirmedPending=new Map();
 let lastPaintKey='',lastList=null;
 let chartCache={source:null,length:0,rowsKey:'',end:'',data:null};
@@ -29,7 +28,7 @@ function sourceRows(){try{return Array.isArray(v20FallingRows)?v20FallingRows:[]
 function taskRows(){try{return asArray(allTasks)}catch(_){return[]}}
 function salesRows(){try{return asArray(allPurchaseHistory)}catch(_){return[]}}
 function period(){try{return typeof v20FallingPeriod==='function'?v20FallingPeriod():null}catch(_){return null}}
-function isRecoveryTask(t){return String(t?.source||'')==='falling_ai'||/\[ПАДЕНИЕ ПРОДАЖ\]|восстановить продажи клиента/i.test(String(t?.text||''))}
+function isRecoveryTask(t){return ['falling_ai','falling_manual'].includes(t?.source)||/\[ПАДЕНИЕ ПРОДАЖ\]|восстановить продажи клиента/i.test(String(t?.text||''))}
 function taskOpen(t){return !!t&&!t.done&&!['rejected','cancelled'].includes(String(t.review_status||''))}
 function recoveryTask(row,all){
  const ids=row.entity?.ids||new Set([String(row.client?.id||'')]);
@@ -128,9 +127,36 @@ function allowedManager(value){
 }
 function openClient(id){if(typeof w.openClient==='function')w.openClient(id)}
 function openABC(id){if(typeof w.openABCForClient==='function')w.openABCForClient(id)}
-function openAI(id){
- if(typeof w.v2274OpenFallingAi==='function')w.v2274OpenFallingAi(id);
- else alert('Механизм согласования ИИ-задач недоступен.');
+async function assignRecovery(button){
+ if(assigning)return;
+ const client=button.dataset.f360Assign,route=button.dataset.route;
+ const area=$('f360-note-edit'),note=String(area?.value||'').trim();
+ const feedback=$('f360-task-feedback');
+ if(!note){if(feedback)feedback.textContent='Напишите, что менеджеру нужно сделать.';area?.focus();return;}
+ const clientDb=typeof db!=='undefined'?db:w.db;
+ const actor=currentProfile?.id;
+ assigning=true;
+ button.disabled=true;
+ button.textContent='Назначаю задачу…';
+ try{
+  const {data,error}=await clientDb.rpc('crm_falling_recovery_create_v1',{p_client:client,p_route:route,p_text:note});
+  if(error)throw error;
+  if(!data?.task?.id)throw new Error('CRM не вернула номер задачи.');
+  if(currentProfile?.id!==actor)return;
+  const tasks=taskRows();
+  if(!tasks.some(t=>t.id===data.task.id))tasks.unshift(data.task);
+  assignedTask=data.task.id;
+  taskNotice=data.created?'Задача назначена · '+data.task.manager_name:'Эта задача по возврату уже в работе.';
+  desk='tasks';
+  render();
+  $('f360-task-result')?.scrollIntoView?.({block:'nearest'});
+  w.renderTasks?.();
+ }catch(e){
+  if(feedback?.isConnected)feedback.textContent=e?.message||'Не удалось назначить задачу. Повторите попытку.';
+ }finally{
+  assigning=false;
+  if(button.isConnected){button.disabled=false;button.textContent='Поставить задачу по возврату';}
+ }
 }
 function loadRecoveryRoutes(){
  if(routesFlight||['ready','loading'].includes(w.crmCoreResourceStatusV1?.('routes')?.status)||!w.crmCoreRefreshV22733)return;
@@ -149,7 +175,7 @@ function recoveryTaskStatus(task){
 function recoveryTasksPanel(){
  const name=$('falling-manager')?.value||'all',manager=isBoss()?name:currentProfile?.name;
  const records=taskRows().filter(t=>isRecoveryTask(t)&&(manager==='all'||t.manager_name===manager))
-  .sort((a,b)=>String(b.due_date||b.created_at||'').localeCompare(String(a.due_date||a.created_at||'')));
+  .sort((a,b)=>Number(b.id===assignedTask)-Number(a.id===assignedTask)||String(b.due_date||b.created_at||'').localeCompare(String(a.due_date||a.created_at||'')));
  const clients=new Map((typeof allClients!=='undefined'?allClients:[]).map(c=>[String(c.id),c]));
  const source=w.crmCoreResourceStatusV1?.('tasks');
  const loading=source&&['idle','loading'].includes(source.status),error=source?.error;
@@ -270,15 +296,11 @@ function periodProducts(x,p){
   if(!groups.has(item.group))groups.set(item.group,new Map());
   const subs=groups.get(item.group);if(!subs.has(item.sub))subs.set(item.sub,[]);subs.get(item.sub).push(item);
  }
- const comparison=(cur,prev)=>{
-  const delta=cur-prev,label=delta>0?'Рост':delta<0?'Падение':'Без изменений';
-  const pct=prev>0?(delta/prev*100).toFixed(1).replace('.',',')+'%':cur>0?'новый':'—';
-  return label+' '+(delta>0?'+':'')+money(delta)+' · '+pct;
- };
+ const comparison=(cur,prev)=>w.crmSalesDisplay.amountChange(cur-prev)+' · '+(prev>0?w.crmSalesDisplay.growth((cur-prev)/prev*100):cur>0?'Новые продажи':'—');
  return '<div class="f360-products"><h4>Группа → подгруппа → SKU</h4>'+[...groups].map(([group,subs])=>
-  '<details><summary><b>'+esc(group)+'</b><span>'+esc(comparison([...subs.values()].flat().reduce((s,x)=>s+x.cur,0),[...subs.values()].flat().reduce((s,x)=>s+x.prev,0)))+'</span></summary>'+[...subs].map(([sub,list])=>
-   '<details><summary><b>'+esc(sub)+'</b><span>'+esc(comparison(list.reduce((s,x)=>s+x.cur,0),list.reduce((s,x)=>s+x.prev,0)))+'</span></summary>'+list.sort((a,b)=>(b.prev-b.cur)-(a.prev-a.cur)).map(item=>
-    '<div class="f360-product"><b>'+esc(item.product)+'<small>SKU '+esc(item.sku||'не указан')+'</small></b><span>Было: '+esc(money(item.prev))+'</span><span>Стало: '+esc(money(item.cur))+'</span><strong>'+esc(comparison(item.cur,item.prev))+'</strong></div>'
+  '<details><summary><b>'+esc(group)+'</b><span>'+comparison([...subs.values()].flat().reduce((s,x)=>s+x.cur,0),[...subs.values()].flat().reduce((s,x)=>s+x.prev,0))+'</span></summary>'+[...subs].map(([sub,list])=>
+   '<details><summary><b>'+esc(sub)+'</b><span>'+comparison(list.reduce((s,x)=>s+x.cur,0),list.reduce((s,x)=>s+x.prev,0))+'</span></summary>'+list.sort((a,b)=>(b.prev-b.cur)-(a.prev-a.cur)).map(item=>
+    '<div class="f360-product"><b>'+esc(item.product)+'<small>SKU '+esc(item.sku||'не указан')+'</small></b><span>Было: '+esc(money(item.prev))+'</span><span>Стало: '+esc(money(item.cur))+'</span><strong>'+comparison(item.cur,item.prev)+'</strong></div>'
    ).join('')+'</details>'
   ).join('')+'</details>'
  ).join('')+'</div>';
@@ -301,13 +323,12 @@ function focusDetails(x,end){
   qs.map((q,i)=>'<div class="f360-question"><span>'+(i+1)+'.</span><span>'+esc(q)+'</span></div>').join('')+
   '<div class="f360-detailtrend"><h4>Продажи клиента по месяцам</h4>'+trendChart(monthTrend)+'</div></div>'+
   periodProducts(x,period()||{current:[],previous:[]})+
-  (isBoss()?'<div class="f360-noteedit"><p>Ближайший визит · '+esc(routeLabel)+'</p><label for="f360-note-edit">Комментарий руководителя для задачи</label><textarea id="f360-note-edit" data-f360-note="'+esc(x.client?.id||'')+'" rows="2" placeholder="Что проверить, предложить или проконтролировать">'+esc(priorNote)+'</textarea><button type="button" class="f360-btn" data-f360-save="'+esc(x.client?.id||'')+'" data-f360-name="'+esc(x.client?.name||'')+'">Сохранить комментарий</button></div>':'')+
+  (isBoss()?'<div class="f360-noteedit"><p>Ближайший визит · '+esc(routeLabel)+'</p><label for="f360-note-edit">Комментарий руководителя для задачи</label><textarea id="f360-note-edit" data-f360-note="'+esc(x.client?.id||'')+'" rows="2" maxlength="4000" placeholder="Что проверить, предложить или проконтролировать">'+esc(priorNote)+'</textarea><button type="button" class="f360-btn" data-f360-save="'+esc(x.client?.id||'')+'" data-f360-name="'+esc(x.client?.name||'')+'">Сохранить комментарий</button></div>':'')+
   '<div class="f360-buttons"><button type="button" class="f360-btn" data-f360-client="'+esc(x.client?.id||'')+'">Открыть клиента</button>'+
   '<button type="button" class="f360-btn" data-f360-abc="'+esc(x.client?.id||'')+'">ABC клиента</button>'+
   (isBoss()?(x.recoveryTask?'<button type="button" class="f360-btn" data-f360-desk="tasks">Задача по возврату</button>':
-   '<button type="button" class="f360-btn primary" data-f360-ai="'+esc(x.client?.id||'')+'"'+(x.relatedTask||!route&&routeInfo?.status==='ready'?' disabled':'')+'>'+
-   (x.relatedTask?'Активная задача уже есть':'Подготовить задачу по маршруту')+'</button>'):'')+'</div>'+
-  '</div>';
+   '<button type="button" class="f360-btn primary" data-f360-assign="'+esc(x.client?.id||'')+'" data-route="'+esc(route?.id||'')+'"'+(!route||assigning?' disabled':'')+'>Поставить задачу по возврату</button>'):'')+'</div>'+
+  (isBoss()?'<div id="f360-task-feedback" class="f360-muted" role="status"></div>':'')+'</div>';
 }
 function clientsTable(rows,end){
  const ordered=[...rows].sort((a,b)=>n(b.loss)-n(a.loss));
@@ -317,7 +338,7 @@ function clientsTable(rows,end){
   const st=status(x),selected=focus===String(x.client?.id||'');
   return '<div class="f360-clientrow'+(selected?' active':'')+'"><div class="f360-rank">'+(i+1)+'</div>'+
    '<div class="f360-clientlabel"><b>'+esc(x.client?.name||'—')+'</b><small>'+esc(x.client?.manager_name||'—')+' · '+esc(st.label)+'</small></div>'+
-   '<div class="f360-loss"><strong>−'+esc(short(x.loss))+'</strong><small>−'+n(x.pct).toFixed(1)+'%</small></div>'+
+   '<div class="f360-loss"><strong>'+w.crmSalesDisplay.amountChange(-n(x.loss))+'</strong><small>'+w.crmSalesDisplay.growth(-n(x.pct))+'</small></div>'+
    '<button type="button" class="f360-quiet" data-f360-focus="'+esc(x.client?.id||'')+'">'+(selected?'Скрыть':'Разобрать')+'</button></div>'+
    (selected?focusDetails(x,end):'');
  }).join('')+'</div>'+(!showMore&&ordered.length>shown.length?'<button class="f360-btn" data-f360-more type="button">Показать остальных ('+(ordered.length-shown.length)+')</button>':'');
@@ -327,11 +348,12 @@ function render(){
  rendering=true;
  try{
   const actor=currentProfile?.id||'';
-  if(deskActor!==actor){deskActor=actor;desk='clients';taskLimit=20;}
+  if(deskActor!==actor){deskActor=actor;desk='clients';taskLimit=20;taskNotice='';assignedTask='';}
   const nav='<div class="f360-filterchips" role="group" aria-label="Падающие клиенты">'+[['clients','Продажи и клиенты'],['tasks','Задачи по возврату']].map(([key,title])=>
    '<button type="button" class="f360-chip'+(desk===key?' active':'')+'" aria-pressed="'+(desk===key)+'" data-f360-desk="'+key+'">'+title+'</button>').join('')+'</div>';
   const heading='<div class="f360-head"><div><h2>Падающие клиенты</h2></div><button type="button" class="f360-btn" data-f360-refresh>Обновить</button></div>';
-  if(desk==='tasks'){container.innerHTML=heading+nav+recoveryTasksPanel();$(PAGE).classList.add('f360-installed');return true;}
+  if(desk==='tasks'){container.innerHTML=heading+nav+
+   (taskNotice?'<p id="f360-task-result" role="status">'+esc(taskNotice)+'</p>':'')+recoveryTasksPanel();$(PAGE).classList.add('f360-installed');return true;}
   const all=clientData(sourceRows()),rows=visible(all),subset=filtered(rows),p=period()||{start:'',end:'',label:'—',previousLabel:'—'},end=p.end||'';
   const managers=groupManagers(rows),loss=rows.reduce((a,x)=>a+n(x.loss),0),critical=rows.filter(x=>x.pct>30).length;
   if(focus&&!rows.some(x=>String(x.client?.id||'')===focus))focus='';
@@ -348,7 +370,7 @@ function render(){
    (!hasSource?'<div class="f360-panel" role="status">Продажи за выбранный период недоступны. Повторите загрузку.</div>':'')+
    '<div class="f360-kpis">'+makeCard('Падающие клиенты',hasSource?String(rows.length):'—','Сравнимые продажи','','all')+
     makeCard('Критические клиенты',hasSource?String(critical):'—','Снижение более 30%','f360-red','critical')+
-    makeCard('Потерянный оборот',hasSource?short(loss)+' BYN':'—','Текущий период к сопоставимому','f360-red','all')+'</div>'+
+    makeCard('Потерянный оборот',hasSource?short(loss):'—','Текущий период к сопоставимому','f360-red','all')+'</div>'+
    '<div class="f360-panel"><div class="f360-sectiontitle">Клиенты с падением</div>'+
    '<div class="f360-filterchips">'+[['all','Все'],['critical','Критические']].map(([k,t])=>'<button class="f360-chip'+(segment===k?' active':'')+'" type="button" data-f360-filter="'+k+'">'+t+'</button>').join('')+'</div>'+
    (hasSource?clientsTable(subset,end):'<p>Нет подтверждённых данных.</p>')+'</div>'+
@@ -393,14 +415,12 @@ function onClick(event){
  if(node.hasAttribute('data-f360-client')){openClient(node.getAttribute('data-f360-client'));return}
  if(node.hasAttribute('data-f360-abc')){openABC(node.getAttribute('data-f360-abc'));return}
  if(node.hasAttribute('data-f360-save')&&isBoss()){
-  if(typeof w.v221SaveFallingNote==='function')w.v221SaveFallingNote(node.getAttribute('data-f360-save'),node.getAttribute('data-f360-name'));
+  const id=node.getAttribute('data-f360-save'), source=$('fall-note-'+id);
+  if(source)source.value=$('f360-note-edit')?.value||'';
+  if(typeof w.v221SaveFallingNote==='function')w.v221SaveFallingNote(id,node.getAttribute('data-f360-name'));
   return;
  }
- if(node.hasAttribute('data-f360-ai')&&isBoss()){
-  const area=$('f360-note-edit');
-  if(area){const source=$('fall-note-'+node.getAttribute('data-f360-ai'));if(source)source.value=area.value;}
-  openAI(node.getAttribute('data-f360-ai'));return;
- }
+ if(node.hasAttribute('data-f360-assign')&&isBoss())void assignRecovery(node);
 }
 function install(){
  if(wrapped)return true;
@@ -524,7 +544,7 @@ const styles=[
 '@media(max-width:1100px){#'+ID+' .f360-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#'+ID+' .f360-topgrid,#'+ID+' .f360-bottomgrid{grid-template-columns:1fr}}',
 '@media(max-width:650px){#'+ID+' .f360-kpis{grid-template-columns:1fr}#'+ID+' .f360-manager-cards{grid-template-columns:1fr}#'+ID+' h2{font-size:19px}#'+ID+' .f360-chartrow{grid-template-columns:58px minmax(65px,1fr) 86px;gap:5px}#'+ID+' .f360-clientrow{grid-template-columns:19px minmax(90px,1fr) 68px;gap:5px}#'+ID+' .f360-clientrow .f360-quiet{grid-column:2 / 4;justify-self:start}#'+ID+' .f360-dual,#'+ID+' .f360-detail-kpis{grid-template-columns:1fr}#'+ID+' .f360-product{grid-template-columns:1fr 1fr}}'
 ].join('\n');
-w.RESANTA_FALLING360_V1=Object.freeze({version:'20261109.1',readOnly:true,usesLegacyFallingEngine:true,isRecoveryTask,monthsFor,taskOpen});
+w.RESANTA_FALLING360_V1=Object.freeze({version:'20261202.1',readOnly:false,usesLegacyFallingEngine:true,isRecoveryTask,monthsFor,taskOpen});
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',install,{once:true});
 else install();
 })(window,document);
