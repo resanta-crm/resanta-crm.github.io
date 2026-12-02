@@ -25,7 +25,10 @@ begin
  values(workday_id,'Руднев','2024-11-25','completed','ready','2024-11-25 15:55+03',
    '[{"state":"confirmed","stop_start_at":"2024-11-25T10:00:00+03:00"},
      {"state":"confirmed","stop_start_at":"2024-11-25T15:00:00+03:00"},
-     {"state":"review","stop_start_at":"2024-11-25T15:45:00+03:00"}]');
+     {"state":"review","stop_start_at":"2024-11-25T15:45:00+03:00"}]')
+ on conflict on constraint gps_workday_aggregates_pkey do update set
+  aggregation_status=excluded.aggregation_status,source_last_point_at=excluded.source_last_point_at,
+  planned_points=excluded.planned_points;
  data:=public.crm_gps_day_review_list_v1(date '2024-11-25',date '2024-11-30','Руднев');
  select x into strict first_day from jsonb_array_elements(data) x where x->>'work_date'='2024-11-25';
  if (first_day->>'early_minutes')::int is distinct from 120 or (first_day->>'confirmed_visits')::int is distinct from 2
