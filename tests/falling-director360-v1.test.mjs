@@ -61,9 +61,10 @@ function fixture(role='boss'){
   window,document,console,Intl,Date,Math,Number,Map,Set,String,Array,RegExp,Error,JSON,
   currentProfile:{role,name:'Test director'},
   v20FallingRows:rows,
+  allClients:[client1,client2],
   allTasks:[
-   {client_id:'client-1',source:'stands',text:'Проверить стенд',done:false},
-   {client_id:'client-2',source:'falling_ai',text:'[ПАДЕНИЕ ПРОДАЖ] Вернуть клиента',done:false}
+   {client_id:'client-1',manager_name:'Руднев',source:'stands',text:'Проверить стенд',done:false},
+   {client_id:'client-2',manager_name:'Ачинович',source:'falling_ai',text:'[ПАДЕНИЕ ПРОДАЖ] Вернуть клиента',due_date:'2026-11-12',done:false}
   ],
   allPurchaseHistory:hist['client-1'].concat(hist['client-2']),
   v20FallingPeriod:()=>({start:'2026-01',end:'2026-10',label:'янв — окт 2026',previousLabel:'янв — окт 2025',current:['2026-01','2026-10']}),
@@ -92,7 +93,7 @@ test('isolated view loads after the established falling engine and task guards',
 test('does not write sales, tasks, client records, routes, or invent recovered amounts',()=>{
  assert.doesNotMatch(src,/\b(?:db|supabase)\.(?:from|rpc|insert|update|delete)\s*\(/);
  assert.doesNotMatch(src,/\bfetch\s*\(/);
- assert.match(src,/Причина не установлена/);
+ assert.match(src,/Причина по истории продаж не установлена/);
  assert.match(src,/За выбранный месяц возобновивших закупки нет/);
  assert.match(src,/Сопоставимые календарные периоды/);
 });
@@ -113,7 +114,8 @@ test('director dashboard renders exact KPI values and both years from known clie
  assert.equal(f.window.renderFallingClients(),'legacy-rendered');
  const html=f.nodes['falling360-root'].innerHTML;
  assert.equal(f.baseCalls(),1,'original engine executes once');
- assert.match(html,/Лера · Кого вернуть/);
+ assert.doesNotMatch(html,/Лера · Кого вернуть/);
+ assert.match(html,/Задачи по возврату/);
  assert.match(html,/Падающие клиенты/);
  assert.match(html,/Потерянный оборот/);
  assert.match(html,/2,4 тыс. BYN/);
@@ -144,16 +146,27 @@ test('client deep dive uses original client, ABC and AI guard handlers',()=>{
  f.window.renderFallingClients();
  press(f,'button',{'data-f360-focus':'client-1'});
  const html=f.nodes['falling360-root'].innerHTML;
- assert.match(html,/Лера · Рекомендации/);
+ assert.match(html,/Что обсудить с клиентом/);
  assert.match(html,/Перфоратор А/);
  assert.match(html,/Причина по истории продаж не установлена/);
- assert.match(html,/Комментарий руководителя для ИИ-задачи/);
+ assert.match(html,/Комментарий руководителя для задачи/);
  press(f,'button',{'data-f360-client':'client-1'});
  press(f,'button',{'data-f360-abc':'client-1'});
  press(f,'button',{'data-f360-ai':'client-1'});
  assert.deepEqual(f.clientOpens,['client-1']);
  assert.deepEqual(f.abcOpens,['client-1']);
  assert.deepEqual(f.aiOpens,['client-1']);
+});
+test('recovery view lists existing tasks without preparing or approving anything',()=>{
+ const f=fixture();
+ f.window.renderFallingClients();
+ press(f,'button',{'data-f360-desk':'tasks'});
+ const html=f.nodes['falling360-root'].innerHTML;
+ assert.match(html,/Задачи по возврату/);
+ assert.match(html,/Ачинович/);
+ assert.match(html,/Возврат|Вернуть клиента/);
+ assert.doesNotMatch(html,/Проверить стенд/);
+ assert.deepEqual(f.aiOpens,[]);
 });
 test('Falling360 offers only the current client detail and hides the legacy list',()=>{
  const f=fixture();

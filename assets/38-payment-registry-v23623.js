@@ -165,6 +165,103 @@ function historyView(result){
   (files.length?'<div class="pr-files">'+files.map(f=>'<button type="button" class="pr-file" data-file="'+esc(f.storage_path)+'">📎 '+esc(f.original_name)+' · '+esc(dateTimeRu(f.created_at))+'</button>').join('')+'</div>':'<p class="pr-muted">Документы не приложены.</p>');
 }
 function closeHistory(){historyRequest++;const overlay=$('pr-history-overlay');if(overlay){overlay.hidden=true;overlay.innerHTML=''}}
+const transportEligible=row=>ctx?.can_approve&&row.expense_type==='transport'&&String(row.currency).toUpperCase()==='BYN'&&
+ ['submitted','approved','paid'].includes(row.status);
+const transportPercent=value=>value==null?'—':Number(value).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+const transportMark=row=>transportPercent(row.percent)+(row.over_limit?' · выше нормы 2,5%':'');
+
+async function loadTransportSummary(details){
+ const owner=actor,period=month,body=details.querySelector('[data-pr-transport-summary]');
+ if(body.dataset.loaded==='yes'||body.getAttribute('aria-busy')==='true')return;
+ body.setAttribute('aria-busy','true');body.textContent='Загружаю сверенные рейсы…';
+ try{
+  const data=await readRpc('payment_transport_month_v1',{p_month:period});
+  if(!details.isConnected||actorKey()!==owner||month!==period)return;
+  const carriers=Array.isArray(data?.carriers)?data.carriers:[];
+  body.innerHTML='<p class="pr-muted">По согласованным и оплаченным актам за месяц реестра. Доля = расходы ÷ отгрузки 1С. Каждый рейс считается один раз.</p>'+
+   (carriers.length?'<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Перевозчик</th><th>Рейсы</th><th>Расход</th><th>Отгрузки 1С</th><th>Доля</th></tr></thead><tbody>'+
+    carriers.map(c=>'<tr><td>'+esc(c.carrier)+'</td><td>'+n(c.trips)+'</td><td>'+money(c.amount,'BYN')+'</td><td>'+money(c.shipment_byn,'BYN')+
+    '</td><td class="'+(c.over_limit?'pr-warn':'')+'">'+esc(transportMark(c))+'</td></tr>').join('')+'</tbody></table></div>':
+    '<p>По выбранному месяцу сверенных рейсов пока нет.</p>')+
+   (n(data?.unlinked)?'<p class="pr-muted">Актов без сверки с отгрузкой · '+n(data.unlinked)+'</p>':'');
+  body.dataset.loaded='yes';
+ }catch(_){if(details.isConnected)body.textContent='Не удалось загрузить транспортные расходы. Закройте и откройте сводку для повторной попытки.';}
+ finally{body.removeAttribute('aria-busy');}
+}
+
+async function loadTransportRows(body,rows,current){
+ if(!ctx?.can_approve)return;
+ const ids=rows.filter(transportEligible).map(row=>row.id);
+ if(!ids.length)return;
+ try{
+  const data=await readRpc('payment_transport_month_v1',{p_month:month,p_payments:ids});
+  if(!current())return;
+  const checks=new Map((data.rows||[]).map(row=>[row.payment_id,row]));
+  for(const button of body.querySelectorAll('[data-transport-check]')){
+   const check=checks.get(button.dataset.transportCheck);
+   if(check?.shipment_byn!=null){button.textContent=transportMark(check);button.classList.toggle('pr-warn',check.over_limit===true);}
+  }
+ }catch(_){/* Payment actions remain available when optional evidence cannot load. */}
+}
+
+async function openTransport(id){
+ if(!ctx?.can_approve||!id)return;
+ const overlay=$('pr-history-overlay'),owner=actor,period=month,token=++historyRequest;
+ if(!overlay)return;
+ const current=()=>!overlay.hidden&&overlay.isConnected&&token===historyRequest&&actorKey()===owner;
+ const show=html=>{
+  overlay.hidden=false;
+  overlay.innerHTML='<section class="pr-history-sheet" role="dialog" aria-modal="true" aria-labelledby="pr-transport-title">'+
+    '<div class="pr-history-head"><h2 id="pr-transport-title">Расходы по рейсу</h2><button type="button" class="pr-btn" data-history-close>Закрыть</button></div>'+html+'</section>';
+  overlay.querySelector('[data-history-close]').onclick=closeHistory;
+  overlay.onclick=e=>{if(e.target===overlay)closeHistory()};
+ };
+ show('<p role="status">Загружаю сверку…</p>');
+ try{
+  const data=await readRpc('payment_transport_month_v1',{p_month:period,p_payments:[id]});
+  if(!current())return;
+  const check=data?.rows?.find(row=>row.payment_id===id);
+  if(!check){show('<p>Этот платёж сейчас недоступен для сверки.</p>');return;}
+  show('<p>Расход по акту <b>'+money(check.amount,'BYN')+'</b> · Норма 2,5%</p>'+
+   (check.confirmed_at?'<p class="pr-muted">Сверено '+esc(dateTimeRu(check.confirmed_at))+' · '+esc(check.confirmed_by||'Руководитель')+'</p>':'')+
+   '<form data-transport-form class="pr-form">'+
+    '<label>Перевозчик<input name="carrier" required minlength="2" maxlength="160" value="'+esc(check.carrier||'')+'"></label>'+
+    '<label>Дата отгрузки<input name="day" type="date" required value="'+esc(check.shipment_day||'')+'"></label>'+
+    '<label>Номер документа или ведомости 1С<input name="reference" required minlength="3" maxlength="160" value="'+esc(check.reference||'')+'"></label>'+
+    '<label>Сумма отгрузки по документу, BYN<input name="amount" type="number" step="0.01" min="0.01" inputmode="decimal" required value="'+esc(check.shipment_byn??'')+'"></label>'+
+    '<label>'+(check.previous?'Причина изменения':'Комментарий')+'<textarea name="note" '+(check.previous?'required minlength="5" ':'')+'maxlength="1000" rows="2"></textarea></label>'+
+    '<p data-transport-ratio aria-live="polite"></p><button class="pr-btn primary" type="submit">Подтвердить по документу 1С</button></form>'+
+    '<p data-transport-message role="status"></p>');
+  const form=overlay.querySelector('[data-transport-form]'),message=overlay.querySelector('[data-transport-message]');
+  const submit=form.querySelector('button'),ratio=form.querySelector('[data-transport-ratio]');
+  const field=name=>form.elements.namedItem(name).value.trim();
+  const preview=()=>{
+   const base=Number(field('amount'));
+   ratio.textContent=base>0?'Доля расхода · '+transportMark({percent:Number(check.amount)*100/base,over_limit:Number(check.amount)*100>base*2.5}):'Доля появится после ввода суммы отгрузки.';
+  };
+  let signature='',requestId='';
+  form.addEventListener('input',preview);preview();
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(submit.disabled||!current())return;
+   const params={p_payment:id,p_shipment_day:field('day'),p_reference:field('reference'),p_carrier:field('carrier'),
+    p_shipment_byn:Number(field('amount')),p_note:field('note'),p_previous:check.previous||null,p_evidence_version:check.evidence_id||null};
+   const next=JSON.stringify(params);
+   if(signature!==next){signature=next;requestId=crypto.randomUUID();}
+   submit.disabled=true;message.textContent='Сохраняю сверку…';
+   try{
+    await rpc('payment_transport_confirm_v1',{...params,p_request:requestId});
+    if(current()){closeHistory();paymentNotice='Сверка рейса сохранена.';void open(true);}
+   }catch(error){
+    if(!current())return;
+    const text=String(error?.message||'');
+    message.textContent=/TRANSPORT_(CHANGED|EVIDENCE_CONFLICT)/.test(text)?
+     'У этого документа уже есть другая сверка. Откройте платёж заново и проверьте дату, документ и сумму.':
+     'Не удалось сохранить сверку. Проверьте сумму, дату и документ.';
+   }finally{submit.disabled=false;}
+  };
+ }catch(_){if(current())show('<p>Не удалось загрузить сверку. Откройте платёж повторно.</p>');}
+}
 async function openHistory(id){
  if(!ctx?.can_view||!id)return;
  const overlay=$('pr-history-overlay');if(!overlay)return;
@@ -190,7 +287,10 @@ function renderShell(){
  <div class="pr-kpis">${kpi(expenseType?'Всего · '+(d.expense_label||expenseLabel(expenseType)):'Всего в реестре',money(d.total_amount),`${d.total_count||0} платежей`)}${kpi('Ждёт решения Паюшина',money(d.submitted_amount),`${d.submitted_count||0} платежей`,'pr-warn')}${kpi('К оплате Нестерову',money(d.approved_amount),`${d.approved_count||0} платежей${n(d.carryover_approved_count)?' · перенос: '+d.carryover_approved_count:''}`,'pr-blue')}</div>
  <div id="pr-feedback" role="status">${esc(paymentNotice)}</div>
  ${articleSummaryHtml(d)}${recipientsHtml(d)}
+ ${ctx?.can_approve&&(!expenseType||expenseType==='transport')?'<details id="pr-transport-summary" class="pr-section"><summary>Транспортные расходы по перевозчикам</summary><div class="pr-section-content" data-pr-transport-summary role="status"></div></details>':''}
  ${ctx?.can_create?createForm():''}<details id="pr-rows-toggle" class="pr-section" ${registryExpanded===null?(ctx?.can_create||ctx?.can_pay||n(d.submitted_count)>0?'open':''):registryExpanded?'open':''}><summary>Платежи и история · ${n(d.total_count)} записей</summary><div class="pr-section-content"><div class="pr-tools"><input id="pr-search" placeholder="Поиск по назначению / поставщику / статье / участнику" value="${esc(search)}"><button class="pr-btn" id="pr-find">Найти</button></div><div id="pr-body"><div class="card">Загрузка списка…</div></div></div></details><div id="pr-history-overlay" class="pr-history-overlay" hidden></div>`;
+ const transport=$('pr-transport-summary');
+ if(transport)transport.ontoggle=()=>{if(transport.open)void loadTransportSummary(transport);};
  $('pr-rows-toggle').ontoggle=e=>{if(e.currentTarget.isConnected)registryExpanded=e.currentTarget.open};
  $('pr-month').onchange=()=>{monthChosen=!!$('pr-month').value;month=monthChosen?$('pr-month').value+'-01':currentMonth();open(true)};$('pr-expense-filter').onchange=()=>setExpenseType($('pr-expense-filter').value);$('pr-refresh').onclick=()=>open(true);if($('pr-summary-toggle'))$('pr-summary-toggle').onclick=()=>{showArticleSummary=!showArticleSummary;renderShell()};root.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));$('pr-find').onclick=()=>{search=$('pr-search').value.trim();renderRows()};$('pr-search').onkeydown=e=>{if(e.key==='Enter')$('pr-find').click()};$('pr-status-filter').onchange=()=>{
   status=$('pr-status-filter').value;
@@ -243,8 +343,8 @@ function markPaid(id){
   await open(true);
  };
 }
-async function renderRows(){const body=$('pr-body');if(!body)return;const request=++rowsRequest;const current=()=>request===rowsRequest&&body.isConnected&&actorKey()===actor;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await loadRows(),rows=Array.isArray(data?.rows)?data.rows:[];if(!current())return;if(!rows.length){body.innerHTML='<div class="pr-table-wrap"><div class="pr-empty">По выбранному фильтру платежей нет.</div></div>';return}body.innerHTML=`<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Статус / действие</th><th>Дата / срок</th><th>Получатель / статья</th><th>Сумма</th><th>Срок оплаты</th><th>Документы</th><th>История</th><th>Действие</th></tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`;body.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));body.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));body.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>decide(b.dataset.approve,true));body.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.reject,false));body.querySelectorAll('[data-submit]').forEach(b=>b.onclick=()=>submitDraft(b.dataset.submit));body.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>markPaid(b.dataset.paid));body.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>openHistory(b.dataset.history))}catch(e){if(!current())return;body.innerHTML='<div class="card" role="status">Не удалось загрузить платежи. '+esc(e?.message||e)+' <button type="button" class="pr-btn" id="pr-retry-list">Повторить</button></div>';$('pr-retry-list').onclick=renderRows}}
-function rowHtml(r){const cat=r.category==='drivers'?'🚚 Водитель / перевозчик':'🧾 Прочий платёж';const carry=r.is_carryover?`<div class="pr-carry">↪ не оплачен · перенос с ${esc(monthLabel(r.month))}</div>`:'';const files=Array.isArray(r.files)?r.files:[];const fileHtml=files.length?`<div class="pr-files">${files.map(f=>`<button class="pr-file" data-file="${esc(f.storage_path)}">📎 ${esc(f.original_name)}</button>`).join('')}</div>`:'<span class="pr-muted">нет документов</span>';let action='—';if(ctx?.can_approve&&r.status==='submitted')action=`<button class="pr-btn good" data-approve="${r.id}">✓ Согласовать</button> <button class="pr-btn bad" data-reject="${r.id}">✕ Отклонить</button>`;else if(ctx?.can_pay&&r.status==='approved')action=`<button class="pr-btn good" data-paid="${r.id}">✓ Оплачено</button>`;else if(ctx?.can_create&&r.status==='draft')action=`<button class="pr-btn primary" data-submit="${r.id}">Отправить Паюшину</button>`;let history=`<button type="button" class="pr-history-btn" data-history="${esc(r.id)}">🕘 История</button><div class="pr-muted" style="margin-top:5px">${esc(statusName(r.status))}</div>`;const label=r.expense_label||expenseLabel(r.expense_type);const comment=safe(r.creator_comment).trim();const duplicate=comment.toLowerCase()===safe(label).toLowerCase();return `<tr><td><span class="pr-status ${statusClass(r.status)}">${esc(statusName(r.status))}</span>${carry}${action&&action!=='—'?`<div class="pr-inline-action">${action}</div>`:''}</td><td>${dateRu(r.document_date)}<div class="pr-muted">${cat}</div><div class="pr-muted" style="margin-top:4px">Срок: ${dateRu(r.due_date)}</div></td><td><b>${esc(r.description)}</b><div style="margin-top:3px"><button class="pr-article-link" data-expense="${esc(r.expense_type||'other')}">${esc(label)}</button></div>${comment&&!duplicate?`<div class="pr-muted" style="margin-top:3px">${esc(comment)}</div>`:''}</td><td><b>${money(r.amount,r.currency)}</b></td><td>${dateRu(r.due_date)}</td><td>${fileHtml}</td><td>${history}</td><td>${action}</td></tr>`}
+async function renderRows(){const body=$('pr-body');if(!body)return;const request=++rowsRequest;const current=()=>request===rowsRequest&&body.isConnected&&actorKey()===actor;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await loadRows(),rows=Array.isArray(data?.rows)?data.rows:[];if(!current())return;if(!rows.length){body.innerHTML='<div class="pr-table-wrap"><div class="pr-empty">По выбранному фильтру платежей нет.</div></div>';return}body.innerHTML=`<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Статус / действие</th><th>Дата / срок</th><th>Получатель / статья</th><th>Сумма</th><th>Срок оплаты</th><th>Документы</th><th>История</th><th>Действие</th></tr></thead><tbody>${rows.map(rowHtml).join('')}</tbody></table></div>`;body.querySelectorAll('[data-file]').forEach(b=>b.onclick=()=>openFile(b.dataset.file));body.querySelectorAll('[data-expense]').forEach(b=>b.onclick=()=>setExpenseType(b.dataset.expense));body.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>decide(b.dataset.approve,true));body.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decide(b.dataset.reject,false));body.querySelectorAll('[data-submit]').forEach(b=>b.onclick=()=>submitDraft(b.dataset.submit));body.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>markPaid(b.dataset.paid));body.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>openHistory(b.dataset.history));body.querySelectorAll('[data-transport-check]').forEach(b=>b.onclick=()=>openTransport(b.dataset.transportCheck));void loadTransportRows(body,rows,current)}catch(e){if(!current())return;body.innerHTML='<div class="card" role="status">Не удалось загрузить платежи. '+esc(e?.message||e)+' <button type="button" class="pr-btn" id="pr-retry-list">Повторить</button></div>';$('pr-retry-list').onclick=renderRows}}
+function rowHtml(r){const cat=r.category==='drivers'?'🚚 Водитель / перевозчик':'🧾 Прочий платёж';const carry=r.is_carryover?`<div class="pr-carry">↪ не оплачен · перенос с ${esc(monthLabel(r.month))}</div>`:'';const files=Array.isArray(r.files)?r.files:[];const fileHtml=files.length?`<div class="pr-files">${files.map(f=>`<button class="pr-file" data-file="${esc(f.storage_path)}">📎 ${esc(f.original_name)}</button>`).join('')}</div>`:'<span class="pr-muted">нет документов</span>';let action='—';if(ctx?.can_approve&&r.status==='submitted')action=`<button class="pr-btn good" data-approve="${r.id}">✓ Согласовать</button> <button class="pr-btn bad" data-reject="${r.id}">✕ Отклонить</button>`;else if(ctx?.can_pay&&r.status==='approved')action=`<button class="pr-btn good" data-paid="${r.id}">✓ Оплачено</button>`;else if(ctx?.can_create&&r.status==='draft')action=`<button class="pr-btn primary" data-submit="${r.id}">Отправить Паюшину</button>`;let history=`<button type="button" class="pr-history-btn" data-history="${esc(r.id)}">🕘 История</button><div class="pr-muted" style="margin-top:5px">${esc(statusName(r.status))}</div>`;const label=r.expense_label||expenseLabel(r.expense_type);const comment=safe(r.creator_comment).trim();const duplicate=comment.toLowerCase()===safe(label).toLowerCase();return `<tr><td><span class="pr-status ${statusClass(r.status)}">${esc(statusName(r.status))}</span>${carry}${action&&action!=='—'?`<div class="pr-inline-action">${action}</div>`:''}</td><td>${dateRu(r.document_date)}<div class="pr-muted">${cat}</div><div class="pr-muted" style="margin-top:4px">Срок: ${dateRu(r.due_date)}</div></td><td><b>${esc(r.description)}</b><div style="margin-top:3px"><button class="pr-article-link" data-expense="${esc(r.expense_type||'other')}">${esc(label)}</button></div>${comment&&!duplicate?`<div class="pr-muted" style="margin-top:3px">${esc(comment)}</div>`:''}</td><td><b>${money(r.amount,r.currency)}</b>${transportEligible(r)?`<div><button type="button" class="pr-btn" data-transport-check="${esc(r.id)}">Сверить рейс</button></div>`:''}</td><td>${dateRu(r.due_date)}</td><td>${fileHtml}</td><td>${history}</td><td>${action}</td></tr>`}
 function showLoadingError(message){
  const root=$('payreg-v23623');if(!root)return;
  const retry=' <button type="button" class="pr-btn" id="pr-retry">Повторить</button>';

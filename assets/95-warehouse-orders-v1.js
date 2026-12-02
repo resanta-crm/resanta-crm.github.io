@@ -22,8 +22,24 @@ function canCloseSelected(){
  if(!selected||!['waiting_pick','picking','shortage','ready'].includes(selected.status))return false;
  const items=(selected.items||[]).filter(x=>!x.is_removed&&Number(x.expected_qty)>0);
  if(!items.length)return false;
- if((selected.shortages||[]).length)return false;
+ if((selected.shortages||[]).length||(selected.items||[]).some(row=>Number(row.return_required_qty)>0))return false;
  return items.every(x=>Number(x.picked_qty||0)===Number(x.expected_qty||0)&&Number(x.return_required_qty||0)<=0)
+}
+function reconciliation(){
+ const items=selected.items||[];
+ const active=items.filter(x=>!x.is_removed&&Number(x.expected_qty)>0);
+ const qty=key=>active.reduce((sum,row)=>sum+Number(row[key]||0),0).toLocaleString('ru-RU');
+ const returns=items.filter(row=>Number(row.return_required_qty)>0).length;
+ const shortages=(selected.shortages||[]).length;
+ const ready=canCloseSelected();
+ const action=ready?'<button type="button" class="wp1-primary" id="wp1-manual-close" '+(busyAction?'disabled':'')+'>Завершить сборку в CRM</button>':'';
+ const detail=selected.status==='shipped'?'Сборка завершена в CRM':selected.status==='realized'?'Реализация зарегистрирована':
+  ready?'Сборка и количество сверены':shortages||returns?'Сначала обработайте недостачи и возвраты ТСД':
+  selected.status==='draft'?'Назначьте заказ на ТСД':'Дождитесь окончания сборки';
+ return '<section class="wp1-box"><h4>Сверка перед реализацией</h4><div class="wp1-grid">'+
+  '<div>По счёту <b>'+esc(qty('expected_qty'))+' шт.</b></div><div>Собрано <b>'+esc(qty('picked_qty'))+' шт.</b></div>'+
+  '<div>Недостачи <b>'+shortages+'</b></div><div>Позиций к возврату <b>'+returns+'</b></div></div>'+
+  '<p class="'+(ready?'wp1-good':'wp1-mut')+'">'+esc(detail)+'</p>'+action+'</section>';
 }
 function css(){
  if(document.getElementById('wp1-css'))return;
@@ -513,7 +529,7 @@ function render(){
        :'<div class="wp1-error">Терминал пока не подключён к отдельному входу сборки. Заказ закреплён, но НЕ доставлен. Сборку не начинать.</div><button type="button" class="wp1-primary" id="wp1-pair-selected" '+(busyAction?'disabled':'')+'>Получить код именно для '+esc(label)+'</button> <button type="button" id="wp1-unassign-pending" '+(busyAction?'disabled':'')+'>Отменить недоставленное назначение</button>')
        :'<div class="wp1-good">'+(isSplit?'Заказ распределён между двумя ТСД.':'Заказ находится в рабочем списке назначенного ТСД.')+' Статус: '+esc(statusText(selected.status))+'.</div>')+
       '<p class="wp1-mut">Telegram склада подключим отдельным новым чатом.</p>'+
-      (canCloseSelected()?'<div class="wp1-good" style="margin-top:10px"><b>Фактическая сборка подтверждена.</b> ОМ может завершить заказ; сервер ещё раз проверит все позиции, недостачи и возвраты.</div><button type="button" class="wp1-primary" id="wp1-manual-close" '+(busyAction?'disabled':'')+' style="margin-top:8px">✅ Завершить заказ</button>':'')+
+
       note+'</div>';
   }else if(role==='warehouse'){
    extra='<p class="wp1-good">Это назначенный вашему терминалу заказ. Цены и УНП недоступны.</p>';
@@ -528,7 +544,7 @@ function render(){
   const splitPanel=canSplit?'<div class="wp1-box"><h4>👥 Большой заказ · разделить между ТСД</h4><p class="wp1-mut"><b>Жёсткое правило:</b> один артикул целиком собирает только один ТСД. Если артикул встречается в счёте несколькими строками, CRM объединяет их в одну группу и не даст разделить количество между терминалами.</p><div class="wp1-table"><table><thead><tr><th>Артикул</th><th>Товар</th><th>Всего</th><th>ТСД</th></tr></thead><tbody>'+splitGroups.map(g=>'<tr><td>'+esc(g.sku)+'</td><td>'+esc(g.product)+'</td><td>'+esc(g.qty)+'</td><td><select data-split-sku="'+esc(g.key)+'" style="padding:7px;border:1px solid #cbd5e1;border-radius:7px"><option value="tsd1" '+(splitMap[g.items[0].id]==='tsd1'?'selected':'')+'>ТСД-1</option><option value="tsd2" '+(splitMap[g.items[0].id]==='tsd2'?'selected':'')+'>ТСД-2</option></select></td></tr>').join('')+'</tbody></table></div><button type="button" class="wp1-primary" id="wp1-split-apply" '+(busyAction?'disabled':'')+'>Разделить заказ по артикулам</button></div>':'';
   const shortages=finAllowed&&(selected.shortages||[]).length?'<div class="wp1-box"><h4>⚠ Недостача · решение ОМ</h4>'+(selected.shortages||[]).map(s=>{const item=(selected.items||[]).find(x=>x.id===s.item_id);return '<div class="wp1-error" style="margin:7px 0"><b>'+esc(item?.sku||'Позиция')+'</b> · не хватает '+esc(s.missing_qty)+' шт.<br><span class="wp1-mut">Статус: '+esc(s.status)+(s.note?' · '+esc(s.note):'')+'</span><div style="margin-top:7px"><button type="button" data-short-wait="'+esc(s.id)+'" '+(busyAction?'disabled':'')+'>Ждём товар</button> <button type="button" class="wp1-primary" data-short-correct="'+esc(s.id)+'" '+(busyAction?'disabled':'')+'>Нужна корректировка счёта</button></div></div>'}).join('')+'</div>':'';
   const correction=finAllowed&&!['realized','shipped','cancelled'].includes(selected.status)?'<div class="wp1-box"><h4>✏️ Корректировка счёта · версия '+esc(selected.version||1)+' → '+esc(Number(selected.version||1)+1)+'</h4><p class="wp1-mut">Загрузите исправленный Excel того же счёта. Уже правильно собранные количества сохранятся. Если количество уменьшилось — ТСД покажет, что именно вернуть на склад.</p><input id="wp1-correction-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">'+(correctionFile?'<div class="wp1-mut" style="margin-top:5px">Файл: '+esc(correctionFile.name)+'</div>':'')+(correctionStatus?'<div class="'+(correctionTone==='error'?'wp1-error':correctionTone==='ok'?'wp1-good':'wp1-mut')+'" style="margin-top:8px">'+esc(correctionStatus)+'</div>':'')+(correctionPreview?'<div class="wp1-finance" style="margin-top:8px">Проверено: '+esc(correctionPreview.items.length)+' поз. / '+esc(correctionPreview.items.reduce((s,x)=>s+x.qty,0))+' шт. · '+money(correctionPreview.total)+'</div><button type="button" class="wp1-primary" id="wp1-apply-correction" '+(working?'disabled':'')+' style="margin-top:8px">Применить версию '+esc(Number(selected.version||1)+1)+'</button>':'')+'</div>':'';
-  detail='<section class="wp1-box"><h3>Счёт №'+esc(selected.document_no)+' · v'+esc(selected.version||1)+' · '+esc(statusText(selected.status))+'</h3>'+f+'<div class="wp1-table"><table><thead><tr><th>Артикул / Штрихкод</th><th>Товар</th><th>Нужно</th><th>Собрано</th></tr></thead><tbody>'+(selected.items||[]).map(x=>'<tr style="'+(x.is_removed?'opacity:.6;background:#fff7ed':'')+'"><td>'+esc(x.sku)+'<br>'+esc(x.barcode)+'</td><td>'+esc(x.product)+(x.is_removed?' · убрано корректировкой':'')+(Number(x.return_required_qty)>0?' · ВЕРНУТЬ '+esc(x.return_required_qty):'')+'</td><td>'+esc(x.expected_qty)+'</td><td>'+esc(x.picked_qty)+'</td></tr>').join('')+'</tbody></table></div>'+deviceProgress+splitPanel+shortages+correction+extra+'</section>';
+  detail='<section class="wp1-box"><h3>Счёт №'+esc(selected.document_no)+' · v'+esc(selected.version||1)+' · '+esc(statusText(selected.status))+'</h3>'+f+(finAllowed&&selected.status!=='cancelled'?reconciliation():'')+'<div class="wp1-table"><table><thead><tr><th>Артикул / Штрихкод</th><th>Товар</th><th>Нужно</th><th>Собрано</th></tr></thead><tbody>'+(selected.items||[]).map(x=>'<tr style="'+(x.is_removed?'opacity:.6;background:#fff7ed':'')+'"><td>'+esc(x.sku)+'<br>'+esc(x.barcode)+'</td><td>'+esc(x.product)+(x.is_removed?' · убрано корректировкой':'')+(Number(x.return_required_qty)>0?' · ВЕРНУТЬ '+esc(x.return_required_qty):'')+'</td><td>'+esc(x.expected_qty)+'</td><td>'+esc(x.picked_qty)+'</td></tr>').join('')+'</tbody></table></div>'+deviceProgress+splitPanel+shortages+correction+extra+'</section>';
  }
  mount.innerHTML='<div id="wp1"><div class="wp1-head"><div><h3>📦 Заказы · защищённый контур</h3><div class="wp1-mut">Склад не получает цены, НДС, суммы, УНП или оригинальный Excel.</div></div><button type="button" id="wp1-refresh">↻ Обновить</button></div>'+devicePanel+tgPanel+upload+pr+'<div class="wp1-grid">'+list+detail+'</div></div>';
  mount.querySelector('#wp1-refresh')?.addEventListener('click',()=>{pairing=null;loadList().catch(showError)});
