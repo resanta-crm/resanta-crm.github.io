@@ -20,5 +20,5 @@ test('index invalidates the old loader URL, retaining the existing navigation an
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
  assert.match(index,/173-triovist-native-sections-v1\.js/);
  assert.match(index,/34-triovist-root-v23614\.js/);
- assert.match(loader,/path==='assets\/82-triovist-group-dynamics-v236120\.js'\?'20261123-groups-sticky'/);
+ assert.match(loader,/path==='assets\/82-triovist-group-dynamics-v236120\.js'\?'20261123-groups-sticky&review=20261202-sales-ops'/);
 });
