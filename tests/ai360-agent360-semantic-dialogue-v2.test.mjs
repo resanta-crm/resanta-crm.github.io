@@ -56,6 +56,27 @@ test('natural request to find a screen returns one typed workspace in the existi
  assert.equal(workspaceReply(result).created,0);
  assert.equal(workspaceReply(result).read_only,true);
 });
+test('colloquial requests can navigate without a predefined verb',async()=>{
+ for(const question of [
+  'Лера, перекинь меня к счетам, которые ещё ждут оплаты.',
+  'Мне бы туда, где видны счета, которые мы должны оплатить.'
+ ]){
+  const workspace={title:'Безналичная оплата',search:null};
+  const f=fixture([call('open_crm_workspace',workspace)]);
+  Object.assign(f.opts,{question,memory:{workspace_v1:true}});
+  const result=await runToolCore(f.opts);
+  assert.deepEqual(result.workspace,workspace);
+  assert.equal(f.requests.length,1);
+  assert.deepEqual(f.reads,[]);
+ }
+});
+test('where-to questions about the outside world are not forced to open CRM',async()=>{
+ const f=fixture([message('chat','Фильм можно искать по названию в каталоге кинотеатра.')]);
+ Object.assign(f.opts,{question:'Где мне посмотреть этот фильм?',memory:{workspace_v1:true}});
+ assert.equal((await runToolCore(f.opts)).kind,'chat');
+ assert.equal(f.requests[0].tool_choice,'auto');
+ assert.deepEqual(f.reads,[]);
+});
 test('a retail count goes directly to shelf reconciliation, while warehouse inventory stays separate',async()=>{
  const f=fixture([]);
  f.opts.question='Где мне внести пересчёт товара в торговой точке?';
@@ -115,6 +136,25 @@ test('unknown, multiple, malformed and internal-only tools execute nothing',asyn
 test('model-only CRM claims are retried for evidence, never returned as facts',async()=>{
  const f=fixture([message('crm','Продажи 999'),call(),message('crm','Продажи 125')]);
  const result=await runToolCore(f.opts);assert.equal(result.pair.brief,'Продажи 125');assert.equal(f.reads.length,1);
+});
+test('unsupported numbers trigger one evidence repair and then clarification',async()=>{
+ const f=fixture([message('crm','Продажи 999'),message('crm','Продажи 999'),call(),message()]);
+ const result=await runToolCore(f.opts);
+ assert.equal(result.kind,'clarification');
+ assert.doesNotMatch(result.pair.brief,/999/);
+ assert.equal(f.requests.length,2);
+ assert.deepEqual(f.reads,[]);
+});
+test('failed sources cannot turn into a factual answer via chat or a second retry',async()=>{
+ for(const kind of ['crm','chat']){
+  const f=fixture([call(),message(kind,'Подтверждён оборот 999')]);
+  f.opts.readTool=async()=>({error:'source_unavailable'});
+  const result=await runToolCore(f.opts);
+  assert.equal(result.kind,'clarification');
+  assert.match(result.pair.brief,/Не удалось проверить/);
+  assert.doesNotMatch(result.pair.brief,/999/);
+  assert.equal(f.requests.length,2);
+ }
 });
 test('provider failures cannot become guessed answers',async()=>{
  const f=fixture([]);f.opts.request=async()=>{throw Error('openai_upstream_429');};
