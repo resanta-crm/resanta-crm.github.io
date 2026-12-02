@@ -14,9 +14,9 @@ const periodCaption=p=>periodDate(p.from_date)+' — '+periodDate(p.to_date);
 const moneyOrDash=value=>value==null?'—':money(value);
 const num=v=>Number.isFinite(Number(v))?Number(v):0;
 const fmt=v=>num(v).toLocaleString('ru-RU',{maximumFractionDigits:2});
-const money=v=>num(v).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
-const whole=v=>Math.round(num(v)).toLocaleString('ru-RU',{maximumFractionDigits:0})+' BYN';
-const short=v=>Math.abs(num(v))>=1e6?(num(v)/1e6).toFixed(2).replace('.',',')+' млн':Math.abs(num(v))>=1000?(num(v)/1000).toFixed(1).replace('.',',')+' тыс.':fmt(v);
+const money=v=>w.crmSalesDisplay.amount(v);
+const whole=money;
+const short=v=>Math.abs(num(v))>=1e6?(num(v)/1e6).toFixed(2).replace('.',',')+' млн':Math.abs(num(v))>=1000?(num(v)/1000).toFixed(1).replace('.',',')+' тыс.':money(v);
 const MONTHS=['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
 const arr=v=>Array.isArray(v)?v:[];
 const boss=()=>{try{return currentProfile?.role==='boss'}catch(_){return false}};
@@ -490,8 +490,8 @@ function trendSvg(items){
   });
  }
  svg+=items.map((a,i)=>'<text x="'+x(i).toFixed(1)+'" y="365" text-anchor="middle" fill="currentColor" font-size="13">'+esc(a.label)+'</text>').join('');
- return '<div class="s360-chart-wrap"><svg class="s360-chart" viewBox="0 0 '+w+' '+h+'" role="group" aria-label="Большой график продаж двух лет с подписями оборота 2026 и 2025 в BYN" preserveAspectRatio="xMidYMid meet">'+
- '<text x="'+l+'" y="23" fill="currentColor" font-size="13">Оборот BYN · подписи обоих годов округлены до целого рубля</text>'+svg+'</svg></div>';
+ return '<div class="s360-chart-wrap"><svg class="s360-chart" viewBox="0 0 '+w+' '+h+'" role="group" aria-label="Большой график продаж двух лет" preserveAspectRatio="xMidYMid meet">'+
+ '<text x="'+l+'" y="23" fill="currentColor" font-size="13">Оборот</text>'+svg+'</svg></div>';
 }
 function showSelectorOptions(d){
  const available=arr(d?.managers).map(x=>x.name).filter(x=>x&&x!=='Не распределено');
@@ -653,9 +653,9 @@ function selectedComparison(d){
  const two=selectedMonths(source,p2.from,p2.to,side);
  const complete=!!(one?.complete&&two?.complete);
  const sameSpan=!!(complete&&one.closed&&two.closed&&!one.partial&&!two.partial&&one.rows.length===two.rows.length);
- const comparable=sameSpan&&two.total>0;
- const delta=complete?one.total-two.total:null;
- return {p1,p2,one,two,side2:side,complete,comparable,delta,pct:comparable?delta/two.total*100:null};
+ const result=complete?w.crmSalesDisplay.difference(one.total,two.total,p1,p2):null;
+ const pct=sameSpan?result?.rate??null:null;
+ return {p1,p2,one,two,side2:side,complete,comparable:pct!==null,delta:result?.delta??null,pct};
 }
 function periodFiltersHtml(d){
  const {p1,p2}=selectedSalesPeriods(d),max=currentYear()+'-12';
@@ -664,7 +664,7 @@ function periodFiltersHtml(d){
  '<fieldset><legend>Период 2</legend>'+input('p2-from','С',p2.from)+input('p2-to','По',p2.to)+'</fieldset></div>';
 }
 function selectedComparisonHtml(d){
- const x=selectedComparison(d),pct=x.pct===null?'—':(x.pct>0?'+':'')+x.pct.toFixed(1).replace('.',',')+'%';
+ const x=selectedComparison(d);
  const label=p=>p.from===p.to?monthLabel(p.from):monthLabel(p.from)+' — '+monthLabel(p.to);
  const card=(title,period,part)=>'<div class="s360-compare-card"><span>'+esc(title)+' · '+esc(label(period))+'</span><strong>'+esc(part?.complete?money(part.total):'Нет подтверждённых данных')+'</strong></div>';
  const direction=x.pct===null?'Нет сравнения':x.pct>0?'Рост':x.pct<0?'Падение':'Без изменений';
@@ -672,7 +672,7 @@ function selectedComparisonHtml(d){
  (state.comparisonLoading?'<p role="status">Загружаю второй период…</p>':'')+
  (state.comparisonError?'<p role="alert">'+esc(state.comparisonError)+'</p>':'')+
  '<div class="s360-compare-grid">'+card('Период 1',x.p1,x.one)+card('Период 2',x.p2,x.two)+
- '<div class="s360-compare-card" title="'+esc(x.delta===null?'Точная разница не подтверждена':(x.delta>0?'+':'')+money(x.delta))+'"><span>'+direction+'</span><strong class="'+(x.pct<0?'s360-negative':x.pct>0?'s360-positive':'')+'">'+esc(pct)+'</strong></div></div>'+
+ '<div class="s360-compare-card" title="'+esc(x.delta===null?'Точная разница не подтверждена':(x.delta>0?'+':'')+money(x.delta))+'"><span>'+direction+'</span><strong class="'+(x.pct<0?'s360-negative':x.pct>0?'s360-positive':'')+'">'+w.crmSalesDisplay.growth(x.pct)+'</strong></div></div>'+
  (x.one?.partial||x.two?.partial?'<span class="s360-badge">Текущий месяц неполный</span>':'')+
  '</div>';
 }
@@ -685,12 +685,13 @@ function selectedChartHtml(d){
  const card=({row,other})=>{
   const a=num(row.current),b=num(other[amount2]),full=!!(row.closed&&!row.partial&&(x.side2==='previous'||other.closed&&!other.partial));
   const secondaryMonth=x.side2==='previous'?x.p2.from.slice(0,4)+other.month.slice(4):other.month;
-  const pct=full&&b>0?(a-b)/b*100:null,mark=pct===null?'—':(pct>0?'+':'')+pct.toFixed(1).replace('.',',')+'%';
-  return '<div class="s360-compare-month" title="'+esc(monthLabel(row.month)+' / '+monthLabel(secondaryMonth)+': '+money(a)+' / '+money(b)+' · разница '+money(a-b))+'">'+
+  const trend=full?w.crmSalesDisplay.difference(a,b,{month:row.month},{month:secondaryMonth}):null;
+  const mark=w.crmSalesDisplay.growth(trend?.rate);
+  return '<div class="s360-compare-month" title="'+esc(monthLabel(row.month)+' / '+monthLabel(secondaryMonth)+': '+money(a)+' / '+money(b)+' · разница '+money(trend?.delta))+'">'+
    '<b>'+esc(monthLabel(row.month).split(' ')[0])+'</b><div class="s360-compare-month-bars">'+
    '<div><i style="width:'+Math.max(0,a/max*100).toFixed(1)+'%"></i><span>'+esc(short(a))+'</span></div>'+
    '<div><i class="previous" style="width:'+Math.max(0,b/max*100).toFixed(1)+'%"></i><span>'+esc(short(b))+'</span></div></div>'+
-   '<strong>'+esc(mark)+'</strong><details><summary>Точные суммы</summary><span>Период 1: '+esc(money(a))+' · период 2: '+esc(money(b))+' · разница: '+esc(money(a-b))+'</span></details></div>';
+   '<strong>'+mark+'</strong><details><summary>Суммы по периодам</summary><span>Период 1: '+esc(money(a))+' · период 2: '+esc(money(b))+' · разница: '+esc(money(trend?.delta))+'</span></details></div>';
  };
  return '<div class="s360-panel"><h3>Динамика выбранных периодов</h3><div class="s360-legend"><span><i style="background:var(--a,#185FA5)"></i>Период 1</span><span><i style="background:#94a3b8"></i>Период 2</span></div><div class="s360-compare-months">'+both.map(card).join('')+'</div></div>';
 }
@@ -832,12 +833,12 @@ function drillView(scope){
   const amount=(num(x.current_revenue)-num(x.previous_revenue));
   const nameCell='<span><b>'+esc(name||'—')+'</b><small>'+(st.level==='sku'?esc(noSku(x)):'Открыть конкретные SKU →')+'</small></span>';
   const pct=num(x.previous_revenue)>0?
-    (amount/num(x.previous_revenue)*100).toFixed(1).replace('.',',')+'%':
+    w.crmSalesDisplay.growth(amount/num(x.previous_revenue)*100):
     num(x.current_revenue)>0?'Новый':'—';
   const columns='<span title="'+esc(money(x.current_revenue))+'"><small class="s360-drill-year">'+state.year+'</small>'+esc(whole(x.current_revenue))+'<small>'+esc(fmt(x.current_qty))+' шт.</small></span>'+
    '<span title="'+esc(money(x.previous_revenue))+'"><small class="s360-drill-year">'+(state.year-1)+'</small>'+esc(whole(x.previous_revenue))+'<small>'+esc(fmt(x.previous_qty))+' шт.</small></span>'+
-   '<span class="s360-drill-change '+(amount<0?'s360-negative':'s360-positive')+'"><strong>'+esc(pct)+'</strong>'+
-   '<small title="'+esc(money(amount))+'">'+esc((amount>0?'+':'')+whole(amount))+'</small></span>';
+   '<span class="s360-drill-change '+(amount<0?'s360-negative':'s360-positive')+'"><strong>'+pct+'</strong>'+
+   '<small title="'+esc(money(amount))+'">'+w.crmSalesDisplay.amountChange(amount)+'</small></span>';
   return st.level==='subgroups'?
    '<button type="button" class="s360-drill-row" data-s360-drill-subgroup="'+esc(x.item_name)+'" data-s360-drill-scope="'+context+'">'+nameCell+columns+'</button>':
    '<div class="s360-drill-row">'+nameCell+columns+'</div>';
@@ -911,12 +912,12 @@ function clientProductsHtml(detail){
  const cats=arr(detail?.categories),yr=state.year,prev=yr-1;
  if(drillStates.client.category)return drillView('client');
  return '<h3 style="margin-top:16px">Товарные группы клиента · выберите группу</h3>'+
-  '<div class="s360-tablewrap"><table><thead><tr><th>Группа</th><th>'+yr+', BYN</th><th>'+prev+', BYN</th><th>Рост / падение</th></tr></thead><tbody>'+
+  '<div class="s360-tablewrap"><table><thead><tr><th>Группа</th><th>'+yr+'</th><th>'+prev+'</th><th>Рост / падение</th></tr></thead><tbody>'+
   cats.map(x=>{const delta=num(x.current_revenue)-num(x.previous_revenue);
-   const pct=num(x.previous_revenue)>0?(delta/num(x.previous_revenue)*100).toFixed(1).replace('.',',')+'%':num(x.current_revenue)>0?'Новый':'—';
+   const pct=num(x.previous_revenue)>0?w.crmSalesDisplay.growth(delta/num(x.previous_revenue)*100):num(x.current_revenue)>0?'Новый':'—';
    return '<tr><td><button type="button" data-s360-drill-group="'+esc(x.category)+'" data-s360-drill-scope="client">'+esc(x.category)+' →</button></td>'+
     '<td>'+esc(whole(x.current_revenue))+'</td><td>'+esc(whole(x.previous_revenue))+'</td>'+
-    '<td class="'+(delta<0?'s360-negative':'s360-positive')+'">'+esc((delta>0?'+':'')+whole(delta)+' · '+pct)+'</td></tr>';
+    '<td class="'+(delta<0?'s360-negative':'s360-positive')+'">'+w.crmSalesDisplay.amountChange(delta)+' · '+pct+'</td></tr>';
   }).join('')+
   '</tbody></table></div>';
 }
@@ -991,7 +992,7 @@ function selectedProductHtml(client,annual){
  }).join('');
  return '<div class="s360-products"><h3>Группы → подгруппы → SKU · было / стало</h3>'+content+'</div>';
 }
-function branchProductDrill(products,firstValue,secondValue,sameSpan){
+function branchProductDrill(products,firstValue,secondValue,sameSpan,first,second){
  const groups=new Map();
  for(const product of products){
   if(!groups.has(product.category))groups.set(product.category,new Map());
@@ -1004,15 +1005,14 @@ function branchProductDrill(products,firstValue,secondValue,sameSpan){
   '<strong>'+esc(moneyOrDash(revenue))+'</strong>'+(qty==null?'':'<small>'+esc(fmt(qty))+' шт.</small>')+'</span>';
  const values=items=>{
   const current=measures(items,'current_revenue',firstValue),previous=measures(items,'previous_revenue',secondValue);
-  const delta=current==null||previous==null||!sameSpan?null:Math.round((current-previous)*100)/100;
-  const growth=delta!=null&&previous>0?(delta>0?'+':'')+fmt(delta/previous*100)+'%':'';
+  const change=sameSpan?w.crmSalesDisplay.difference(current,previous,first,second):null;
   return period('Период 1',current,measures(items,'current_qty',firstValue))+
    period('Период 2',previous,measures(items,'previous_qty',secondValue))+
    '<span class="s360-product-metric"><small class="s360-product-caption">Изменение</small><strong>'+
-   esc(delta==null?'—':(delta>0?'+':'')+money(delta))+'</strong>'+(growth?'<small>'+esc(growth)+'</small>':'')+'</span>';
+   w.crmSalesDisplay.amountChange(change?.delta)+'</strong>'+(change?.rate==null?'':'<small>'+w.crmSalesDisplay.growth(change.rate)+'</small>')+'</span>';
  };
  return '<div class="s360-products"><div class="s360-head-actions"><h3>Товарные группы</h3>'+
-  help('Как открыть артикулы','Выберите группу и подгруппу. Изменение считаем для сопоставимых полных периодов.')+'</div>'+
+  help('Как открыть артикулы','Выберите группу и подгруппу. Изменение показывает более поздний период к более раннему.')+'</div>'+
   (groups.size?'<div class="s360-product-comparison"><div class="s360-product-columns"><span>Товар</span><span>Период 1</span><span>Период 2</span><span>Изменение</span></div>'+
    [...groups].map(([group,subgroups])=>'<details class="s360-product-level"><summary><b>'+esc(group)+'</b>'+
     values([...subgroups.values()].flat())+'</summary>'+[...subgroups].map(([subgroup,items])=>
@@ -1024,13 +1024,12 @@ function branchProductDrill(products,firstValue,secondValue,sameSpan){
 function branchClientDetail(detail){
  const client=detail.client,[first,second]=state.branchPeriods;
  const firstValue=client.current_revenue,secondValue=client.previous_revenue;
- const delta=firstValue!=null&&secondValue!=null?Number(firstValue)-Number(secondValue):null;
  const sameSpan=first.full_months&&second.full_months&&Number(first.months)===Number(second.months);
- const growth=delta!==null&&sameSpan&&Number(secondValue)>0?fmt(delta/Number(secondValue)*100)+'%':'—';
- const difference=delta===null?'—':(delta>0?'+':'')+money(delta);
+ const change=sameSpan?w.crmSalesDisplay.difference(firstValue,secondValue,first,second):null;
  const totals='<div class="s360-compare-grid s360-client-periods">'+[[first,firstValue],[second,secondValue]].map(([p,value],i)=>
   '<div class="s360-compare-card"><span>Период '+(i+1)+' · '+esc(periodCaption(p))+'</span><strong>'+esc(moneyOrDash(value))+'</strong></div>').join('')+
-  '<div class="s360-compare-card"><span>Разница</span><strong>'+esc(difference)+'</strong><span>'+esc(growth)+'</span></div></div>';
+  '<div class="s360-compare-card"><span title="Более поздний период к более раннему">Изменение</span><strong>'+
+  w.crmSalesDisplay.amountChange(change?.delta)+'</strong><span>'+w.crmSalesDisplay.growth(change?.rate)+'</span></div></div>';
  const lists=[1,2].map(pos=>detail.months.filter(row=>row.pos===pos));
  const table='<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table"><thead><tr><th>Период 1</th><th>Период 2</th></tr></thead><tbody>'+
   Array.from({length:Math.max(...lists.map(list=>list.length))},(_,i)=>'<tr>'+lists.map(list=>{
@@ -1044,7 +1043,7 @@ function branchClientDetail(detail){
   '<button type="button" class="s360-btn" data-s360-client-close>К списку клиентов</button></div></div>'+
   '<div class="s360-tabs s360-client-tabs" role="tablist" aria-label="Разделы клиента">'+tabs.map(([key,label])=>
    '<button type="button" role="tab" aria-selected="'+(state.clientTab===key)+'" class="s360-btn'+(state.clientTab===key?' active':'')+'" data-s360-client-tab="'+key+'">'+label+'</button>').join('')+'</div>'+
-  '<div role="tabpanel">'+totals+(state.clientTab==='products'?branchProductDrill(detail.products,firstValue,secondValue,sameSpan):state.clientTab==='months'?table:'')+'</div></div>';
+  '<div role="tabpanel">'+totals+(state.clientTab==='products'?branchProductDrill(detail.products,firstValue,secondValue,sameSpan,first,second):state.clientTab==='months'?table:'')+'</div></div>';
 }
 function clientDetailHtml(detail){
  if(!detail?.client)return'';
@@ -1124,13 +1123,13 @@ function clientsPanel(d,scopeLabel){
   const supported=!!history&&[d.year,d.previous_year].includes(Number(periods.p2.from.slice(0,4)));
   const current=supported?historyPeriod(history,periods.p1.from,periods.p1.to).reduce((s,r)=>s+num(r.revenue),0):num(x.current_revenue);
   const previous=supported?historyPeriod(history,periods.p2.from,periods.p2.to).reduce((s,r)=>s+num(r.revenue),0):num(x.previous_revenue);
-  const delta=current-previous;
+  const delta=w.crmSalesDisplay.difference(current,previous,periods.p1,periods.p2);
   const comparison=selectedComparison(d),valid=!!(comparison.one?.closed&&comparison.two?.closed&&comparison.one.rows.length===comparison.two.rows.length);
-  const trend=!valid?'Без итогового %':previous>0?(delta/previous*100).toFixed(1).replace('.',',')+'%':current>0?'Новый клиент':'—';
+  const trend=valid?w.crmSalesDisplay.growth(delta?.rate):'Без итогового %';
   return '<button type="button" class="s360-client-item'+(state.clientKey===x.client_key?' active':'')+'" data-s360-client-key="'+esc(x.client_key)+'" aria-current="'+(state.clientKey===x.client_key?'true':'false')+'">'+
   '<span><b>'+esc(x.client_name||'—')+'</b><small class="s360-muted" style="display:block">'+esc(x.manager_name||'Менеджер не определён')+'</small></span>'+
-  '<span class="s360-client-item-amount"><b class="'+(delta<0?'s360-negative':'s360-positive')+'">'+esc(supported?trend:'Годовой срез')+'</b>'+
-  '<small>'+esc(short(current))+' / '+esc(short(previous))+' BYN</small></span></button>';
+  '<span class="s360-client-item-amount"><b>'+(supported?trend:'Годовой срез')+'</b>'+
+  '<small>'+esc(short(current))+' / '+esc(short(previous))+'</small></span></button>';
  }).join('');
  const search='<div class="s360-client-search">'+
  '<input id="s360-client-search" data-s360-client-search value="'+esc(state.clientSearch)+'" placeholder="Название клиента или менеджер" aria-label="Поиск клиентов">'+

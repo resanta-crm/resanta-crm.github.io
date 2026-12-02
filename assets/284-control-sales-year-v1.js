@@ -4,9 +4,10 @@
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const finite=x=>x!==null&&x!==undefined&&x!==''&&Number.isFinite(Number(x));
 const help=(label,content)=>w.crmWorkspaceHelp?.(label,esc(content),{floating:true})||'';
-const money=x=>finite(x)?Number(x).toLocaleString('ru-RU',{maximumFractionDigits:2})+' BYN':'Нет данных';
+const money=x=>finite(x)?w.crmSalesDisplay.amount(x):'Нет данных';
 const num=x=>Number(x).toLocaleString('ru-RU',{maximumFractionDigits:1});
 const yearChange=(current,previous)=>finite(current)&&finite(previous)&&Number(previous)>0?(Number(current)/Number(previous)-1)*100:null;
+const changeHtml=(current,previous)=>w.crmSalesDisplay.growth(yearChange(current,previous));
 const changeLabel=(current,previous)=>{const p=yearChange(current,previous);return p===null?'Нет сравнения':(p<0?'−':p>0?'+':'')+num(Math.abs(p))+'%';};
 const label=m=>new Date(m+'-01T12:00:00').toLocaleDateString('ru-RU',{month:'short'});
 const monthLabel=m=>new Date(m+'-01T12:00:00').toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
@@ -39,12 +40,12 @@ function graph(rows){
   const n=Number(value),top=n<0?zero:(max-n)/span*100,height=Math.abs(n)/span*100;
   return '<span class="ys-column ys-'+kind+'" style="top:'+top+'%;height:'+height+'%" aria-hidden="true"></span>';
  };
- const lowest=min<0?'<p class="cc-muted">Нижняя отметка · '+esc((min/1000).toLocaleString('ru-RU',{maximumFractionDigits:3}))+' тыс. BYN</p>':'';
+ const lowest=min<0?'<p class="cc-muted">Нижняя отметка · '+esc((min/1000).toLocaleString('ru-RU',{maximumFractionDigits:3}))+' тыс.</p>':'';
  const baseline=min<0?'<span class="ys-zero" style="top:'+zero+'%" aria-hidden="true"></span>':'';
  return lowest+'<div class="ys-bars" aria-label="Сравнение продаж по завершённым месяцам">'+rows.map(r=>{
   const delta=finite(r.current)&&finite(r.previous)?money(Number(r.current)-Number(r.previous)):'Нет данных';
   const full=label(r.month)+': '+r.month.slice(0,4)+' — '+money(r.current)+'; '+(r.previous_month?.slice(0,4)||String(Number(r.month.slice(0,4))-1))+' — '+money(r.previous)+'; разница — '+delta;
-  return '<button type="button" class="ys-month-row" data-ys-month="'+Number(r.month.slice(5))+'" title="'+esc(full)+'" aria-label="'+esc(full+'; к прошлому году '+changeLabel(r.current,r.previous))+'"><strong class="ys-month-change">'+esc(yearChange(r.current,r.previous)===null?'—':changeLabel(r.current,r.previous))+'</strong><span class="ys-column-pair">'+baseline+bar(r.current,'current')+bar(r.previous,'previous')+'</span><strong class="ys-month-name">'+esc(label(r.month))+'</strong></button>';
+  return '<button type="button" class="ys-month-row" data-ys-month="'+Number(r.month.slice(5))+'" title="'+esc(full)+'" aria-label="'+esc(full+'; к прошлому году '+changeLabel(r.current,r.previous))+'"><strong class="ys-month-change">'+changeHtml(r.current,r.previous)+'</strong><span class="ys-column-pair">'+baseline+bar(r.current,'current')+bar(r.previous,'previous')+'</span><strong class="ys-month-name">'+esc(label(r.month))+'</strong></button>';
  }).join('')+'</div>';
 }
 function html(expanded=false){
@@ -65,15 +66,15 @@ function html(expanded=false){
  const monthNote=m?.future?'Период ещё не наступил.':!finite(m?.current)?'Данные 1С за этот месяц пока недоступны.':
   m.partial?(cutoff?'Срез 1С по '+cutoff.split('-').reverse().join('.')+'.':'Данные за текущий месяц обновляются до его закрытия.'):
   'Сравнение с тем же месяцем '+data.previous_year+' года.';
- const details=m?'<div class="ys-selected"><div class="ys-selected-head"><strong>'+esc(monthLabel(m.month))+'</strong>'+help('Данные за месяц',monthNote)+'</div><div class="ys-selected-cards"><div><span>'+data.year+'</span><strong>'+esc(finite(m.current)?money(m.current):'—')+'</strong></div><div><span>'+data.previous_year+'</span><strong>'+esc(money(m.previous))+'</strong></div><div><span>К '+data.previous_year+'</span><strong>'+esc(comparable?changeLabel(m.current,m.previous):'Нет сравнения')+'</strong></div></div></div>':'';
- const row=(name,current,previous,compare=true)=>'<tr><td>'+esc(name)+'</td><td>'+esc(money(current))+'</td><td>'+esc(money(previous))+'</td><td>'+esc(compare?changeLabel(current,previous):'Нет сравнения')+'</td></tr>';
- const breakdown=m?'<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Продажи</th><th>'+data.year+', BYN</th><th>'+data.previous_year+', BYN</th><th>К '+data.previous_year+'</th></tr></thead><tbody>'+
+ const details=m?'<div class="ys-selected"><div class="ys-selected-head"><strong>'+esc(monthLabel(m.month))+'</strong>'+help('Данные за месяц',monthNote)+'</div><div class="ys-selected-cards"><div><span>'+data.year+'</span><strong>'+esc(finite(m.current)?money(m.current):'—')+'</strong></div><div><span>'+data.previous_year+'</span><strong>'+esc(money(m.previous))+'</strong></div><div><span>К '+data.previous_year+'</span><strong>'+(comparable?changeHtml(m.current,m.previous):'Нет сравнения')+'</strong></div></div></div>':'';
+ const row=(name,current,previous,compare=true)=>'<tr><td>'+esc(name)+'</td><td>'+esc(money(current))+'</td><td>'+esc(money(previous))+'</td><td>'+(compare?changeHtml(current,previous):'Нет сравнения')+'</td></tr>';
+ const breakdown=m?'<div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Продажи</th><th>'+data.year+'</th><th>'+data.previous_year+'</th><th>К '+data.previous_year+'</th></tr></thead><tbody>'+
   (showBranch?row('Витебский филиал',m.branch_current,m.branch_previous,comparable):'')+
   (m.managers||[]).filter(x=>state.scope==='all'||x.name===state.scope).map(x=>row(x.name,x.current,x.previous)).join('')+
   (data.include_triovist&&(state.scope==='all'||state.scope==='Триовист')?row('Триовист',m.tri_current,m.tri_previous):'')+
   (marketAvailable&&(showBranch||showMarket)?row('ИМВБРБ',m.imvbrb_current,m.imvbrb_previous,!m.partial):'')+
   '</tbody></table></div>':'';
- return '<p class="cc-muted ys-scope-summary">'+esc(scopeLabel)+'</p><div class="ys-top"><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.year+'</span><strong>'+esc(money(s.closedCurrent))+'</strong></div><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.previous_year+'</span><strong>'+esc(money(s.closedPrevious))+'</strong></div><div><span class="ys-kpi-label">К '+data.previous_year+'</span><strong>'+esc(changeLabel(s.closedCurrent,s.closedPrevious))+'</strong></div></div>'+
+ return '<p class="cc-muted ys-scope-summary">'+esc(scopeLabel)+'</p><div class="ys-top"><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.year+'</span><strong>'+esc(money(s.closedCurrent))+'</strong></div><div><span class="ys-kpi-label">'+esc(period(closedMonths))+' · '+data.previous_year+'</span><strong>'+esc(money(s.closedPrevious))+'</strong></div><div><span class="ys-kpi-label">К '+data.previous_year+'</span><strong>'+changeHtml(s.closedCurrent,s.closedPrevious)+'</strong></div></div>'+
  '<div class="ys-chart-head"><div class="ys-legend"><span><i></i>'+data.year+'</span><span><i class="ys-old"></i>'+data.previous_year+'</span></div>'+
  (expanded?'':'<button type="button" class="cc-btn" data-ys-expand>Открыть крупно</button>')+'</div>'+graph(closedMonths)+
  '<label class="ys-month-pick">Месяц для подробностей<select data-ys-month-select>'+allMonths.map(x=>'<option value="'+Number(x.month.slice(5))+'"'+(x===m?' selected':'')+'>'+esc(monthLabel(x.month))+'</option>').join('')+'</select></label>'+details+

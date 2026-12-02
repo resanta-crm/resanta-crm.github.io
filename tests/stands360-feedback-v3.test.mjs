@@ -42,8 +42,8 @@ test('server scopes route to manager and verified relationship and sends no dail
   assert.ok(tg.includes(q),q);
  assert.doesNotMatch(tg,/route\=\(routes\|\|\[\]\)\.some\(r\=\>r\.client_id\=\=\=p\.client_id/);
 });
-test('photo original can zoom and seller photo reruns Vision without GPS',()=>{
- for(const x of ["openOriginalPhoto","createSignedUrl(current,600)","pointerdown","pointermove","wheel","s268-photo-overlay","rerunVision","crm-stands-vision-v236347","Проверить фото с ИИ"])
+test('photo original can zoom and archive recognition works without GPS',()=>{
+ for(const x of ["openOriginalPhoto","createSignedUrl(current,600)","pointerdown","pointermove","wheel","s268-photo-overlay","stands-archive-recognition-v1.js","Сохранить фото"])
   assert.ok(ui.includes(x),x);
  assert.match(css,/touch-action:none/);
  assert.match(ui,/crm_stands_photo_control_v1/);

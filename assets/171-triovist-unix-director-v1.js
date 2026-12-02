@@ -12,7 +12,7 @@ const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const N=v=>Number.isFinite(Number(v))?Number(v):0;
 const valid=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
 const norm=v=>String(v??'').trim().toLowerCase();
-const money=v=>valid(v)?Number(v).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN':'Нет данных';
+const money=v=>valid(v)?window.crmSalesDisplay.amount(v):'Нет данных';
 const formatPercent=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
 const execution=(sales,plan)=>plan>0?formatPercent(sales/plan*100):'—';
 const percent=v=>valid(v)?(Number(v)>0?'+':'')+formatPercent(v):'Нет данных';

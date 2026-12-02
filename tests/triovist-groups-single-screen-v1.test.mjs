@@ -68,6 +68,7 @@ function fixture(role='leader',forecast=true,priceGap=false){
   }}
  };
  const ctx={email,is_manager:manager,is_leader:!manager};
+ vm.runInNewContext(read('assets/sales-display-v1.js'),{window});
  vm.runInNewContext(code,{window,document:doc,console,Date,Number,Map,Set,encodeURIComponent,decodeURIComponent,CSS:{escape:x=>x}});
  const api=window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120;
  const get=q=>elements.get(q);
@@ -178,7 +179,7 @@ test('closed-period overview leaves one sales total with details under stars',as
  assert.doesNotMatch(k,/Прогноз|Продажи · факт 1С/);
  const list=x.get('[data-trgd-list]').innerHTML;
  assert.equal((list.match(/trgd-table-head/g)||[]).length,2);
- assert.match(list,/Продажи, BYN/);
+ assert.match(list,/Продажи/);
  assert.doesNotMatch(list,/Доля|SKU · доля/);
  assert.match(code,/\.trgd-table-head\{position:sticky/);
 });

@@ -3,10 +3,9 @@
  const sessions=new WeakMap();
  const size=25;
  const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
- const money=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
  const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
  const units=v=>v==null?'—':number.format(v)+' шт.';
- const amounts=v=>v==null?'—':money.format(v)+' BYN';
+ const amounts=v=>w.crmSalesDisplay.amount(v);
  const date=value=>value.split('-').reverse().join('.');
  const button=(label,action,attr='',primary=false)=>'<button type="button" class="s360-btn'+(primary?' primary':'')+
   '" data-sku-action="'+action+'" '+attr+'>'+esc(label)+'</button>';
@@ -124,8 +123,8 @@
       '<div class="s360-compare-card"><span>Период '+esc(p.pos)+' · '+esc(date(p.from_date)+' — '+date(p.to_date))+
        '</span><strong>'+esc(units(qty))+'</strong><span>'+esc(amounts(by))+'</span></div>').join('')+'</div>'+
     (items.length?'<div class="s360-table-wrap" role="region" tabindex="0" aria-label="Отгрузки из 1С"><table class="s360-table">'+
-     '<thead><tr><th scope="col">'+cols+'</th><th scope="col">Период 1 · шт.</th><th scope="col">Период 1 · BYN</th>'+
-      '<th scope="col">Период 2 · шт.</th><th scope="col">Период 2 · BYN</th></tr></thead><tbody>'+
+     '<thead><tr><th scope="col">'+cols+'</th><th scope="col">Период 1 · шт.</th><th scope="col">Период 1 · сумма</th>'+
+      '<th scope="col">Период 2 · шт.</th><th scope="col">Период 2 · сумма</th></tr></thead><tbody>'+
       items.map((row,i)=>'<tr><td>'+(row.sku?button(row.sku+' · '+row.label,'report-sku','data-nom-index="'+i+'"')+
        (groupCaption(row)?'<small class="s360-muted">'+esc(groupCaption(row))+'</small>':''):'<b>'+esc(row.label)+'</b>')+'</td>'+
        '<td>'+esc(units(row.qty))+'</td><td>'+esc(amounts(row.revenue))+'</td><td>'+esc(units(row.previous_qty))+

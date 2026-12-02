@@ -23,10 +23,38 @@ function receipts(){try{return Array.isArray(allCashReceipts)?allCashReceipts:[]
 function filters(){
  return{month:$('payments-month')?.value||'all',report:$('payments-period')?.value||'all',manager:$('payments-manager')?.value||'all',search:$('payments-search')?.value||''};
 }
+const reportMonth=key=>/^month:(\d{4}-\d{2})$/.exec(key)?.[1];
+function reportMatches(key,start,end){
+ if(key==='all')return true;
+ const month=reportMonth(key);
+ return month?!!start&&!!end&&start.slice(0,7)<=month&&end.slice(0,7)>=month:start+'|'+end===key;
+}
+function monthLabel(month){
+ return new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'long',timeZone:'UTC'})
+  .format(new Date(month+'-01T12:00:00Z'));
+}
+function syncReportMonth(previous){
+ const select=$('payments-period');
+ if(!select?.options)return;
+ const chosen=reportMonth(previous);
+ const current=monthKey(typeof TODAY!=='undefined'?TODAY:new Date().toISOString());
+ const options=[...select.options];
+ const ranges=options.filter(o=>/^\d{4}-\d{2}-\d{2}\|\d{4}-\d{2}-\d{2}$/.test(o.value));
+ for(const month of new Set([current,chosen].filter(Boolean))){
+  const key='month:'+month;
+  const loaded=ranges.some(o=>reportMatches(key,...o.value.split('|')));
+  if(loaded&&month!==chosen)continue;
+  const option=options.find(o=>o.value===key)||d.createElement('option');
+  option.value=key;
+  option.textContent=monthLabel(month)+(loaded?'':' · ожидается отчёт 1С');
+  if(!option.parentNode)select.insertBefore(option,select.options[1]||null);
+ }
+ if(chosen)select.value=previous;
+}
 function selected(rows,f,ignoreManager=false){
  const q=norm(f.search);
  return (rows||[]).filter(r=>(f.month==='all'||monthKey(r.document_at)===f.month)
-   &&(f.report==='all'||(dateOnly(r.period_start)+'|'+dateOnly(r.period_end))===f.report)
+   &&reportMatches(f.report,dateOnly(r.period_start),dateOnly(r.period_end))
    &&(ignoreManager||f.manager==='all'||r.manager_name===f.manager)
    &&(!q||norm((r.client_name||'')+' '+(r.document_number||'')+' '+(r.manager_name||'')).includes(q)));
 }
@@ -157,7 +185,11 @@ function render(){
  const sourceInfo='<p>'+(latestReport?'Последний отчёт загружен по '+esc(dateRu(latestReport))+'.':'Период загруженного отчёта 1С пока неизвестен.')+'</p>'+
   '<p>Месяц платежа определяется датой документа 1С.</p>'+
   (importStatus?.status==='error'?'<p>Последняя попытка загрузки завершилась с ошибкой.</p>':'');
- const reportMissing=!rows.length&&!coversMonth;
+ const selectedReportMonth=reportMonth(f.report);
+ const selectedReportMissing=selectedReportMonth&&!periods.some(([start,end])=>reportMatches(f.report,start,end));
+ const reportMissing=!rows.length&&(!coversMonth||selectedReportMissing);
+ const missingMonth=selectedReportMissing?selectedReportMonth:f.month;
+ const missingMonthLabel=monthKey(missingMonth)?monthLabel(missingMonth):'';
  dataClients.clear();let nextId=0;
  let rowsHtml='';
  const chosenGroups=byManager(rows);
@@ -183,7 +215,7 @@ function render(){
  if(!rowsHtml)rowsHtml='<p class="p360-muted">'+(reportMissing?'За выбранный месяц отчёт 1С ещё не загружен.':
   'По выбранным фильтрам платежей нет.')+'</p>';
  const missing=reportMissing?'<p class="p360-source-status" role="status">'+
-  (f.month==='all'?'Отчёт 1С ещё не загружен':'За '+esc(f.month)+' ещё нет отчёта 1С')+
+  (missingMonthLabel?'Отчёт 1С ещё не загружен · '+esc(missingMonthLabel):'Отчёт 1С ещё не загружен')+
   (latestReport?' · последний по '+esc(dateRu(latestReport)):'')+'</p>':'';
  root.innerHTML=
   '<div class="p360-kpis">'+tile('Поступило',reportMissing?'—':money(s.amount))+
@@ -201,12 +233,13 @@ function install(){
   if(typeof w.renderPayments!=='function')return;
   baseRender=w.renderPayments;
   w.renderPayments=function(){
+   const previous=$('payments-period')?.value;
    const result=baseRender.apply(this,arguments);
-   try{render()}catch(e){console.warn('Payments360 optional view failed; legacy payments remain',e)}
+   try{syncReportMonth(previous);render()}catch(e){console.warn('Payments360 optional view failed; legacy payments remain',e)}
    return result;
   };
   wrapped=true;
-  if($('payments-kpi')&&$('payments-list'))render();
+  if($('payments-kpi')&&$('payments-list')){syncReportMonth($('payments-period')?.value);render();}
  }finally{installing=false}
 }
 w.RESANTA_PAYMENTS360_V1=Object.freeze({version:'20261201.receipts',readOnly:true,usesExistingFinanceData:true,filterRows:selected,summary});

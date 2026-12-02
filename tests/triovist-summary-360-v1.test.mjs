@@ -41,6 +41,7 @@ function run(options={}){
    ({data:null,error:{message:'not mocked'}})}
  };
  const ctx={window:w,document,TODAY:'2026-11-04',currentProfile:w.currentProfile,Date,Promise,console};
+ vm.runInNewContext(read('assets/sales-display-v1.js'),ctx);
  vm.runInNewContext(mod,ctx,{filename:'triovist-summary.js'});
  return {page,document,window:w,forms,root:children.get('tri-overview-360')};
 }
@@ -50,7 +51,7 @@ test('overview renders complete dashboard with existing sales and actionable sec
  assert.equal(await env.window.RESANTA_TRIOVIST_SUMMARY360_V1.open(),true);
  const content=env.root.innerHTML;
  for(const title of ['Сводка','Продажи','План','Год к году','Короткий ИИ-брифинг','Свежесть источников','Менеджеры','Триовист','задачам ИИ'])assert.ok(content.includes(title),title);
- assert.ok(content.replace(/\u00a0/g,' ').includes('13 672,07'),'localized amount was not displayed');
+ assert.ok(content.replace(/\u00a0/g,' ').includes('13 672'),'localized amount was not displayed');
  assert.ok(env.page.classList.contains('tri360-ready'));
 });
 test('partial November does not misrepresent 2025 full November as comparable YoY -96%',async()=>{
@@ -64,7 +65,7 @@ test('closed month can show exact YoY and a verified plan, never synthetic value
  dashboard:{end_month:'2026-10',period_plans:[{manager_email:'aleksandrenko_av@resanta.ru',plan_amount:300}],last_import:{imported_at:'2026-10-31'}}});
  await env.window.RESANTA_TRIOVIST_SUMMARY360_V1.open();
  assert.match(env.root.innerHTML,/\+50%/);
- assert.match(env.root.innerHTML,/300,00 BYN/);
+ assert.match(env.root.innerHTML,/300/);
  assert.doesNotMatch(env.root.innerHTML,/Месяц ещё не завершён/);
 });
 test('Triovist manager only sees own categories and not other manager groups',async()=>{
@@ -104,11 +105,11 @@ test('real last closed month is compared to same month one year earlier; Novembe
  await e.window.RESANTA_TRIOVIST_SUMMARY360_V1.open();
  await new Promise(done=>setTimeout(done,0));
  const result=e.root.innerHTML.replace(/\u00a0/g,' ');
- assert.match(result,/798 475,54 BYN/);
- assert.match(result,/522 519,67 BYN/);
+ assert.match(result,/798 476/);
+ assert.match(result,/522 520/);
  assert.match(result,/\+52,8%/);
  assert.match(result,/Факт ноябрь 2026 г\./);
- assert.doesNotMatch(result,/Не рассчитываем|370 520,04 BYN|Прошлый период/);
+ assert.doesNotMatch(result,/Не рассчитываем|370 520|Прошлый период/);
  const graph=result.slice(result.indexOf('Продажи по группам'),result.indexOf('Короткий ИИ-брифинг'));
  assert.doesNotMatch(graph,/t360-track prior/);
 });
@@ -120,7 +121,7 @@ test('last closed month follows manager scope and does not reveal another manage
  await e.window.RESANTA_TRIOVIST_SUMMARY360_V1.open();
  await new Promise(done=>setTimeout(done,0));
  const result=e.root.innerHTML.replace(/\u00a0/g,' ');
- assert.match(result,/500 000,00 BYN/);
- assert.match(result,/300 000,00 BYN/);
- assert.doesNotMatch(result,/298 475,54 BYN|522 519,67 BYN/);
+ assert.match(result,/500 000/);
+ assert.match(result,/300 000/);
+ assert.doesNotMatch(result,/298 476|522 520/);
 });

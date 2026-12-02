@@ -49,13 +49,19 @@ function fixture(role='boss'){
    {month:'2026-10-01',revenue:2000},{month:'2025-10-01',revenue:2400}
   ]
  };
- let baseCalls=0,clientOpens=[],abcOpens=[],aiOpens=[];
+ let baseCalls=0,clientOpens=[],abcOpens=[],assignments=[];
  const window={
   renderFallingClients(){baseCalls++;return 'legacy-rendered'},
   v22716FallingHist(client){return hist[client.id]||[]},
   openClient(id){clientOpens.push(id)},
   openABCForClient(id){abcOpens.push(id)},
-  v2274OpenFallingAi(id){aiOpens.push(id)},
+  v22716FutureRoute:()=>({id:'route-1',visit_date:'2026-11-18'}),
+  db:{rpc:async(name,args)=>{
+   if(name!=='crm_falling_recovery_create_v1')return {data:[]};
+   assignments.push([name,args]);
+   return {data:{created:true,task:{id:'recovery-1',source:'falling_manual',client_id:args.p_client,
+    manager_name:'Руднев',due_date:'2026-11-18',text:args.p_text,done:false}}};
+  }},
  };
  const context={
   window,document,console,Intl,Date,Math,Number,Map,Set,String,Array,RegExp,Error,JSON,
@@ -72,13 +78,14 @@ function fixture(role='boss'){
   alert(){}
  };
  vm.createContext(context);
+ vm.runInContext(read('assets/sales-display-v1.js'),context);
  vm.runInContext(src,context,{filename:'falling360.js'});
- return {context,nodes,events,classes,window,rows,baseCalls:()=>baseCalls,clientOpens,abcOpens,aiOpens};
+ return {context,nodes,events,classes,window,rows,baseCalls:()=>baseCalls,clientOpens,abcOpens,assignments};
 }
 function press(f,selector,attrs={}){
  const click=f.events.click;assert.equal(typeof click,'function');
  click({target:{closest(query){
-   return query==='button'?{hasAttribute:key=>Object.hasOwn(attrs,key),getAttribute:key=>attrs[key],setAttribute(){},textContent:''}:null;
+   return query==='button'?{hasAttribute:key=>Object.hasOwn(attrs,key),getAttribute:key=>attrs[key],dataset:{f360Assign:attrs['data-f360-assign'],route:attrs['data-route']},setAttribute(){},textContent:''}:null;
  }}});
 }
 test('isolated view loads after the established falling engine and task guards',()=>{
@@ -90,7 +97,7 @@ test('isolated view loads after the established falling engine and task guards',
  assert.match(analytic,/window\.v2274OpenFallingAi=async function\(id\)/);
  assert.match(oldPeriod,/installAiGuard/);
 });
-test('does not write sales, tasks, client records, routes, or invent recovered amounts',()=>{
+test('never writes imported sales, routes or other client records directly',()=>{
  assert.doesNotMatch(src,/\b(?:db|supabase)\.(?:from|rpc|insert|update|delete)\s*\(/);
  assert.doesNotMatch(src,/\bfetch\s*\(/);
  assert.match(src,/Причина по истории продаж не установлена/);
@@ -100,7 +107,7 @@ test('does not write sales, tasks, client records, routes, or invent recovered a
 test('falling-task detection distinguishes unrelated client tasks',()=>{
  const f=fixture();
  const api=f.window.RESANTA_FALLING360_V1;
- assert.equal(api.readOnly,true);
+ assert.equal(api.readOnly,false);
  assert.equal(api.isRecoveryTask({source:'stands',text:'Оформить стенд'}),false);
  assert.equal(api.isRecoveryTask({source:'falling_ai'}),true);
  assert.equal(api.isRecoveryTask({text:'[ПАДЕНИЕ ПРОДАЖ] Вернуть клиента'}),true);
@@ -118,7 +125,7 @@ test('director dashboard renders exact KPI values and both years from known clie
  assert.match(html,/Задачи по возврату/);
  assert.match(html,/Падающие клиенты/);
  assert.match(html,/Потерянный оборот/);
- assert.match(html,/2,4 тыс. BYN/);
+ assert.match(html,/2,4 тыс./);
  assert.match(html,/Критические клиенты/);
  assert.match(html,/Снижение более 30%/);
  assert.match(html,/янв — окт 2026/);
@@ -141,7 +148,7 @@ test('manager navigation triggers the original filter and remains scope-bound',(
  press(m,'button',{'data-f360-manager':'Руднев'});
  assert.equal(m.baseCalls(),1);
 });
-test('client deep dive uses original client, ABC and AI guard handlers',()=>{
+test('client deep dive assigns manual recovery alongside an unrelated task',async()=>{
  const f=fixture();
  f.window.renderFallingClients();
  press(f,'button',{'data-f360-focus':'client-1'});
@@ -152,10 +159,15 @@ test('client deep dive uses original client, ABC and AI guard handlers',()=>{
  assert.match(html,/Комментарий руководителя для задачи/);
  press(f,'button',{'data-f360-client':'client-1'});
  press(f,'button',{'data-f360-abc':'client-1'});
- press(f,'button',{'data-f360-ai':'client-1'});
+ f.nodes['f360-note-edit']={value:'Восстановить ассортимент'};
+ press(f,'button',{'data-f360-assign':'client-1','data-route':'route-1'});
+ await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(f.clientOpens,['client-1']);
  assert.deepEqual(f.abcOpens,['client-1']);
- assert.deepEqual(f.aiOpens,['client-1']);
+ assert.deepEqual(JSON.parse(JSON.stringify(f.assignments)),[['crm_falling_recovery_create_v1',{
+  p_client:'client-1',p_route:'route-1',p_text:'Восстановить ассортимент'}]]);
+ assert.match(f.nodes['falling360-root'].innerHTML,/Задача назначена · Руднев/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/Восстановить ассортимент/);
 });
 test('recovery view lists existing tasks without preparing or approving anything',()=>{
  const f=fixture();
@@ -166,7 +178,7 @@ test('recovery view lists existing tasks without preparing or approving anything
  assert.match(html,/Ачинович/);
  assert.match(html,/Возврат|Вернуть клиента/);
  assert.doesNotMatch(html,/Проверить стенд/);
- assert.deepEqual(f.aiOpens,[]);
+ assert.deepEqual(f.assignments,[]);
 });
 test('Falling360 offers only the current client detail and hides the legacy list',()=>{
  const f=fixture();
