@@ -202,7 +202,8 @@ async function exportApproved(id){
  ['Согласованный проект автозаказа Витебск','№ '+doc.id].map(safeCsv).join(';'),
  ['Утвердил',doc.approved_by_email,'Дата',doc.approved_at].map(safeCsv).join(';'),
  ['Остаток Витебск',doc.stock_report_date,'Себестоимость',doc.cost_report_date,'Чехов',doc.chekhov_snapshot_date].map(safeCsv).join(';'),
- ['Статус передачи','НЕ ОТПРАВЛЕНО В 1С / ЧЕХОВ'].map(safeCsv).join(';'),'',headers.map(safeCsv).join(';'),
+ ['Статус передачи','НЕ ОТПРАВЛЕНО В 1С / ЧЕХОВ'].map(safeCsv).join(';'),
+ ...(doc.note?[['Комментарий к проекту',doc.note].map(safeCsv).join(';')]:[]),'',headers.map(safeCsv).join(';'),
  ...items.map(r=>[r.sku,r.product,r.vitebsk_free,r.forecast_qty,r.target_qty,r.need_qty,r.chekhov_qty,r.box_qty,r.approved_qty,r.cost_byn,r.forecast_source].map(safeCsv).join(';'))
  ];
  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
@@ -218,6 +219,10 @@ function installApprovalActions(data,tableHost){
  btn.dataset.vb360Approve='1';btn.className='primary';
  const ack=document.createElement('div');ack.style.cssText='font-size:11px;line-height:1.5;color:#325c80;flex-basis:100%';
  ack.textContent='Руководитель утверждает весь проект из '+Number(data.total||0)+' SKU, не только текущую страницу. Запись в 1С и Чехов не выполняется.';
+ const note=document.createElement('label');
+ note.textContent='Комментарий к проекту или причина корректировки';
+ const input=document.createElement('input');input.type='text';input.maxLength=300;
+ note.appendChild(input);
  btn.addEventListener('click',async()=>{
   if(!data.report_date||!data.vitebsk_stock_date)return alert('Нет подтверждённых дат источников 1С');
   const msg='Согласовать проект автозаказа по всем '+Number(data.total||0)+' SKU?\n'+
@@ -228,7 +233,7 @@ function installApprovalActions(data,tableHost){
   btn.disabled=true;btn.textContent='Проверяю и согласовываю…';
   try{
    const approval=await rpc('warehouse_vitebsk360_approve_order_v1',{
-    p_expected_cost_date:data.report_date,p_expected_stock_date:data.vitebsk_stock_date,p_note:'Согласовано руководителем в интерфейсе Витебск 360°'
+    p_expected_cost_date:data.report_date,p_expected_stock_date:data.vitebsk_stock_date,p_note:input.value.trim()||null
    });
    ack.textContent='✓ Проект согласован · '+approval.sku_count+' SKU · '+qty(approval.units)+' шт. · '+money(approval.cost_byn)+
     ' · №'+approval.approval_id+'. В 1С и Чехов ничего не отправлено.';
@@ -242,7 +247,7 @@ function installApprovalActions(data,tableHost){
    btn.textContent='✓ Повторить согласование';
   }finally{btn.disabled=false}
  });
- toolbar.appendChild(btn);
+ toolbar.append(note,btn);
  const a=state.approval;
  if(a?.approval_id&&a.stock_report_date===data.vitebsk_stock_date
      &&a.cost_report_date===data.report_date){

@@ -34,6 +34,11 @@ function css(){
  '#gps360-director-v1 .g-controls,#gps360-director-v1 .g-nav,#gps360-director-v1 .g-tabs{display:flex;gap:7px;align-items:end;flex-wrap:wrap}',
  '#gps360-director-v1 .g-nav{margin:11px 0 13px;align-items:center}',
  '#gps360-director-v1 .g-controls label{font-size:10px;font-weight:750;color:#6d7e93;display:flex;flex-direction:column;gap:4px}',
+ '#gps360-director-v1 .g-controls label[hidden]{display:none}',
+ '#gps360-director-v1 .g-day-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px;margin:12px 0}',
+ '#gps360-director-v1 .g-day-facts div{min-width:0;padding:10px;background:var(--bg,#f4f7fb);border-radius:8px}',
+ '#gps360-director-v1 .g-day-facts dt{color:var(--sub,#53657a);font-size:12px}',
+ '#gps360-director-v1 .g-day-facts dd{margin:4px 0 0;font-weight:650;font-variant-numeric:tabular-nums}',
  '#gps360-director-v1 select,#gps360-director-v1 input,#gps360-director-v1 textarea{border:1px solid #d7e0ec;border-radius:9px;background:var(--card,#fff);color:#263a57;padding:9px;font:inherit;font-size:11px;max-width:100%}',
  '#gps360-director-v1 input[type=date]{max-width:147px}',
  '#gps360-director-v1 textarea{width:100%;min-height:65px}',
@@ -159,7 +164,8 @@ function render(){
  '<button type="button" data-g360-export>Excel</button></div></div>'+
  '<div class="g-nav"><button type="button" data-g360-details="visits">Спорные ТТ</button>'+
  '<button type="button" data-g360-details="stops">Стоянки и решения</button>'+
- (data&&w.RESANTA_GPS_DAY_REVIEW_V1?'<button type="button" data-g360-show-days>Решение по дню</button>':'')+'</div>';
+ (data&&w.RESANTA_GPS_DAY_REVIEW_V1?'<button type="button" data-g360-show-days="all">Рабочие дни</button>'+
+  '<button type="button" data-g360-show-days="early">Ранние завершения</button>':'')+'</div>';
  if(notice)html+='<div class="'+(notice.startsWith('✓')?'g-brief':'g-warn')+'" role="status">'+esc(notice)+'</div>';
  if(!data){el.innerHTML=html+'<section class="g-box"><h3>Проверяю GPS-сводку…</h3><p class="g-muted">Данные берутся из сохранённых GPS-треков. Исходные данные не меняются.</p></section>';return true}
  html+='<div class="g-grid" id="g360-summary">'+
@@ -256,9 +262,9 @@ d.addEventListener('click',e=>{
  if(t.closest('[data-g360-load]')){clearTimeout(refreshTimer);load(true);return}
  if(t.closest('[data-g360-export]')){sync();w.RESANTA_GPS_DIRECTOR_REPORT_V236427?.downloadExcel?.();return}
  const man=t.closest('[data-g360-manager]');if(man){showDetails('visits',man.dataset.g360Manager);return}
- if(t.closest('[data-g360-show-days]')){
-  const reviews=root()?.querySelector('[data-g360-day-review] details');
-  if(reviews){reviews.open=true;reviews.scrollIntoView?.({behavior:'smooth',block:'start'});}
+ const days=t.closest('[data-g360-show-days]');if(days){
+  const reviews=root()?.querySelector('[data-g360-day-review]');
+  if(reviews)w.RESANTA_GPS_DAY_REVIEW_V1?.open(reviews,days.dataset.g360ShowDays==='early');
   return;
  }
  const dt=t.closest('[data-g360-details]');if(dt){showDetails(dt.dataset.g360Details,'all');return}
