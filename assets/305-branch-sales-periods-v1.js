@@ -2,6 +2,7 @@
  'use strict';
  const sessions = new WeakMap();
  const money = new Intl.NumberFormat('ru-RU', {minimumFractionDigits:2, maximumFractionDigits:2});
+ const whole = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
  const percent = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
  const isoDate = value => new Date(value).toISOString().slice(0, 10);
  const dateLabel = value => value.split('-').reverse().join('.');
@@ -69,11 +70,12 @@
   const length=Math.max(...periods.map(p=>p.field_months?.length||0));
   const columns=Array.from({length},(_,i)=>{
    const [first,second]=periods.map(p=>p.field_months?.[i]);
-   const cells=[first,second].map(month=>'<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong>'+esc(amount(month.field))+'</strong>':'—')+'</td>').join('');
+   const cells=[first,second].map(month=>'<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong title="'+
+    esc(amount(month.field))+'">'+(month.field==null?'—':esc(whole.format(month.field)))+'</strong>':'—')+'</td>').join('');
    const growth=first?.complete&&second?.complete?change(first.field,second.field):'—';
    return '<tr>'+cells+'<td>'+growth+'</td></tr>';
   }).join('');
-  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table" aria-label="Сравнение полевых продаж по месяцам"><thead><tr>'+headers+
+  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table" aria-label="Сравнение полевых продаж по месяцам"><caption>Оборот · BYN</caption><thead><tr>'+headers+
    '<th scope="col">Изменение</th></tr></thead><tbody>'+columns+'</tbody></table></div>';
  }
 

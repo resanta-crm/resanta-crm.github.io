@@ -580,6 +580,26 @@ function periodKpis(comparison){
  const loading={status:'loading'};
  kpiPeriods.set(key,loading);
  while(kpiPeriods.size>20)kpiPeriods.delete(kpiPeriods.keys().next().value);
+ if(w.RESANTA_BRANCH_SALES_PERIODS_V1){
+  void (async()=>{
+   try{
+    const {data,error}=await dbx().rpc('crm_sales_period_kpis_v1',{
+     p_months:months.map(month=>month+'-01'),p_manager:manager==='all'?null:manager
+    });
+    if(error)throw error;
+    if(data?.version!=='sales.period.kpis.1'||data.month_count!==months.length||!Array.isArray(data.plan?.months))
+     throw Error('Неполный ответ по АКБ и плану');
+    if(kpiPeriods.get(key)!==loading)return;
+    kpiPeriods.set(key,{status:'ready',at:Date.now(),plan:data.plan,
+     akb:comparison.one.selectedCount>months.length?null:data.akb,selectedCount:comparison.one.selectedCount});
+   }catch(error){
+    if(kpiPeriods.get(key)===loading)kpiPeriods.set(key,{status:'error',at:Date.now()});
+    console.warn('Sales period KPI',error);
+   }
+   if(active()==='sales'&&viewer()===actor&&$('s360-field-details')?.open)render();
+  })();
+  return loading;
+ }
  const read=async()=>{
   const responses=[];
   for(let i=0;i<months.length;i+=2){

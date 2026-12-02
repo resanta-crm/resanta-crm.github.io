@@ -32,3 +32,9 @@
 #page-falling.f360-installed > div:first-child > div:first-child:has(.page-title){display:none}
 
 #page-vip #vip-decliners-block{display:none!important}
+#page-vip .vip-sales-unit{color:var(--sub);font-size:.875rem;margin:0 0 .45rem}
+#page-vip .vip-sales-amount{font-variant-numeric:tabular-nums}
+#page-vip .vip-sales-change{font-variant-numeric:tabular-nums;font-weight:650}
+#page-vip .vip-sales-loss{background:var(--rb,#fef2f2);color:var(--r,#a61b29)}
+#page-vip .vip-sales-gain{background:var(--gb,#f0fdf4);color:var(--g,#166534)}
+#page-vip .vip-sales-breakdown{justify-content:flex-end;flex-wrap:wrap;text-align:right}
