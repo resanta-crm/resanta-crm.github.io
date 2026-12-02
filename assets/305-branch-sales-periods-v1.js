@@ -2,12 +2,20 @@
  'use strict';
  const sessions = new WeakMap();
  const money = new Intl.NumberFormat('ru-RU', {minimumFractionDigits:2, maximumFractionDigits:2});
+ const percent = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
  const isoDate = value => new Date(value).toISOString().slice(0, 10);
  const dateLabel = value => value.split('-').reverse().join('.');
  const rangeLabel = (from, to) => dateLabel(from) + ' — ' + dateLabel(to);
  const amount = value => value == null ? '—' : money.format(value) + ' BYN';
  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+ const change = (current,previous) => {
+  if(current==null||!(previous>0))return '—';
+  const delta=(current-previous)/previous,formatted=percent.format(delta);
+  return delta===0?formatted:
+   '<span class="'+(delta>0?'s360-positive':'s360-negative')+'" aria-label="'+
+   (delta>0?'Рост ':'Снижение ')+esc(formatted)+'">'+(delta>0?'↑ ':'↓ ')+esc(formatted)+'</span>';
+ };
 
  function renderResult(data) {
   const missing = data.periods.flatMap(period => period.missing || []);
@@ -30,11 +38,10 @@
   if(!data.include_triovist)return help;
   const [first,second]=data.periods;
   const comparable=first.full_months&&second.full_months&&first.months===second.months;
-  const percent=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1,signDisplay:'exceptZero'});
   const channels=[['Витебский филиал','total'],['Триовист','triovist'],['Полевые продажи','field']];
   const rows=channels.map(([label,key])=>{
    const current=first[key],previous=second[key];
-   const growth=comparable&&current!=null&&previous>0?percent.format((current-previous)/previous):'—';
+   const growth=comparable?change(current,previous):'—';
    return '<tr'+(key==='total'?' data-branch-total':'')+'><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
   }).join('');
   return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
@@ -58,14 +65,16 @@
   '<button type="button" class="s360-btn'+(primary?' primary':'')+'" '+attrs+'>'+esc(label)+'</button>';
  function renderMonthly(periods) {
   if(!periods.some(p=>p.field_months?.length))return '';
-  const headers=periods.map(p=>'<th>Период '+esc(p.pos)+' · '+esc(periodLabel([monthOf(p.from_date),monthOf(p.to_date)]))+'</th>').join('');
+  const headers=periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(periodLabel([monthOf(p.from_date),monthOf(p.to_date)]))+'</small></th>').join('');
   const length=Math.max(...periods.map(p=>p.field_months?.length||0));
-  const columns=Array.from({length},(_,i)=>'<tr>'+periods.map(p=>{
-   const month=p.field_months?.[i];
-   return '<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong>'+esc(amount(month.field))+'</strong>':'—')+'</td>';
-  }).join('')+'</tr>').join('');
-  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table"><thead><tr>'+headers+
-   '</tr></thead><tbody>'+columns+'</tbody></table></div>';
+  const columns=Array.from({length},(_,i)=>{
+   const [first,second]=periods.map(p=>p.field_months?.[i]);
+   const cells=[first,second].map(month=>'<td>'+(month?'<b>'+esc(monthLabel(month.month))+'</b><strong>'+esc(amount(month.field))+'</strong>':'—')+'</td>').join('');
+   const growth=first?.complete&&second?.complete?change(first.field,second.field):'—';
+   return '<tr>'+cells+'<td>'+growth+'</td></tr>';
+  }).join('');
+  return '<div class="s360-table-wrap"><table class="s360-table s360-branch-month-table" aria-label="Сравнение полевых продаж по месяцам"><thead><tr>'+headers+
+   '<th scope="col">Изменение</th></tr></thead><tbody>'+columns+'</tbody></table></div>';
  }
 
  function monthCalendar(dialog,maxMonth,onApply){
@@ -132,16 +141,26 @@
    button('По номенклатуре','data-branch-view="products" aria-pressed="false"')+'</div>'+
    '<div role="status" data-branch-status class="s360-muted"></div>'+
    '<div data-branch-overview><div data-branch-results></div>'+
+    '<details class="s360-field-months" data-branch-year hidden><summary>Продажи с начала года</summary><div data-branch-year-chart></div></details>'+
     '<details class="s360-field-months" hidden><summary>Детализация полевых продаж по месяцам</summary><div data-field-months></div></details></div>'+
    '<div data-branch-products hidden></div>';
   const $=selector=>host.querySelector(selector);
   const overview=$('[data-branch-overview]'),result=$('[data-branch-results]'),status=$('[data-branch-status]');
+  const annual=$('[data-branch-year]'),annualRoot=$('[data-branch-year-chart]');
   const products=$('[data-branch-products]'),dialog=$('dialog');
   const ranges=[...host.querySelectorAll('[data-branch-range]')],closed=$('[data-closed-month]');
   let calendarIndex=0;
   const calendar=monthCalendar(dialog,()=>monthOf(session.today),range=>{
    void load(readDates(session.selected.map((old,index)=>index===calendarIndex?range:old)));
   });
+  function showYear(){
+   const year=Number(session.periods?.[0]?.to_date?.slice(0,4)),label=annual.querySelector('summary');
+   annual.hidden=!year;
+   if(!year)return;
+   label.textContent='Продажи с начала года · '+year+' / '+(year-1);
+   if(annual.open&&session.view==='overview')w.RESANTA_YEAR_SALES_V1?.mount(annualRoot,year);
+  }
+  annual.addEventListener('toggle',showYear);
   function showView(view){
    session.view=view;
    for(const el of host.querySelectorAll('[data-branch-view]')){
@@ -152,6 +171,7 @@
    overview.hidden=view!=='overview';
    products.hidden=view!=='products';
    session.onView?.(view);
+   if(view==='overview')showYear();
    if(view==='products')w.RESANTA_SALES_NOMENCLATURE_V1?.mount(products,{actor,db,manager:session.manager,periods:session.periods});
   }
   function readDates(selected){
@@ -180,7 +200,8 @@
     closed.disabled=false;
     result.innerHTML=renderResult(data);
     $('[data-field-months]').innerHTML=renderMonthly(data.periods);
-    $('.s360-field-months').hidden=!$('[data-field-months]').firstElementChild;
+    $('[data-field-months]').parentElement.hidden=!$('[data-field-months]').firstElementChild;
+    showYear();
     status.textContent='';
     session.onPeriods?.(data.periods);
     if(session.view==='products')showView('products');
@@ -195,7 +216,7 @@
    // Keep the period when switching managers, but wipe results from the previous scope immediately.
    result.replaceChildren();
    $('[data-field-months]').replaceChildren();
-   $('.s360-field-months').hidden=true;
+   $('[data-field-months]').parentElement.hidden=true;
    const args=session.periods?dateArgs(session.periods):null;
    if(session.view==='products')w.RESANTA_SALES_NOMENCLATURE_V1?.mount(products,{actor,db,manager:session.manager,periods:null});
    return load(args);

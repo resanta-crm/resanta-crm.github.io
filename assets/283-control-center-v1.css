@@ -93,7 +93,7 @@
 /* Home-only presentation candidate: existing data, routing and calculations stay intact. */
 #control-center-v1 .cc-metrics{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
 #control-center-v1 .cc-plan{gap:10px;border-color:#b7cbe7;background:var(--card,#fff)}
-#control-center-v1 .cc-metrics .cc-stat{grid-template-rows:minmax(2em,auto) minmax(2.2rem,auto) 1.4em;align-items:center;text-align:center;gap:4px}
+#control-center-v1 .cc-metrics .cc-stat{grid-template-rows:minmax(2em,auto) minmax(2.2rem,auto);align-items:center;text-align:center;gap:4px}
 #control-center-v1 .cc-metrics .cc-stat strong{font-size:clamp(20px,1.8vw,28px);line-height:1.2;letter-spacing:-.4px}
 #control-center-v1 .cc-plan .cc-plan-percent{color:var(--a,#185fa5)}
 #control-center-v1 .cc-stat>span,#control-center-v1 .cc-stat small,#control-center-v1 .cc-muted{font-size:14px}
@@ -122,8 +122,10 @@
 #control-center-v1 .cc-help-content .cc-sources{margin-top:18px}
 @media(max-width:760px){#control-center-v1 .cc-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#control-center-v1 .cc-plan .cc-plan-percent{font-size:44px}#control-center-v1 .cc-plan .cc-plan-unknown{font-size:28px}#control-center-v1 .cc-home-help>summary{position:static;width:max-content;margin-left:auto}#control-center-v1 .cc-help-content{position:static;width:auto;max-height:none;margin-top:12px}}
 @media(max-width:560px){#control-center-v1 .cc-route-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}#control-center-v1 .cc-route-metrics>div{padding:8px}#control-center-v1 .cc-route-metrics span{font-size:12px}#control-center-v1 .cc-route-metrics strong{font-size:20px}}
-#control-center-v1 .cc-year-panel{margin-bottom:16px}
-#control-center-v1 .cc-sales-plan{margin-bottom:16px}
+#control-center-v1 .cc-sales-caption{display:flex;align-items:baseline;gap:12px;margin:0 0 8px}
+#control-center-v1 .cc-work-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#control-center-v1 .cc-sales-plan>summary{font-size:15px;font-weight:600}
+#control-center-v1 .cc-sales-plan[open]>summary{margin-bottom:12px}
 #control-center-v1 .cc-sales-detail{margin-top:16px;border-top:1px solid var(--border);padding-top:12px}
 #control-center-v1 .cc-sales-detail>summary{cursor:pointer;color:var(--a,#315cb6);font-size:16px;font-weight:600;min-height:44px}
 #control-center-v1 .cc-sales-detail .cc-btn{margin-top:12px}

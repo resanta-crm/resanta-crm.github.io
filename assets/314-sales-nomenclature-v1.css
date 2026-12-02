@@ -39,8 +39,11 @@
 #sales360-root .s360-plan-values{margin:.65rem 0 0;display:grid;row-gap:.35rem}
 #sales360-root .s360-plan-values div{display:flex;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 #sales360-root .s360-plan-values dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}
-#sales360-root .s360-branch-month-table td b{display:block;color:var(--sub);font-size:15px}
-#sales360-root .s360-branch-month-table td strong{display:block;font-size:clamp(16px,1.7vw,23px);font-variant-numeric:tabular-nums}
+#sales360-root .s360-branch-month-table{width:100%;min-width:0;table-layout:fixed;font-variant-numeric:tabular-nums}
+#sales360-root .s360-branch-month-table :is(td,th){text-align:right;white-space:normal;overflow-wrap:anywhere}
+#sales360-root .s360-branch-month-table :is(small,td b){display:block;color:var(--sub);font-size:.875rem}
+#sales360-root .s360-branch-month-table td strong{display:block;font-size:clamp(.875rem,1.7vw,1.25rem)}
+#sales360-root .s360-branch-month-table :is(th,td):last-child{width:24%}
 #sales360-root .s360-compare-card>span{display:block;font-size:15px;line-height:1.4}
 #sales360-root .s360-client-periods{margin-bottom:12px}
 

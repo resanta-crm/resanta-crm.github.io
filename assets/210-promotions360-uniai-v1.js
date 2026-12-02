@@ -9,6 +9,7 @@ const state={loaded:false,loading:false,enabled:null,showLegacy:false,data:null,
  mode:'active',manager:'all',search:'',selected:null,photos:[],photosLoaded:false,photoError:''};
 const rootId='promotions360-root';
 let dismissHelp=()=>{};
+let listPosition=null,photoButton=null,photoRequest=0;
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const str=x=>String(x??'');
 const num=x=>Number.isFinite(Number(x))?Number(x):0;
@@ -50,11 +51,12 @@ function prepare(){
  if(!root){root=document.createElement('div');root.id=rootId;page.prepend(root)}
  if(!el('promo360-css')){
   const l=document.createElement('link');l.id='promo360-css';l.rel='stylesheet';
-  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-sales-chart3&layout=20261130&help=20261130&verifiedPeriods=20261130';document.head.appendChild(l)
+  l.href='./assets/211-promotions360-uniai-v1.css?v=20261112-sales-chart3&layout=20261130&help=20261130&verifiedPeriods=20261130&videoAudit=20261202-1';document.head.appendChild(l)
  }
  return root;
 }
 function legacy(){
+ closePhoto();
  state.showLegacy=true;
  const page=view();page?.classList.remove('p360-active');page?.classList.add('p360-legacy');
  const root=el(rootId);if(root)root.hidden=true;
@@ -269,7 +271,7 @@ function detail(){
  return '<div class="p360-detail" id="p360-detail-panel"><div class="p360-detail-top"><div>'+
  '<div class="p360-detail-heading"><h3>'+esc(p.title)+'</h3>'+salesHelp(p,q.text)+'</div><div class="p360-muted">'+esc(p.client_name)+
  ' · '+fmtDate(p.start_date)+'–'+fmtDate(p.end_date)+'</div></div>'+
- '<button class="p360-btn" data-p360-close>← К списку акций</button></div>'+
+ '<button type="button" class="p360-btn" data-p360-close>← Назад к акциям</button></div>'+
  actionCard(p)+effectiveness(p)+'<div class="p360-panel p360-history">'+
  '<h4>Артикулы в акции · '+num(p.sku_count)+'</h4>'+
  (rows(p.items).length?promotionItems(p.items):'<div class="p360-muted">Точный каталог SKU нужно подтвердить.</div>')+
@@ -321,9 +323,47 @@ async function loadPhotos(id){
  state.photos=rows(data);state.photosLoaded=true;if(el('p360-photoarea'))renderPhotos();
 }
 function selectPromo(id){
+ if(!state.selected){
+  const scrollers=[];
+  for(let node=el(rootId);node;node=node.parentElement){
+   if(node!==document.scrollingElement&&node.scrollHeight>node.clientHeight)scrollers.push([node,node.scrollTop]);
+  }
+  listPosition={id,scrollers,top:document.scrollingElement?.scrollTop||0};
+ }
+ closePhoto();
  state.selected=id;state.photos=[];state.photosLoaded=false;state.photoError='';
  draw();
- el(rootId)?.scrollIntoView({behavior:'smooth',block:'start'});
+ el('p360-detail-panel')?.scrollIntoView({block:'start'});
+ el(rootId)?.querySelector('[data-p360-close]')?.focus({preventScroll:true});
+}
+function closePhoto(){
+ photoRequest++;
+ const box=el('p360-lightbox');
+ if(!box)return false;
+ box.remove();
+ const button=photoButton;
+ photoButton=null;
+ if(button?.isConnected)button.focus({preventScroll:true});
+ return true;
+}
+function backToList(){
+ if(!state.selected)return false;
+ closePhoto();
+ const position=listPosition;
+ listPosition=null;
+ state.selected=null;state.photos=[];state.photosLoaded=false;state.photoError='';
+ draw();
+ if(position){
+  for(const [node,top] of position.scrollers)node.scrollTop=top;
+  if(document.scrollingElement)document.scrollingElement.scrollTop=position.top;
+  const item=[...(el(rootId)?.querySelectorAll('[data-p360-detail]')||[])].find(button=>button.dataset.p360Detail===position.id);
+  item?.focus({preventScroll:true});
+ }
+ return true;
+}
+function goBack(){
+ if(!isActive())return false;
+ return closePhoto()||(state.showLegacy?state.enabled===true&&(restore(),true):backToList());
 }
 async function refresh(){
  if(state.loading)return;
@@ -350,28 +390,38 @@ function render(){
 function openMode(mode){
  if(!isActive()||state.showLegacy||state.enabled!==true||!modes.some(([key])=>key===mode))return false;
  if(state.mode===mode&&state.loaded&&!state.selected)return true;
+ closePhoto();listPosition=null;
  state.mode=mode;state.selected=null;state.loaded=false;
  void refresh();
  return true;
 }
-async function photoViewer(id){
- const row=rows(state.photos).find(x=>x.id===id);if(!row)return;
- const signed=await client().storage.from('promotion-photos').createSignedUrl(row.storage_path,600);
- if(signed.error||!signed.data?.signedUrl)return alert('Нет доступа к оригиналу фото');
- el('p360-lightbox')?.remove();
- const box=document.createElement('div');box.id='p360-lightbox';box.className='p360-lightbox';
- box.innerHTML='<div class="toolbar">Фото акции · '+esc(row.stage||'')+' <div><button data-p360-zout>−</button> <button data-p360-zin>+</button> <button data-p360-lightclose>Закрыть ×</button></div></div><div class="stage" id="p360-stage"><img id="p360-original" alt="Фото акции, оригинал" draggable="false"></div>';
+async function photoViewer(button){
+ const row=rows(state.photos).find(x=>x.id===button.dataset.p360Photo);if(!row)return;
+ closePhoto();
+ const promo=state.selected,request=++photoRequest;
+ let signed;
+ try{signed=await client().storage.from('promotion-photos').createSignedUrl(row.storage_path,600);}catch(_){}
+ if(request!==photoRequest||promo!==state.selected||state.showLegacy||!isActive())return;
+ if(signed?.error||!signed?.data?.signedUrl){alert('Нет доступа к оригиналу фото');return;}
+ photoButton=button;
+ const box=document.createElement('dialog');box.id='p360-lightbox';box.className='p360-lightbox';
+ box.setAttribute('aria-labelledby','p360-photo-title');
+ box.innerHTML='<div class="toolbar"><strong id="p360-photo-title">Фото акции · '+esc(stageLabel[row.stage]||'Фото')+'</strong><div><button type="button" data-p360-zout aria-label="Уменьшить фото">−</button> <button type="button" data-p360-zin aria-label="Увеличить фото">+</button> <button type="button" data-p360-lightclose autofocus>Назад к акции</button></div></div><div class="stage" id="p360-stage"><img id="p360-original" alt="Фото акции, оригинал" draggable="false"></div>';
  document.body.appendChild(box);
+ if(typeof box.showModal==='function')box.showModal();
+ else box.setAttribute('open','');
+ box.addEventListener('cancel',e=>{e.preventDefault();closePhoto();});
  const img=el('p360-original');img.src=signed.data.signedUrl;
  let scale=1,x=0,y=0,point=null;
  const update=()=>img.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
  const zoom=delta=>{scale=Math.max(1,Math.min(8,scale*delta));if(scale===1){x=0;y=0}update()};
  box.querySelector('[data-p360-zin]').onclick=()=>zoom(1.3);
  box.querySelector('[data-p360-zout]').onclick=()=>zoom(1/1.3);
- box.querySelector('[data-p360-lightclose]').onclick=()=>box.remove();
+ box.querySelector('[data-p360-lightclose]').onclick=closePhoto;
+ box.querySelector('[data-p360-lightclose]').focus({preventScroll:true});
  const stage=el('p360-stage');
  stage.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2)},{passive:false});
- stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);point={x:e.clientX,y:e.clientY}});
+ stage.addEventListener('pointerdown',e=>{stage.setPointerCapture?.(e.pointerId);point={x:e.clientX,y:e.clientY}});
  stage.addEventListener('pointermove',e=>{if(!point||scale===1)return;x+=e.clientX-point.x;y+=e.clientY-point.y;point={x:e.clientX,y:e.clientY};update()});
  ['pointerup','pointercancel'].forEach(e=>stage.addEventListener(e,()=>point=null));
 }
@@ -385,13 +435,12 @@ document.addEventListener('click',e=>{
  if(e.target.closest?.('[data-p360-budgets]')){if(typeof goPage==='function')goPage('budgets','Бюджеты');return}
  const operate=e.target.closest?.('[data-p360-operate]');if(operate){if(typeof openPromotionDetail==='function')openPromotionDetail(operate.dataset.p360Operate);else alert('Карточка согласований недоступна');return}
  if(e.target.closest?.('[data-p360-back]')){restore();return}
- if(e.target.closest?.('[data-p360-close]')){state.selected=null;state.photos=[];state.photosLoaded=false;draw();return}
+ if(e.target.closest?.('[data-p360-close]')){backToList();return}
  if(e.target.closest?.('[data-p360-photos]')){loadPhotos(state.selected);return}
- const photo=e.target.closest?.('[data-p360-photo]');if(photo){photoViewer(photo.dataset.p360Photo);return}
- if(e.target.closest?.('[data-p360-lightclose]'))el('p360-lightbox')?.remove();
+ const photo=e.target.closest?.('[data-p360-photo]');if(photo){photoViewer(photo);return}
 });
 document.addEventListener('change',e=>{
- if(e.target.id==='p360-mode'){state.mode=e.target.value;state.loaded=false;state.manager='all';state.selected=null;refresh()}
+ if(e.target.id==='p360-mode'){closePhoto();listPosition=null;state.mode=e.target.value;state.loaded=false;state.manager='all';state.selected=null;refresh()}
  if(e.target.id==='p360-manager'){state.manager=e.target.value;draw()}
 });
 document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
@@ -404,7 +453,14 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
  const count=el('p360-list-count');if(count)count.textContent=data.length;}
  holder.focus();holder.setSelectionRange(start,start)} }
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();el('p360-lightbox')?.remove();}});
-window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,openMode,bindSalesHelp,
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();if(closePhoto())e.preventDefault();}});
+// Handle the two promotion screens before the app-level mobile back handler.
+window.addEventListener?.('popstate',event=>{
+ if(!el('p360-lightbox')&&document.querySelector('.modal-bg.open'))return;
+ if(!goBack())return;
+ event.stopImmediatePropagation();
+ window.history.pushState({crm:true},'');
+},true);
+window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,openMode,goBack,bindSalesHelp,
  earlyShipments,effectiveness,promotionItems,formatMonths,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
 })();
