@@ -72,9 +72,14 @@ test('colloquial requests can navigate without a predefined verb',async()=>{
 });
 test('where-to questions about the outside world are not forced to open CRM',async()=>{
  const f=fixture([message('chat','Фильм можно искать по названию в каталоге кинотеатра.')]);
- Object.assign(f.opts,{question:'Где мне посмотреть этот фильм?',memory:{workspace_v1:true}});
+ Object.assign(f.opts,{question:'Где мне посмотреть документальный фильм о пингвинах и как его искать?',
+  memory:{workspace_v1:true,domain:'gps'},
+  history:[{role:'user',content:'Мне бы на экран, где виден GPS-трек поездок и стоянок менеджеров.'},
+   {role:'assistant',content:'Открыла раздел «GPS-контроль».'}]});
  assert.equal((await runToolCore(f.opts)).kind,'chat');
  assert.equal(f.requests[0].tool_choice,'auto');
+ assert.match(f.requests[0].input[0].content,/На обычный вопрос отвечай сразу по существу/);
+ assert.match(f.requests[0].input[0].content,/прежний экран|предыдущий экран/);
  assert.deepEqual(f.reads,[]);
 });
 test('a retail count goes directly to shelf reconciliation, while warehouse inventory stays separate',async()=>{
