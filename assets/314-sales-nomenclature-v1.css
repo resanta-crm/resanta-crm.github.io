@@ -15,8 +15,12 @@
 .s360-month-grid .s360-btn { padding:.65rem .3rem; min-width:0; }
 .s360-month-grid [aria-pressed="true"]:not(.primary) { background:#e8f2fb; border-color:#aac6e1; }
 .s360-sales-views { margin:1rem 0; }
-.s360-field-months, .s360-nom-catalog { margin:.85rem 0; }
+.s360-field-months, .s360-nom-catalog, .s360-nom-stock { margin:.85rem 0; }
 .s360-field-months > summary, .s360-nom-catalog > summary, #s360-field-details > summary { cursor:pointer; color:var(--a,#185FA5); font-weight:650; }
+.s360-nom-stock summary{cursor:pointer;color:var(--a,#185fa5);font-weight:650}
+.s360-stock-signal{padding:.75rem 0;border-bottom:1px solid var(--border,#dce4ee)}
+.s360-stock-signal ul{display:grid;gap:.45rem;padding-left:1.25rem}
+.s360-stock-signal li>span{display:inline-block;margin:.35rem 0 .35rem .45rem}
 .s360-nom-panel { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; min-width:0; }
 .s360-nom-panel h3 { margin:0; }
 .s360-nom-filters > label { flex:1 1 12rem; min-width:0; }

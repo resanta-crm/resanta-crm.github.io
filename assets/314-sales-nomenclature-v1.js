@@ -16,13 +16,15 @@
  function mount(host,{actor,db,manager,periods}){
   const prior=sessions.get(host);
   if(prior?.actor===actor){
-   const changed=prior.manager!==manager||periodKey(prior.periods)!==periodKey(periods);
+   const managerChanged=prior.manager!==manager;
+   const changed=managerChanged||periodKey(prior.periods)!==periodKey(periods);
    prior.manager=manager;prior.periods=periods;
    if(changed)prior.reloadReport(true);
+   if(managerChanged||Date.now()-prior.signalsAt>180000)void prior.reloadSignals();
    return;
   }
   const state={actor,manager,periods,groups:[],catalog:[],catalogCount:0,catalogOffset:0,catalogRequest:0,category:'',subgroup:'',
-   search:'',sku:null,view:'items',offset:0,report:null,request:0};
+   search:'',sku:null,view:'items',offset:0,report:null,request:0,signalRequest:0,signalsAt:0};
   sessions.set(host,state);
   host.innerHTML='<section class="s360-nom-panel"><h3>Продажи по номенклатуре</h3>'+
    '<form class="s360-nom-filters"><label>Группа прайса<select data-nom-category></select></label>'+
@@ -30,6 +32,8 @@
    '<label>Артикул или наименование<input type="search" maxlength="120" data-nom-search placeholder="Например, 67/4/1 или конвектор"></label>'+
    '<button class="s360-btn primary" type="submit">Найти</button></form>'+
    '<div data-nom-selected></div>'+
+   '<details class="s360-nom-stock"><summary data-nom-stock-title>Снова в наличии на складе Витебска</summary>'+
+    '<div data-nom-stock role="status"></div></details>'+
    '<details class="s360-nom-catalog"><summary>Выбрать артикул из прайса</summary><div data-nom-catalog></div></details>'+
    '<div class="s360-tabs s360-nom-tabs" aria-label="Разрез номенклатуры">'+
     button('Товары','items','aria-pressed="true"',true)+button('Клиенты','clients','aria-pressed="false"')+'</div>'+
@@ -37,9 +41,36 @@
   const $=selector=>host.querySelector(selector);
   const selects=[$('[data-nom-category]'),$('[data-nom-subgroup]')];
   const catalog=$('[data-nom-catalog]'),report=$('[data-nom-report]');
+  const signals=$('[data-nom-stock]'),stockTitle=$('[data-nom-stock-title]');
   const matches=()=>sessions.get(host)===state;
   const canReport=()=>state.category||state.subgroup||state.sku||state.search;
   const scope=()=>({p_category:state.category||null,p_subgroup:state.subgroup||null,p_search:state.search});
+  async function reloadSignals(){
+   const serial=++state.signalRequest;
+   state.signalsAt=Date.now();
+   stockTitle.textContent='Снова в наличии на складе Витебска';
+   signals.textContent='Проверяю складские выгрузки…';
+   try{
+    const {data,error}=await db.rpc('crm_sales_stock_return_signals_v1',{p_manager:state.manager});
+    if(error)throw error;
+    if(!matches()||serial!==state.signalRequest)return;
+    if(data?.version!=='stock.return.signals.1'||!Array.isArray(data.items))throw Error('Неполный ответ склада');
+    const items=data.items;
+    if(items.length)stockTitle.textContent+=' · '+items.length;
+    signals.innerHTML=items.length?items.map(item=>
+     '<article class="s360-stock-signal"><b>'+esc(item.sku)+' · '+esc(item.product)+'</b><p class="s360-muted">'+
+     'Вернулся '+esc(date(item.returned_on))+' · Свободно '+esc(units(item.qty_avail))+' · Не было по данным выгрузок с '+esc(date(item.returned_after))+'</p>'+
+     (item.clients.length?'<details><summary>Кто покупал</summary><ul>'+item.clients.map(client=>
+      '<li>'+button(client.name,'stock-client','data-stock-client="'+esc(client.id)+'"')+' <span>'+
+      esc(units(client.units))+' · '+esc(date(client.first_month).slice(3))+' — '+esc(date(client.last_month).slice(3))+'</span></li>').join('')+'</ul></details>':
+      '<p class="s360-muted">У доступных вам клиентов отгрузок этого артикула за 12 месяцев не найдено.</p>')+'</article>').join(''):
+     data.source_date&&data.source_date===data.observed_on?
+      '<p class="s360-muted">По выгрузкам пока нет подтверждённых возвратов после отсутствия более трёх месяцев.</p>':
+      '<p class="s360-muted">Нет свежей сверенной выгрузки склада.</p>';
+   }catch(_){
+    if(matches()&&serial===state.signalRequest)signals.innerHTML='<p>Не удалось проверить наличие. '+button('Повторить','stock-retry')+'</p>';
+   }
+  }
   function updateFilters(){
    selects[0].innerHTML='<option value="">Все группы</option>'+state.groups.map(x=>option(x.category,state.category)).join('');
    const groups=state.category?state.groups.filter(x=>x.category===state.category):state.groups;
@@ -126,6 +157,7 @@
    }
   }
   state.reloadReport=loadReport;
+  state.reloadSignals=reloadSignals;
   $('form').addEventListener('submit',event=>{
    event.preventDefault();
    state.search=$('[data-nom-search]').value.trim();
@@ -143,7 +175,9 @@
    const el=event.target.closest('[data-sku-action]');
    if(!el)return;
    const action=el.dataset.skuAction;
-   if(action==='items'||action==='clients'){state.view=action;void loadReport(true);}
+   if(action==='stock-retry'){void reloadSignals();}
+   else if(action==='stock-client'){w.openClient?.(el.dataset.stockClient);}
+   else if(action==='items'||action==='clients'){state.view=action;void loadReport(true);}
    else if(action==='clear'){state.sku=null;state.view='items';void loadReport(true);}
    else if(action==='catalog-sku'||action==='report-sku'){
     state.sku=(action==='catalog-sku'?state.catalog:state.report?.items)?.[Number(el.dataset.nomIndex)];
@@ -157,7 +191,7 @@
    }
   };
   updateFilters();
-  void loadCatalog();void loadReport();
+  void loadCatalog();void loadReport();void reloadSignals();
  }
  w.RESANTA_SALES_NOMENCLATURE_V1={mount};
 })(window);
