@@ -54,6 +54,14 @@ test('current approval, payment and document rights stay in original server RPCs
  assert.doesNotMatch(sql,/create\s+policy|grant\s+select\s+on/i);
 });
 
+test('carrier cards expose the ratio independently of hidden invoice columns on phones',()=>{
+ const summary=source.slice(source.indexOf('async function loadTransportSummary'),source.indexOf('async function loadTransportRows'));
+ assert.match(summary,/<article class="pr-transport-carrier">/);
+ assert.match(summary,/Доля расхода <strong/);
+ assert.match(summary,/transportMark\(c\)/);
+ assert.doesNotMatch(summary,/class="pr-table"|<td/);
+});
+
 const executorSource=readFileSync(new URL('../assets/76-payment-executor-only-v23692.js',import.meta.url),'utf8');
 const core=readFileSync(new URL('../assets/01-crm-core.js',import.meta.url),'utf8');
 const {parseHTML}=await import(process.env.CRM_DOM_MODULE||'linkedom');

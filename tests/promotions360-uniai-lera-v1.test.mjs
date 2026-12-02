@@ -87,6 +87,12 @@ test("video regression: old screen is never mixed into director dashboard and re
  assert.match(ui,/stageLabel\[p\.stage\]/);
  assert.match(ui,/selected\?detail\(\):/);
 });
+test('promotion photo Back is handled before the generic mobile exit prompt',()=>{
+ const first=html.indexOf('<script defer src="./assets/210-promotions360-uniai-v1.js');
+ const coreScript=html.indexOf('<script defer src="./assets/01-crm-core.js');
+ assert.ok(first>=0&&coreScript>first);
+ assert.match(ui,/if\(!goBack\(\)\)return;\s*event\.stopImmediatePropagation\(\)/);
+});
 
 test('the overview has readable numbers without the briefing and redundant labels',()=>{
  for(const text of ['Акций из CRM','Заявленные планы','Не факт затрат','Только точные данные',
