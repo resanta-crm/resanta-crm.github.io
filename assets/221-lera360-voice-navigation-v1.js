@@ -300,6 +300,26 @@ function run(request,ui,who,token){
 }
 
 const step=(selector,kind,options={})=>({selector,kind,...options});
+const paymentDue={
+ ...menuByPage.get('payment-registry'),
+ title:'Счета к оплате',
+ steps:[step('#pr-status-filter','input',{fill(select){
+  if(!Array.from(select.options||[]).some(option=>option.value==='approved'))return false;
+  select.value='approved';
+  if(select.value!=='approved')return false;
+  const ChangeEvent=root.Event||(typeof Event==='function'?Event:null);
+  if(!ChangeEvent)return false;
+  select.dispatchEvent(new ChangeEvent('change',{bubbles:true}));
+ }})]
+};
+const paymentNavigation=/^(?:(?:подскажи|скажи|пожалуйста)[,\s]+)?(?:открой|покажи|выведи|перейди|перекинь|перебрось|отведи|проведи|где\s+(?:(?:мне|можно)\s+)?(?:найти|открыть|увидеть|посмотреть)|куда\s+(?:(?:мне|можно)\s+)?(?:зайти|нажать|перейти)|хочу\s+(?:открыть|посмотреть))(?:[,\s]|$)/u;
+const awaitingPayment=/счет(?:а|ам|ов|ах)?(?:\s+к\s+оплате|[,\s]+(?:которые\s+)?(?:все\s+)?(?:еще\s+|пока\s+)?(?:ждут\s+(?:нашей\s+)?оплаты|нам\s+(?:надо|нужно)\s+оплатить|мы\s+(?:еще\s+|пока\s+)?не\s+оплатили))(?:[,\s]|$)/u;
+function paymentListRequest(question){
+ if(!paymentNavigation.test(question)||!awaitingPayment.test(question)||
+    /(?:^|[,\s])(?:сколько|задолженност[ьи]|должники|клиент[а-я]*\s+(?:нам\s+)?долж[а-я]*)(?:[,.!?\s]|$)/u.test(question)||
+    /\s+(?:и|затем)\s+(?:скажи|посчитай|создай|оплати|согласуй|отметь|утверди|отправь)\s/u.test(question))return null;
+ return {target:paymentDue,reply:'Открыла «Безналичную оплату» с фильтром «К оплате».'};
+}
 function lookup(question){
  const q=normalize(question);
  return submenus.find(target=>target.words.test(q))||menus.find(target=>target.words.test(q))||null;
@@ -506,7 +526,7 @@ root.crmAI360NavigateV1=function navigation(text,ui){
  if(!q)return false;
  const token=++sequence;
  const help=q.match(helpPrefix);
- const request=help?null:findRequest(raw)||draftRequest(raw)||guideRequest(q)||navigateRequest(q);
+ const request=help?null:paymentListRequest(q)||findRequest(raw)||draftRequest(raw)||guideRequest(q)||navigateRequest(q);
  if(!help&&!request)return false;
  const who=actor();
  if(!who){say(ui,'Для этой команды сначала войди в CRM.');return true;}

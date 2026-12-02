@@ -281,6 +281,38 @@ test('payment command fills an empty form without submitting or modifying a draf
  assert.deepEqual(f.opened,['payment-registry']);
 });
 
+test('colloquial requests open the actual payable invoices filter while totals stay analytical',()=>{
+ const f=commandFixture();
+ f.addPage('payment-registry');
+ const status=f.addControl('payment-registry','#pr-status-filter',{
+  options:[{value:''},{value:'approved'},{value:'paid'}]
+ });
+ for(const question of [
+  'Лера, перекинь меня к счетам, которые ещё ждут оплаты.',
+  'Где можно найти счета, которые нам нужно оплатить?',
+  'Покажи счета к оплате'
+ ]){
+  status.value='paid';
+  assert.equal(f.submit(question),true);
+  assert.equal(status.value,'approved');
+  assert.match(f.answers.at(-1),/с фильтром «К оплате»/);
+ }
+ assert.deepEqual(f.opened,['payment-registry']);
+ assert.deepEqual(f.inputEvents,['change','change','change']);
+ for(const question of [
+  'Покажи, сколько счетов к оплате',
+  'Покажи счета, которые ещё не оплатили клиенты',
+  'Выведи счета к оплате и скажи их сумму'
+ ])assert.equal(f.submit(question),false);
+ assert.deepEqual(f.inputEvents,['change','change','change']);
+ const staff=commandFixture('manager');
+ staff.addPage('payment-registry',{hidden:true});
+ assert.equal(staff.submit('Покажи счета к оплате'),true);
+ assert.match(staff.answers.at(-1),/недоступен/);
+ assert.deepEqual(staff.opened,[]);
+ assert.deepEqual(staff.inputEvents,[]);
+});
+
 test('promotion voice tab confirms only when the selected view has loaded',()=>{
  const f=commandFixture();
  f.addPage('promotions');
