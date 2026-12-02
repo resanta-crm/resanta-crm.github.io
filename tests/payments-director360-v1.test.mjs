@@ -18,6 +18,7 @@ const rows=[
 ];
 
 function load(){
+ const receipts=[...rows];
  const listeners={},nodes={},events={};
  const cls=()=>({add(){},toggle(){},remove(){}});
  const parent={insertBefore(node){nodes[node.id]=node;}};
@@ -27,7 +28,11 @@ function load(){
  nodes['payments-manager']={value:'all',disabled:false,options:[{value:'all',textContent:'Все менеджеры',disabled:false},
   {value:'Ачинович',textContent:'Ачинович',disabled:false},{value:'Руднев',textContent:'Руднев',disabled:false},{value:'Шкуран',textContent:'Шкуран',disabled:false}]};
  nodes['payments-month']={value:'2026-11'};
- nodes['payments-period']={value:'all'};
+ nodes['payments-period']={value:'all',options:[],insertBefore(option,target){
+  const pos=this.options.indexOf(target);
+  this.options.splice(pos<0?this.options.length:pos,0,option);
+  option.parentNode=this;
+ }};
  nodes['payments-search']={value:''};
  const document={
   readyState:'complete',head:{appendChild(node){nodes[node.id]=node;}},
@@ -38,14 +43,19 @@ function load(){
  };
  let oldCalls=0;
  const window={
-  renderPayments(){oldCalls++},
+  renderPayments(){
+   oldCalls++;
+   const filter=nodes['payments-period'],old=filter.value;
+   filter.options=[...new Set(['all',...receipts.map(r=>r.period_start+'|'+r.period_end)])].map(value=>({value,parentNode:filter}));
+   filter.value=filter.options.some(o=>o.value===old)?old:'all';
+  },
   openClient(id){events.clientOpened=id}
  };
  const initial=JSON.stringify(rows);
- const context={window,document,console,Date,Intl,Map,Set,Number,Array,String,Math,allCashReceipts:rows};
+ const context={window,document,console,Date,Intl,Map,Set,Number,Array,String,Math,TODAY:'2026-12-02',allCashReceipts:receipts};
  vm.runInNewContext(src,context,{filename:'payments360.js'});
  window.renderPayments();
- return{window,nodes,events,original:initial,getCalls:()=>oldCalls};
+ return{window,nodes,events,receipts,original:initial,getCalls:()=>oldCalls};
 }
 
 test('payments 360 is optional, registered last, keeps original receipts/filters/export',()=>{
@@ -115,4 +125,19 @@ test('unloaded December is distinct from an empty confirmed November selection',
  f.window.renderPayments();
  assert.match(root.innerHTML,/Поступило<\/small><strong>0,00 BYN<\/strong>/);
  assert.doesNotMatch(root.innerHTML,/Отчёт 1С ещё не загружен/);
+});
+
+test('December report can be selected before import and stays selected after it arrives',()=>{
+ const f=load(),period=f.nodes['payments-period'];
+ f.nodes['payments-month'].value='2026-12';
+ assert.equal(period.options.find(o=>o.value==='month:2026-12')?.textContent,'декабрь 2026 г. · ожидается отчёт 1С');
+ period.value='month:2026-12';
+ f.window.renderPayments();
+ assert.equal(period.value,'month:2026-12');
+ assert.match(f.nodes['payments360-director-v1'].innerHTML,/Отчёт 1С ещё не загружен/);
+ f.receipts.push({...rows[0],document_at:'2026-12-02',period_start:'2026-12-01',period_end:'2026-12-31'});
+ f.window.renderPayments();
+ assert.equal(period.value,'month:2026-12');
+ assert.equal(period.options.find(o=>o.value===period.value)?.textContent,'декабрь 2026 г.');
+ assert.match(f.nodes['payments360-director-v1'].innerHTML,/105,25 BYN/);
 });

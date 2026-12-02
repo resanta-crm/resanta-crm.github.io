@@ -50,7 +50,7 @@ test('late authenticated response cannot populate the next login',async()=>{
  let finish;const f=fixture({rpc:()=>new Promise(r=>finish=r)});await flush();f.ctx.currentUser={id:'logged-out'};f.ctx.currentProfile={};finish({data:{version:'clients.unified.1',rows:[{name:'secret'}]}});await flush();assert.doesNotMatch(f.document.body.textContent,/secret/);
 });
 test('annual UI: exact closed months, incomplete exclusion, missing month gap, expansion and month detail',async()=>{
- const f=fixture();await flush();vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);f.ctx.RESANTA_YEAR_SALES_V1.mount(f.document.getElementById('cc-year-chart'),2026);await flush();
+ const f=fixture();await flush();vm.runInContext(read('assets/sales-display-v1.js'),f.ctx);vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);f.ctx.RESANTA_YEAR_SALES_V1.mount(f.document.getElementById('cc-year-chart'),2026);await flush();
  const api=f.ctx.RESANTA_YEAR_SALES_V1,a=annual(),s=api.summarize(a);assert.equal(s.ytd,3300);assert.equal(s.closedCurrent,3000);assert.equal(s.closedPrevious,1500);assert.equal(s.percent,100);assert.equal(api.summarize(a,'Триовист').ytd,2200);assert.equal(api.summarize(a,'Руднев').ytd,1100);
  a.months[3].tri_current=null;assert.equal(api.summarize(a).ytd,null);assert.equal(api.summarize(a).percent,null);
  f.click('[data-ys-expand]');assert.ok(f.document.getElementById('year-sales-dialog'));f.click('#year-sales-dialog [data-ys-month="1"]');assert.match(f.document.querySelector('.ys-body .ys-selected-head').textContent,/январь 2026/);assert.equal(f.document.querySelectorAll('.ys-body tbody tr').length,2);f.click('[data-ys-close]');assert.equal(f.document.getElementById('year-sales-dialog'),null);
@@ -65,7 +65,7 @@ test('annual UI uses the branch grand total once and keeps scoped views availabl
   imvbrb_current:i===11?null:60,imvbrb_previous:null
  });
  const f=fixture({annual:a});await flush();
- vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);
+ vm.runInContext(read('assets/sales-display-v1.js'),f.ctx);vm.runInContext(read('assets/284-control-sales-year-v1.js'),f.ctx);
  f.ctx.RESANTA_YEAR_SALES_V1.mount(f.document.getElementById('cc-year-chart'),2026);
  await flush();
  const api=f.ctx.RESANTA_YEAR_SALES_V1,s=api.summarize(a);
@@ -78,7 +78,7 @@ test('annual UI uses the branch grand total once and keeps scoped views availabl
  assert.equal(api.summarize(a,'ИМВБРБ').closedCurrent,600);
  const chart=f.document.getElementById('cc-year-chart');
  assert.match(chart.querySelector('.ys-scope-summary').textContent,/Витебский филиал.*все каналы 1С/);
- assert.match(chart.querySelector('.ys-top').textContent.replace(/\s/g,' '),/10 000 BYN/);
+ assert.match(chart.querySelector('.ys-top').textContent.replace(/\s/g,' '),/10 000/);
  assert.match(chart.querySelector('.ys-selected-cards').textContent,/Нет сравнения/);
  f.click('[data-ys-month="1"]');
  assert.deepEqual([...chart.querySelectorAll('tbody tr td:first-child')].map(e=>e.textContent),
