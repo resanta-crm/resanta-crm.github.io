@@ -10605,7 +10605,7 @@ document.querySelectorAll(".modal-bg").forEach(m=>m.addEventListener("click",e=>
   }
   history.pushState({crm:true},'');
   window.addEventListener('popstate',function(){
-    if(closeTopModal()||window.RESANTA_PROMOTIONS360_V1?.goBack?.()){
+    if(closeTopModal()){
       history.pushState({crm:true},'');
       return;
     }

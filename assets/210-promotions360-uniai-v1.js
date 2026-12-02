@@ -454,6 +454,13 @@ document.addEventListener('input',e=>{if(e.target.id==='p360-search'){
  holder.focus();holder.setSelectionRange(start,start)} }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){dismissHelp();if(closePhoto())e.preventDefault();}});
+// Handle the two promotion screens before the app-level mobile back handler.
+window.addEventListener?.('popstate',event=>{
+ if(!el('p360-lightbox')&&document.querySelector('.modal-bg.open'))return;
+ if(!goBack())return;
+ event.stopImmediatePropagation();
+ window.history.pushState({crm:true},'');
+},true);
 window.RESANTA_PROMOTIONS360_V1=Object.freeze({render,refresh,legacy,restore,openMode,goBack,bindSalesHelp,
  earlyShipments,effectiveness,promotionItems,formatMonths,nextAction,getPromotion:id=>rows(state.data?.rows).find(item=>item.id===id),version:'promotions360-uniai-v1',get enabled(){return state.enabled},get showLegacy(){return state.showLegacy}});
 })();
