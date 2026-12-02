@@ -102,6 +102,17 @@ function ensureCss(){if($('payreg-v23623-css'))return;const s=document.createEle
 #payreg-v23623 .pr-timeline-item:before{content:'';position:absolute;left:-23px;top:10px;width:10px;height:10px;background:#2563eb;border-radius:50%}
 #payreg-v23623 .pr-timeline-item small{display:block;color:var(--sub,#64748b)}
 #payreg-v23623 .pr-timeline-comment{white-space:pre-wrap;margin-top:5px}
+#payreg-v23623 .pr-transport-carriers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(255px,100%),1fr));gap:10px}
+#payreg-v23623 .pr-transport-carrier{border:1px solid var(--border,#e2e8f0);border-radius:10px;padding:12px;min-width:0}
+#payreg-v23623 .pr-transport-carrier h3{margin:0 0 7px;font-size:15px;overflow-wrap:anywhere}
+#payreg-v23623 .pr-transport-carrier dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0 0}
+#payreg-v23623 .pr-transport-carrier dt{font-size:12px;color:var(--sub,#526176)}
+#payreg-v23623 .pr-transport-carrier dd{margin:4px 0 0;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#payreg-v23623 [data-transport-form]{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+#payreg-v23623 [data-transport-form] label{display:grid;gap:4px;min-width:0}
+#payreg-v23623 [data-transport-form] label:first-child,#payreg-v23623 [data-transport-form] label:nth-child(3),#payreg-v23623 [data-transport-form] label:last-of-type{grid-column:1/-1}
+#payreg-v23623 [data-transport-form] :is(input,textarea){min-width:0;width:100%;font-size:16px}
+@media(max-width:550px){#payreg-v23623 [data-transport-form]{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){#payreg-v23623 .pr-history-sheet{width:100vw;padding:15px}#payreg-v23623 .pr-history-facts{grid-template-columns:1fr}#payreg-v23623 .pr-section>summary:after{content:''}}
 `;document.head.appendChild(s)}
 function ensureDom(){
@@ -179,9 +190,11 @@ async function loadTransportSummary(details){
   if(!details.isConnected||actorKey()!==owner||month!==period)return;
   const carriers=Array.isArray(data?.carriers)?data.carriers:[];
   body.innerHTML='<p class="pr-muted">По согласованным и оплаченным актам за месяц реестра. Доля = расходы ÷ отгрузки 1С. Каждый рейс считается один раз.</p>'+
-   (carriers.length?'<div class="pr-table-wrap"><table class="pr-table"><thead><tr><th>Перевозчик</th><th>Рейсы</th><th>Расход</th><th>Отгрузки 1С</th><th>Доля</th></tr></thead><tbody>'+
-    carriers.map(c=>'<tr><td>'+esc(c.carrier)+'</td><td>'+n(c.trips)+'</td><td>'+money(c.amount,'BYN')+'</td><td>'+money(c.shipment_byn,'BYN')+
-    '</td><td class="'+(c.over_limit?'pr-warn':'')+'">'+esc(transportMark(c))+'</td></tr>').join('')+'</tbody></table></div>':
+   (carriers.length?'<div class="pr-transport-carriers">'+carriers.map(c=>
+    '<article class="pr-transport-carrier"><h3>'+esc(c.carrier)+'</h3><div>Доля расхода <strong class="'+(c.over_limit?'pr-warn':'')+'">'+
+    esc(transportMark(c))+'</strong></div><dl><div><dt>Расход</dt><dd>'+money(c.amount,'BYN')+'</dd></div>'+
+    '<div><dt>Отгрузки 1С</dt><dd>'+money(c.shipment_byn,'BYN')+'</dd></div><div><dt>Рейсы</dt><dd>'+n(c.trips)+'</dd></div></dl></article>'
+   ).join('')+'</div>':
     '<p>По выбранному месяцу сверенных рейсов пока нет.</p>')+
    (n(data?.unlinked)?'<p class="pr-muted">Актов без сверки с отгрузкой · '+n(data.unlinked)+'</p>':'');
   body.dataset.loaded='yes';
@@ -214,6 +227,7 @@ async function openTransport(id){
   overlay.innerHTML='<section class="pr-history-sheet" role="dialog" aria-modal="true" aria-labelledby="pr-transport-title">'+
     '<div class="pr-history-head"><h2 id="pr-transport-title">Расходы по рейсу</h2><button type="button" class="pr-btn" data-history-close>Закрыть</button></div>'+html+'</section>';
   overlay.querySelector('[data-history-close]').onclick=closeHistory;
+  overlay.querySelector('[data-history-close]').focus({preventScroll:true});
   overlay.onclick=e=>{if(e.target===overlay)closeHistory()};
  };
  show('<p role="status">Загружаю сверку…</p>');
