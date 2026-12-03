@@ -114,27 +114,60 @@ async function saveExcel(name,sheets){
   xlsx.writeFile(book,name+'.xlsx');
 }
 
-function table(headers,rows){
+const collator=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
+const groupName=row=>row.category||'Без группы в прайс-листе';
+const compareRows=(a,b)=>Number(!a.category)-Number(!b.category)||collator.compare(groupName(a),groupName(b))||
+  Number(!a.subgroup)-Number(!b.subgroup)||collator.compare(a.subgroup||'',b.subgroup||'')||collator.compare(a.sku,b.sku);
+const help=(title,body)=>w.crmWorkspaceHelp?.(title,body,{floating:true})||'';
+const taxonomyHeaders=['Группа','Подгруппа'];
+const taxonomy=row=>[row.category??'',row.subgroup??''];
+const totalDemand=row=>Number(row.demand_total??(Number(row.triovist||0)+Number(row.field||0)));
+function table(headers,rows,mapper,grouped=false){
   if(!rows.length)return '<p class="wc-muted">По выбранному фильтру строк нет.</p>';
-  return '<div class="wc-table-wrap" tabindex="0"><table><thead><tr>'+
-    headers.map(title=>'<th scope="col">'+e(title)+'</th>').join('')+'</tr></thead><tbody>'+
-    rows.map(row=>'<tr>'+row.map(value=>'<td>'+e(value)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const header='<div class="wc-table-wrap" tabindex="0"><table><thead><tr>'+
+    headers.map(title=>'<th scope="col">'+e(title)+'</th>').join('')+'</tr></thead>';
+  let content='',lastGroup,lastSubgroup;
+  for(const row of rows){
+    if(grouped&&groupName(row)!==lastGroup){
+      if(content)content+='</tbody>';
+      lastGroup=groupName(row);
+      lastSubgroup=null;
+      content+='<tbody><tr class="wd-group"><th scope="rowgroup" colspan="'+headers.length+'">'+e(lastGroup)+'</th></tr>';
+    }
+    const subgroup=row.subgroup||(row.category?'Без подгруппы':'');
+    if(grouped&&subgroup&&subgroup!==lastSubgroup){
+      lastSubgroup=subgroup;
+      content+='<tr class="wd-subgroup"><td colspan="'+headers.length+'">'+e(lastSubgroup)+'</td></tr>';
+    }
+    if(!grouped&&!content)content='<tbody>';
+    content+='<tr>'+mapper(row).map((value,index)=>{
+      const number=typeof value==='number';
+      const cls=number?' class="wd-number"':index===0?' class="wd-sku"':'';
+      return '<td'+cls+'>'+e(number?qty(value):value??'—')+'</td>';
+    }).join('')+'</tr>';
+  }
+  return header+content+'</tbody></table></div>';
 }
 const stockHeaders=['Артикул','Товар','Чехов · остаток','Кратность'];
-const demandHeaders=['Артикул','Количество'];
+const demandHeaders=['Артикул','Товар','Количество'];
+const demandTemplate=['Артикул','Количество'];
 const orderHeaders=['Артикул','Товар','Чехов · остаток','Витебск · свободно',
-  'Потребность 21 век','Потребность ТП','Рекомендовано CRM','Автозаказ','ABC','Кратность','К проверке'];
+  'Потребность 21 век','Потребность ТП','Потребность всего','Рекомендовано CRM','Автозаказ','ABC','Кратность','К проверке'];
+const pendingHeaders=['Артикул','Товар','Потребность 21 век','Потребность ТП','Потребность всего'];
 const stockRow=row=>[row.sku,row.product,row.qty,row.box_qty||null];
-const demandRow=row=>[row.sku,row.qty];
+const demandRow=row=>[row.sku,row.product,row.qty];
+const pendingRow=row=>[row.sku,row.product,row.triovist,row.field,totalDemand(row)];
+const groupsFilter='<select data-wd-group aria-label="Группа товара"><option value="">Все группы</option></select>';
+const reportFilter='<input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар">'+groupsFilter;
 function orderWarning(row){
-  if(row.triovist+row.field===0)return '';
+  if(totalDemand(row)===0)return '';
   if(row.vitebsk==null)return 'Нет данных по остатку Витебска';
   if(row.recommended>0&&row.chekhov<=0)return 'Нет свободного остатка в Чехове';
   if(row.recommended>0&&row.autoorder==null)return 'Уточните кратность';
   if(row.autoorder<row.recommended)return 'Не хватает остатка в Чехове для заказа по кратности';
   return '';
 }
-const orderRow=row=>[row.sku,row.product,row.chekhov,row.vitebsk,row.triovist,row.field,row.recommended,row.autoorder,row.abc,row.box||null,orderWarning(row)];
+const orderRow=row=>[row.sku,row.product,row.chekhov,row.vitebsk,row.triovist,row.field,totalDemand(row),row.recommended,row.autoorder,row.abc,row.box||null,orderWarning(row)];
 
 function panel(host,mode){
   host.innerHTML='<section class="wc-card wc-demand"><h3>'+e(labels[mode])+'</h3>'+
@@ -155,25 +188,40 @@ function panel(host,mode){
 
 function listing(root,headers,rows,mapper){
   const search=root.querySelector('[data-wd-search]');
+  const group=root.querySelector('[data-wd-group]');
   const onlyOrder=root.querySelector('[data-wd-only-order]');
   const region=root.querySelector('[data-wd-table]');
+  const ordered=[...rows].sort(compareRows);
+  const groups=[...new Set(ordered.map(groupName))];
+  const selected=group.value;
+  group.innerHTML='<option value="">Все группы</option>'+
+    groups.map(name=>'<option value="'+e(name)+'">'+e(name)+'</option>').join('');
+  if(groups.includes(selected))group.value=selected;
   let page=0;
-  let filter='';
   function update(){
-    const matches=rows.filter(row=>(!onlyOrder?.checked||row.autoorder>0)&&
-      String(row.sku+' '+(row.product||'')).toLowerCase().includes(filter));
+    const filter=clean(search.value).toLowerCase();
+    const matches=ordered.filter(row=>(!group.value||groupName(row)===group.value)&&
+      (!onlyOrder?.checked||row.autoorder>0)&&
+      [row.sku,row.product,row.category,row.subgroup].some(value=>clean(value).toLowerCase().includes(filter)));
     const pages=Math.max(1,Math.ceil(matches.length/75));
     page=Math.min(page,pages-1);
-    region.innerHTML=table(headers,matches.slice(page*75,(page+1)*75).map(row=>mapper(row).map(value=>typeof value==='number'?qty(value):value??'—')))+
-      '<div class="wc-page"><span class="wc-muted">Показано '+Math.min((page+1)*75,matches.length)+' из '+matches.length+'</span>'+
+    region.innerHTML=table(headers,matches.slice(page*75,(page+1)*75),mapper,true)+
+      (pages>1?'<div class="wc-page"><span class="wc-muted">Показано '+Math.min((page+1)*75,matches.length)+' из '+matches.length+'</span>'+
       '<span><button type="button" data-prev '+(page===0?'disabled':'')+'>Назад</button> '+
-      '<button type="button" data-next '+(page+1>=pages?'disabled':'')+'>Дальше</button></span></div>';
-    region.querySelector('[data-prev]').onclick=()=>{page--;update()};
-    region.querySelector('[data-next]').onclick=()=>{page++;update()};
+      '<button type="button" data-next '+(page+1>=pages?'disabled':'')+'>Дальше</button></span></div>':'');
+    if(pages>1){
+      region.querySelector('[data-prev]').onclick=()=>{page--;update()};
+      region.querySelector('[data-next]').onclick=()=>{page++;update()};
+    }
   }
-  search.oninput=()=>{filter=clean(search.value).toLowerCase();page=0;update()};
-  if(onlyOrder)onlyOrder.onchange=()=>{page=0;update()};
-  search.oninput();
+  const filterChanged=()=>{page=0;update()};
+  search.oninput=filterChanged;
+  group.onchange=filterChanged;
+  if(onlyOrder)onlyOrder.onchange=filterChanged;
+  update();
+}
+function sheetRows(headers,rows,mapper){
+  return [[...taxonomyHeaders,...headers],...[...rows].sort(compareRows).map(row=>[...taxonomy(row),...mapper(row)])];
 }
 
 async function stock(ui){
@@ -185,7 +233,7 @@ async function stock(ui){
     (showUpload?'<div class="wc-tools"><label>Дата отчёта <input type="date" data-wd-date></label>'+
       '<label>Файл остатков Чехова <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
       '<button type="button" class="primary" data-wd-upload>Загрузить остатки Чехова</button></div>':'')+
-    '<div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар"></div><div data-wd-table></div>';
+    '<div class="wc-tools">'+reportFilter+'</div><div data-wd-table></div>';
   let snapshot;
   async function refresh(){
     tell('Загружаю остатки Чехова…');
@@ -197,7 +245,7 @@ async function stock(ui){
   action(main.querySelector('[data-wd-stock-refresh]'),refresh);
   action(main.querySelector('[data-wd-stock-export]'),async()=>{
     if(!snapshot?.rows.length)throw Error('Отчёт Чехова ещё не загружен.');
-    await saveExcel('Остатки Чехова '+snapshot.date,[['Остатки',[stockHeaders,...snapshot.rows.map(stockRow)]]]);
+    await saveExcel('Остатки Чехова '+snapshot.date,[['Остатки',sheetRows(stockHeaders,snapshot.rows,stockRow)]]);
   });
   if(showUpload){
     const day=main.querySelector('[data-wd-date]');
@@ -219,12 +267,14 @@ async function stock(ui){
 
 async function demand(ui,channel){
   const {main,tell,action}=ui;
-  main.innerHTML='<p>Строки по одинаковым артикулам суммируются. Новые записи добавляются к текущей потребности.</p>'+
-    '<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
+  main.classList.add('wd-demand-list');
+  main.innerHTML='<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
     '<button type="button" data-wd-template>Скачать шаблон</button></div>'+
     '<label class="wd-entry">Артикул и количество <textarea data-wd-entry rows="4" placeholder="74/2/1&#9;10"></textarea></label>'+
     '<div class="wc-tools"><button type="button" class="primary" data-wd-add>Добавить потребность</button></div>'+
-    '<h3>Сводная потребность</h3><div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул" placeholder="Артикул">'+
+    '<div class="wd-section-title"><h3>Сводная потребность</h3>'+
+    help('Как считается потребность','<p>Новые заявки на один артикул складываются. Например, 10 штук сегодня и 10 на следующей неделе дают 20 штук в сводке.</p>')+
+    '</div><div class="wc-tools">'+reportFilter+
     '<button type="button" data-wd-export>Выгрузить Excel</button></div><div data-wd-table></div>'+
     '<details><summary>Последние записи</summary><div data-wd-history></div></details>';
   const entry=main.querySelector('[data-wd-entry]');
@@ -233,7 +283,7 @@ async function demand(ui,channel){
   let request=null;
   let data;
   entry.addEventListener('input',()=>{request=null});
-  action(main.querySelector('[data-wd-template]'),()=>saveExcel('Шаблон потребности',[['Потребность',[demandHeaders]]]));
+  action(main.querySelector('[data-wd-template]'),()=>saveExcel('Шаблон потребности',[['Потребность',[demandTemplate]]]));
   file.addEventListener('change',async()=>{
     if(!file.files[0])return;
     add.disabled=true;
@@ -277,7 +327,7 @@ async function demand(ui,channel){
     }finally{entry.disabled=false;file.disabled=false}
   });
   action(main.querySelector('[data-wd-export]'),async()=>{
-    await saveExcel(labels[channel],[['Сводная потребность',[demandHeaders,...(data?.rows||[]).map(demandRow)]]]);
+    await saveExcel(labels[channel],[['Сводная потребность',sheetRows(demandHeaders,data?.rows||[],demandRow)]]);
   });
   await refresh();
 }
@@ -285,26 +335,41 @@ async function demand(ui,channel){
 async function order(ui){
   const {main,tell,action}=ui;
   main.classList.add('wd-order');
-  main.innerHTML='<p>Рекомендация CRM = потребность 21 века и торговых представителей за вычетом свободного остатка Витебска. '+
-    'Автозаказ учитывает кратность и количество, доступное именно в Чехове.</p>'+
-    '<div class="wc-tools"><button type="button" class="primary" data-wd-generate>Сформировать автозаказ</button>'+
+  main.innerHTML='<div class="wc-tools"><button type="button" class="primary" data-wd-generate>Сформировать автозаказ</button>'+
     '<button type="button" data-wd-order-export disabled>Выгрузить расчёт в Excel</button>'+
     '<button type="button" data-wd-approve disabled>Согласовать проект</button>'+
     '<button type="button" data-wd-approved-export>Последний согласованный · Excel</button></div>'+
-    '<div data-wd-dates></div><div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар">'+
+    '<div data-wd-overview hidden><div class="wd-section-title"><h3>Итого по заказу</h3>'+
+    help('Как считается автозаказ','<p>Потребность всего — сумма потребностей 21 века и торговых представителей по артикулу.</p>'+
+      '<p>CRM вычитает свободный остаток Витебска. В автозаказ попадают целые упаковки в пределах остатка Чехова.</p>'+
+      '<p>ABC по выручке внутри подгруппы прайс-листа за выбранный расчётом период. A — первые 80%, B — следующие 15%, C — оставшиеся 5%.</p>'+
+      '<p>Группы 71, 73, 76, 900 и 901 исключены из расчёта заказа.</p>')+
+    '</div><div class="wd-totals" data-wd-totals></div><div data-wd-dates></div>'+
+    '<div class="wc-tools">'+reportFilter+
     '<label class="wd-only-order"><input type="checkbox" data-wd-only-order>Только к заказу</label></div>'+
-    '<div data-wd-table></div><div data-wd-missing></div>';
+    '<div data-wd-table></div><div data-wd-missing></div></div>';
   let result;
   const approve=main.querySelector('[data-wd-approve]');
   const download=main.querySelector('[data-wd-order-export]');
   async function exportResult(data,name){
     const ready=data.rows.filter(row=>row.autoorder>0);
-    const missing=data.missing_chekhov.map(row=>[row.sku,row.triovist,row.field]);
-    await saveExcel(name,[
-      ['К заказу',[orderHeaders,...ready.map(orderRow)]],
-      ['Все остатки Чехова',[orderHeaders,...data.rows.map(orderRow)]],
-      ['Нет в отчёте Чехова',[['Артикул','Потребность 21 век','Потребность ТП'],...missing]],
-    ]);
+    const sheets=[
+      ['К заказу',sheetRows(orderHeaders,ready,orderRow)],
+      ['Расчёт по Чехову',sheetRows(orderHeaders,data.rows,orderRow)],
+      ['Нет в отчёте Чехова',sheetRows(pendingHeaders,data.missing_chekhov,pendingRow)]
+    ];
+    if(data.totals)sheets.unshift(['Итого',[
+      ['Показатель','Значение'],
+      ['Потребность двух каналов, шт.',data.totals.demand_total],
+      ['Автозаказ, шт.',data.totals.autoorder],
+      ['Артикулов к заказу',data.totals.order_skus]
+    ]]);
+    if(data.excluded_demand?.length)sheets.push(['Исключённые группы',sheetRows(pendingHeaders,data.excluded_demand,pendingRow)]);
+    await saveExcel(name,sheets);
+  }
+  function pending(title,rows){
+    return rows?.length?'<details><summary>'+e(title)+' · '+rows.length+'</summary>'+
+      table(pendingHeaders,[...rows].sort(compareRows),pendingRow,true)+'</details>':'';
   }
   action(main.querySelector('[data-wd-generate]'),async()=>{
     tell('Сверяю остатки, потребности и ABC…');
@@ -312,13 +377,18 @@ async function order(ui){
     download.disabled=true;
     const fresh=await rpc('warehouse_demand_order_v1');
     result=fresh;
-    main.querySelector('[data-wd-dates]').innerHTML='<p>Чехов · '+e(date(fresh.chekhov_date))+
-      ' · Витебск · '+e(date(fresh.vitebsk_date))+' · ABC до '+e(fresh.abc_month||'—')+'</p>';
+    const totals=fresh.totals;
+    main.querySelector('[data-wd-overview]').hidden=false;
+    main.querySelector('[data-wd-totals]').innerHTML=
+      '<div><span>Потребность двух каналов</span><strong>'+qty(totals.demand_total)+' шт.</strong></div>'+
+      '<div><span>Автозаказ</span><strong>'+qty(totals.autoorder)+' шт.</strong></div>'+
+      '<div><span>Артикулов к заказу</span><strong>'+qty(totals.order_skus)+'</strong></div>';
+    main.querySelector('[data-wd-dates]').textContent='Чехов · '+date(fresh.chekhov_date)+
+      ' · Витебск · '+date(fresh.vitebsk_date)+' · ABC за '+fresh.abc_start+' — '+fresh.abc_month;
     listing(main,orderHeaders,fresh.rows,orderRow);
-    const missing=fresh.missing_chekhov;
-    main.querySelector('[data-wd-missing]').innerHTML=missing.length?
-      '<details><summary>Потребность по артикулам вне отчёта Чехова · '+missing.length+'</summary>'+
-      table(['Артикул','Потребность 21 век','Потребность ТП'],missing.map(row=>[row.sku,qty(row.triovist),qty(row.field)]))+'</details>':'';
+    main.querySelector('[data-wd-missing]').innerHTML=
+      pending('Потребность по артикулам вне отчёта Чехова',fresh.missing_chekhov)+
+      pending('Потребность по исключённым группам',fresh.excluded_demand);
     approve.disabled=!fresh.sources_fresh||!fresh.rows.some(row=>row.autoorder>0);
     download.disabled=!fresh.rows.length;
     tell(fresh.sources_fresh?'Расчёт готов.':'Расчёт готов по последним доступным данным. Для согласования обновите остатки: Витебск через «Склад → Обзор», Чехов во вкладке «Остатки Чехова».',!fresh.sources_fresh);
