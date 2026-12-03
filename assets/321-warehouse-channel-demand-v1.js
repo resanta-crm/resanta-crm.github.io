@@ -268,10 +268,14 @@ async function stock(ui){
 async function demand(ui,channel){
   const {main,tell,action}=ui;
   main.classList.add('wd-demand-list');
-  main.innerHTML='<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
+  main.innerHTML='<form data-wd-form novalidate><div class="wc-tools wd-manual">'+
+    '<label>Артикул <input type="text" data-wd-sku maxlength="80" autocomplete="off" placeholder="70/8/17"></label>'+
+    '<label>Количество, шт. <input type="number" data-wd-qty inputmode="numeric" min="1" max="100000" step="1" placeholder="10"></label></div>'+
+    '<details data-wd-import><summary>Excel или список артикулов</summary>'+
+    '<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
     '<button type="button" data-wd-template>Скачать шаблон</button></div>'+
-    '<label class="wd-entry">Артикул и количество <textarea data-wd-entry rows="4" placeholder="74/2/1&#9;10"></textarea></label>'+
-    '<div class="wc-tools"><button type="button" class="primary" data-wd-add>Добавить потребность</button></div>'+
+    '<label class="wd-entry">По одному артикулу и количеству в строке <textarea data-wd-entry rows="4" placeholder="74/2/1 10"></textarea></label></details>'+
+    '<div class="wc-tools"><button type="submit" class="primary" data-wd-add>Добавить потребность</button></div></form>'+
     '<div class="wd-section-title"><h3>Сводная потребность</h3>'+
     help('Как считается потребность','<p>Новые заявки на один артикул складываются. Например, 10 штук сегодня и 10 на следующей неделе дают 20 штук в сводке.</p>')+
     '</div><div class="wc-tools">'+reportFilter+
@@ -279,23 +283,25 @@ async function demand(ui,channel){
     '<details><summary>Последние записи</summary><div data-wd-history></div></details>';
   const entry=main.querySelector('[data-wd-entry]');
   const file=main.querySelector('[data-wd-file]');
+  const skuInput=main.querySelector('[data-wd-sku]');
+  const qtyInput=main.querySelector('[data-wd-qty]');
   const add=main.querySelector('[data-wd-add]');
+  const form=main.querySelector('[data-wd-form]');
+  form.append(main.parentElement.querySelector('[data-wd-status]'));
+  const inputs=[entry,file,skuInput,qtyInput];
   let request=null;
   let data;
-  entry.addEventListener('input',()=>{request=null});
   action(main.querySelector('[data-wd-template]'),()=>saveExcel('Шаблон потребности',[['Потребность',[demandTemplate]]]));
   file.addEventListener('change',async()=>{
     if(!file.files[0])return;
-    add.disabled=true;
-    file.disabled=true;
+    for(const input of [add,...inputs])input.disabled=true;
     try{
       const rows=await readFile(file.files[0]);
       const text=rows.map(row=>row.sku+'\t'+row.qty).join('\n');
       entry.value=[entry.value.trim(),text].filter(Boolean).join('\n');
-      request=null;
       tell('Из Excel добавлено '+rows.length+' строк. Проверьте и нажмите «Добавить потребность».');
     }catch(error){tell(error?.message||String(error),true)}
-    finally{file.value='';file.disabled=false;add.disabled=false}
+    finally{file.value='';for(const input of [add,...inputs])input.disabled=false}
   });
   async function refresh(){
     data=await rpc('warehouse_demand_read_v1',{p_channel:channel});
@@ -312,19 +318,32 @@ async function demand(ui,channel){
       tell('Запись отменена. Сводная потребность обновлена.');
     }));
   }
-  action(add,async()=>{
-    const source=entry.value;
-    const rows=parseText(source);
-    if(request?.source!==source)request={source,id:crypto.randomUUID()};
-    entry.disabled=true;
-    file.disabled=true;
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(add.disabled)return;
+    const sku=clean(skuInput.value),quantity=clean(qtyInput.value),list=entry.value.trim();
     try{
+      if(sku||quantity||!list){
+        if(!sku){skuInput.focus();throw Error('Введите артикул.');}
+        if(!quantity){qtyInput.focus();throw Error('Укажите количество для артикула '+sku+'.');}
+      }
+      const manual=sku?parseRows([[sku,quantity]]):[];
+      const rows=manual.concat(list?parseText(list):[]);
+      if(rows.length>3000)throw Error('Добавьте не более 3 000 строк за один раз.');
+      const source=JSON.stringify(rows);
+      if(request?.source!==source)request={source,id:crypto.randomUUID()};
+      for(const input of [add,...inputs])input.disabled=true;
       await rpc('warehouse_demand_add_v1',{p_channel:channel,p_request_id:request.id,p_rows:rows});
-      entry.value='';
+      entry.value=skuInput.value=qtyInput.value='';
       request=null;
-      tell('Потребность добавлена.');
-      await refresh();
-    }finally{entry.disabled=false;file.disabled=false}
+      try{
+        await refresh();
+        tell('Потребность добавлена.');
+      }catch{
+        tell('Потребность добавлена. Откройте вкладку заново, чтобы обновить сводку.');
+      }
+    }catch(error){tell(error?.message||String(error),true)}
+    finally{for(const input of [add,...inputs])input.disabled=false}
   });
   action(main.querySelector('[data-wd-export]'),async()=>{
     await saveExcel(labels[channel],[['Сводная потребность',sheetRows(demandHeaders,data?.rows||[],demandRow)]]);

@@ -141,8 +141,12 @@
    '<p data-shelf-count role="status"></p>'+
    (w.crmShelfExcel?'<details data-shelf-excel-box hidden><summary>Загрузить остатки из Excel</summary>'+
    '<label class="shelf-field">Файл Excel<input type="file" data-shelf-excel accept=".xlsx,.xls,.xlsm,.xlsb"></label>'+
-   '<p data-shelf-excel-info role="status"></p><div data-shelf-excel-preview></div>'+
-   '<button type="button" class="btn-secondary" data-shelf-action="apply-excel" hidden>Внести распознанные остатки в сверку</button></details>':'')+
+   '<p data-shelf-excel-info role="status"></p>'+
+   '<div class="shelf-catalog-filters" data-shelf-excel-columns hidden><label class="shelf-field" data-shelf-excel-sheet-field>Лист Excel<select data-shelf-excel-sheet></select></label>'+
+   '<label class="shelf-field">Столбец с остатком<select data-shelf-excel-quantity></select></label></div>'+
+   '<div data-shelf-excel-preview></div>'+
+   '<div class="shelf-buttons"><button type="button" class="btn-secondary" data-shelf-action="apply-excel" hidden>Внести распознанные остатки в сверку</button>'+
+   '<button type="button" class="btn-secondary" data-shelf-action="clear-excel" hidden>Сбросить импорт</button></div></details>':'')+
    '<details class="shelf-dictation"><summary>Диктовка артикулов</summary><div class="shelf-buttons">'+
    '<button type="button" class="btn-secondary" data-shelf-action="record">Продиктовать полку</button></div>'+
    '<label class="shelf-field">Распознанный текст<textarea data-shelf-text rows="3" maxlength="10000" placeholder="Например, 67/2/21 — 2 штуки, запас 1"></textarea></label>'+
@@ -157,13 +161,14 @@
    '<button type="button" class="btn-secondary" data-shelf-action="empty">Наших товаров на полке нет</button></div></div>';
   host.replaceChildren(panel);
   host.hidden=false;
-  hostElements.set(host,{key,revision:state.revision,inWorkspace,load});
+  hostElements.set(host,{key,revision:state.revision,inWorkspace,load,panel});
   const get = attr => panel.querySelector('[data-shelf-'+attr+']');
   const button = action => panel.querySelector('[data-shelf-action="'+action+'"]');
-  const current = () => profile()?.id===actor.id && hostElements.get(host)?.key===key;
+  const current = () => profile()?.id===actor.id && hostElements.get(host)?.panel===panel;
   const search = get('search'), category = get('category'), subgroup = get('subgroup'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
   const pageSize=context.inVisit?6:12;
   let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[], statusKnown=false, loading=false;
+  let excelBook=[],excelName='';
   text.value=state.draft.transcript;
   get('note').value=state.draft.note;
 
@@ -231,13 +236,46 @@
    }
    return result;
   }
-  async function readExcel(file) {
-   if(!file||busy)return;
+  const excelSheet=get('excel-sheet'),excelQuantity=get('excel-quantity');
+  const selectedSheet=()=>excelSheet.value===''?(excelBook.length===1?excelBook[0]:null):excelBook[Number(excelSheet.value)];
+  function clearExcel(message=''){
+   excelBook=[];excelItems=[];excelName='';
+   get('excel-columns').hidden=true;
+   get('excel-preview').replaceChildren();
+   button('apply-excel').hidden=true;
+   button('clear-excel').hidden=true;
+   get('excel-info').textContent=message;
+  }
+  function showExcelColumns(){
+   const sheet=selectedSheet();
+   excelQuantity.innerHTML='<option value="">Определить автоматически</option>'+
+    (sheet?w.crmShelfExcel.quantityColumns(sheet.grid).map(({column,label})=>'<option value="'+column+'">'+esc(label)+'</option>').join(''):'');
+  }
+  async function reviewExcel(file) {
+   if(busy)return;
    const info=get('excel-info'),preview=get('excel-preview'),apply=button('apply-excel');
    busy=true;excelItems=[];apply.hidden=true;preview.replaceChildren();
+   const inputs=[get('excel'),excelSheet,excelQuantity];
+   inputs.forEach(input=>{input.disabled=true;});
    info.textContent='Распознаю артикулы и остатки…';
    try {
-    const rows=await w.crmShelfExcel.read(file);
+    if(file){
+     clearExcel('Распознаю артикулы и остатки…');
+     excelName=file.name;
+     const workbook=await w.crmShelfExcel.open(file);
+     if(!current())return;
+     excelBook=workbook;
+     button('clear-excel').hidden=false;
+     excelSheet.innerHTML='<option value="">Все листы</option>'+
+      excelBook.map((sheet,index)=>'<option value="'+index+'">'+esc(sheet.name)+'</option>').join('');
+     get('excel-sheet-field').hidden=excelBook.length<2;
+     showExcelColumns();
+    }
+    const sheet=selectedSheet();
+    const quantityColumn=sheet&&excelQuantity.value!==''?Number(excelQuantity.value):undefined;
+    const rows=w.crmShelfExcel.inspectSheets((sheet?[sheet]:excelBook).map(item=>item.grid),{quantityColumn});
+    get('excel-columns').hidden=excelBook.length<2;
+    if(!rows.length)throw Error('В выбранном листе не найдены артикулы. Проверьте столбец «Артикул».');
     if(new Set(rows.map(row=>row.sku)).size>3000)throw Error('Разделите файл на части до 3000 артикулов.');
     const matched=new Map((await catalogue(rows)).map(item=>[item.sku,item]));
     if(!current())return;
@@ -252,11 +290,19 @@
      ...matched.get(row.sku),status:row.qty>0?'in_stock':'not_in_stock',shelf_qty:row.qty,reserve_qty:row.reserve
     }));
     const unknown=new Set(rows.filter(row=>!matched.has(row.sku)).map(row=>row.sku)).size;
-    info.textContent='Готово к переносу: '+excelItems.length+' · вне нашего прайса: '+unknown+' · остаток требует уточнения: '+invalid.size+'.';
+    const clarify=invalid.size>0;
+    get('excel-columns').hidden=!clarify&&excelBook.length<2&&quantityColumn===undefined;
+    info.textContent=excelName+' · Готово к переносу: '+excelItems.length+
+     ' · вне нашего прайса: '+unknown+' · остаток требует уточнения: '+invalid.size+'.'+
+     (clarify?(sheet?' При необходимости выберите столбец с остатком.':' Выберите лист и столбец с остатком.'):'');
     preview.innerHTML=excelItems.slice(0,12).map(row=>'<p>'+esc(row.sku)+' · '+esc(row.product)+' · '+row.shelf_qty+' шт.</p>').join('');
     apply.hidden=!excelItems.length;
    } catch(error) { if(current())info.textContent=error.message||reviewMessage(error); }
-   finally {busy=false;}
+   finally {
+    busy=false;
+    inputs.forEach(input=>{input.disabled=false;});
+    excelQuantity.disabled=!selectedSheet();
+   }
   }
   function showContext() {
    if (!current()) return;
@@ -492,6 +538,7 @@
   }
   async function save(empty) {
    if (busy || parsing || activeRecording || segment) { message.textContent='Дождитесь завершения записи или разбора.'; return; }
+   if (excelItems.length) { message.textContent='Перенесите распознанные строки Excel в сверку перед сохранением.';return; }
    let items;
    try {
     if (empty && Object.values(state.draft.items).some(row=>row.status)) {
@@ -539,8 +586,11 @@
     matches=null;limit=pageSize;showRows(el===category);return;
    }
    if (el.matches('select[data-shelf-line]')) setRow(el);
-   if (el===get('excel')) {await readExcel(el.files?.[0]);el.value='';return;}
+   if (el===get('excel')) {if(el.files?.[0])await reviewExcel(el.files[0]);el.value='';return;}
+   if (el===excelSheet) {showExcelColumns();await reviewExcel();return;}
+   if (el===excelQuantity) {await reviewExcel();return;}
    if (el!==get('photos')) return;
+   if(busy){get('photo-status').textContent='Дождитесь загрузки текущего файла.';el.value='';return;}
    try {
     const files=[...(el.files||[])];
     if (files.length+state.draft.photos.length>6) throw Error('Допустимо до 6 фото.');
@@ -563,9 +613,10 @@
    if (action==='apply-excel'&&!busy){
     for(const item of excelItems)state.draft.items[item.sku]=item;
     draftChanged(state);search.value='';category.selectedIndex=0;subgroup.selectedIndex=0;matches=new Set(excelItems.map(item=>item.sku));showRows();
-    get('excel-info').textContent='Остатки в черновике. Проверьте список и подтвердите сверку.';
-    button('apply-excel').hidden=true;get('excel-preview').replaceChildren();excelItems=[];
+    clearExcel('Остатки в черновике. Проверьте список и подтвердите сверку.');
+    message.textContent='';
    }
+   if (action==='clear-excel'&&!busy){clearExcel();message.textContent='';}
    if (action==='retry') void load();
    if (action==='parse') void parse();
    if (action==='record') void record();
