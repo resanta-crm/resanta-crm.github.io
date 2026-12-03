@@ -53,17 +53,13 @@ function visitTaskKind(t){
  if(assigned?.kind==='work'||contract(t)||(t?.source==='must_list'&&work(t)&&client(t.client_id)?.region==='Витебск'))return 'work';
  return '';
 }
-function visitSkuPlan(t,date){
- if(!allowed()||!t||!['approved',null,undefined].includes(t.review_status)||t.closed_by==='Проверка 1С')return null;
- const c=contract(t);
- const workingTask=t.source==='must_list'&&/^Автоматическая сверка (?:SKU|товарных групп) и количеств с дневными реализациями 1С$/.test(t.criteria);
- if((!c&&!workingTask)||['cancelled','verified'].includes(c?.state))return null;
- const week=c?.week_start||(t.due_date?monday(t.due_date):'');
- if(!week||(date&&monday(date)!==week))return null;
- const grouped=c?.targets?.some(x=>x.group_key);
- const items=((grouped?t.ai_stock_items:c?.targets)||t.ai_stock_items||[]).filter(x=>x?.sku&&Number(x.qty)>0)
+function visitSkuPlan(t,date,c=contract(t)){
+ if(!allowed()||!t||t.done||!['approved',null,undefined].includes(t.review_status)||t.closed_by==='Проверка 1С')return null;
+ if(!c?.week_start||['cancelled','verified'].includes(c.state)||(date&&monday(date)!==c.week_start))return null;
+ const grouped=c.targets?.some(x=>x.group_key);
+ const items=((grouped?t.ai_stock_items:c.targets)||t.ai_stock_items||[]).filter(x=>x?.sku&&Number(x.qty)>0)
   .map(({sku,product,qty})=>({sku,product,qty}));
- return items.length?{taskId:String(t.id),week,items,progress:grouped||c?.baseline_ready===false||c?.check_issue?[]:c?.progress||[]}:null;
+ return items.length?{taskId:String(t.id),week:c.week_start,items,progress:grouped||c.baseline_ready===false||c.check_issue?[]:c.progress||[]}:null;
 }
 const network=r=>!!(r.is_network_point||r.network_point_id);
 const routeIds=r=>[...new Set([r.client_id,...(r.linked_client_ids||[])].filter(Boolean))];
@@ -656,7 +652,8 @@ w.addEventListener('resanta-negotiation-visit-saved',({detail})=>{
  const active=activeSkuVisits.get(detail?.form),visit=detail?.visit;
  if(!active||active.actor!==currentProfile?.id||!visit||String(visit.client_id)!==active.clientId||String(visit.date)!==active.date||
     (active.routeId&&String(visit.route_plan_id)!==active.routeId))return;
- for(const {form} of active.controls)form.clearDraft?.();
+ const skipped=new Set(detail.skippedSkuTasks||[]);
+ for(const {plan,form} of active.controls)if(!skipped.has(plan.taskId))form.clearDraft?.();
  activeSkuVisits.delete(detail.form);
 });
 const visitResult=id=>document.getElementById(id==='qv-open-tasks'?'qv-result-val':'v-result')?.value||'';
@@ -670,53 +667,68 @@ if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId
  const date=prefix==='qv'&&typeof qvVisitDate!=='undefined'?qvVisitDate:(typeof TODAY!=='undefined'?TODAY:day());
  const routeId=prefix==='qv'&&typeof qvRoutePlanId!=='undefined'?qvRoutePlanId:null;
  const actor=currentProfile?.id;
+ const manager=currentProfile?.name;
  const formType=prefix==='qv'?'quick':'visit';
  activeSkuVisits.delete(formType);
  const tasks=values('tasks').filter(t=>String(t.client_id)===String(clientId));
- const plans=fields?tasks.map(t=>visitSkuPlan(t,date)).filter(Boolean):[];
- const plannedIds=new Set(plans.map(p=>p.taskId));
  let managed=false;
  for(const row of container.querySelectorAll('[data-task-id]')){
   const kind=visitTaskKind(tasks.find(t=>String(t.id)===row.dataset.taskId));
   if(!kind||!row.firstElementChild)continue;
-  if(plannedIds.has(row.dataset.taskId)){row.remove();managed=true;continue;}
   const hint=document.createElement('div');
   hint.style.cssText='font-size:11px;color:var(--sub)';
   hint.textContent=kind==='work'
    ?'Предложите позиции из плана. Отгрузку подтвердит 1С.'
    :'Запишите итог визита. Разбор завершает руководитель.';
+  row.dataset.visitManagedTask=row.dataset.taskId;
   row.removeAttribute('data-task-id');
   row.replaceChildren(row.firstElementChild,hint);
   managed=true;
  }
  if(managed&&container.firstElementChild)container.firstElementChild.textContent='Открытые задачи по клиенту';
- if(!plans.length)return;
- const controls=plans.map(plan=>{
-  const form=fields.create(plan.items,date,{draftKey:fields.draftKey?.(actor,clientId,date,routeId,plan.taskId)});
-  form.updateFacts(plan.progress);
-  container.append(form.element);
-  return {plan,form};
- });
- visitForms.set(decisions,{container,controls});
- activeSkuVisits.set(formType,{actor,clientId:String(clientId),date,routeId,controls});
- container.style.display='block';
- // Recheck the fact on opening the visit. Do not erase the manager's inputs while it loads.
- Promise.resolve().then(()=>db.from('crm_task_contracts_v4').select('task_id,progress,baseline_ready,check_issue').in('task_id',[...plannedIds]))
-  .then(({data,error})=>{
-   if(error||visitForms.get(decisions)?.controls!==controls)return;
-   for(const {plan,form} of controls){
-    const current=(data||[]).find(row=>String(row.task_id)===plan.taskId);
-    if(current)form.updateFacts(current.baseline_ready&&!current.check_issue?current.progress||[]:[]);
-   }
-  }).catch(()=>{});
- if(controls.some(({form})=>form.showHistory)){
-  Promise.resolve().then(()=>db.rpc('crm_visit_sku_history_v1',{p_client:clientId,p_tasks:[...plannedIds],p_date:date,p_route:routeId}))
+ if(!fields||!allowed()||!actor||!manager||!client(clientId)||String(clientId).startsWith('plan_'))return;
+ const active={actor,clientId:String(clientId),date,routeId,controls:[],container};
+ visitForms.set(decisions,active);
+ activeSkuVisits.set(formType,active);
+ const current=()=>currentProfile?.id===actor&&visitForms.get(decisions)===active;
+ active.ready=(async()=>{
+  let plans;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),8000);
+  try{
+   const query=db.from('crm_task_contracts_v4')
+    .select('task_id,client_id,manager_name,week_start,state,targets,progress,baseline_ready,check_issue,task:tasks!crm_task_contracts_v4_task_id_fkey(id,done,review_status,closed_by,ai_stock_items)')
+    .eq('client_id',clientId).eq('manager_name',manager).eq('week_start',monday(date));
+   const {data,error}=await abortable(query,controller.signal);
+   if(error)throw error;
+   plans=(data||[]).filter(row=>String(row.client_id)===String(clientId)&&row.manager_name===manager)
+    .map(row=>visitSkuPlan(row.task,date,row)).filter(Boolean);
+  }catch(error){
+   // The task cache can still show an actual contract, but its due date is not its week.
+   console.warn('Не удалось обновить задачи визита:',error.message);
+   plans=tasks.filter(t=>contract(t)?.manager_name===manager).map(t=>visitSkuPlan(t,date)).filter(Boolean);
+  }finally{clearTimeout(timeout);}
+  if(!current()||!plans.length)return;
+  const plannedIds=new Set(plans.map(plan=>plan.taskId));
+  for(const row of container.querySelectorAll('[data-task-id],[data-visit-managed-task]')){
+   const id=row.dataset.taskId||row.dataset.visitManagedTask;
+   if(plannedIds.has(id)){row.remove();delete decisions[id];}
+  }
+  active.controls=plans.map(plan=>{
+   const form=fields.create(plan.items,date,{draftKey:fields.draftKey?.(actor,clientId,date,routeId,plan.taskId)});
+   form.updateFacts(plan.progress);
+   container.append(form.element);
+   return {plan,form};
+  });
+  container.style.display='block';
+  void db.rpc('crm_visit_sku_history_v1',{p_client:clientId,p_tasks:[...plannedIds],p_date:date,p_route:routeId})
    .then(({data,error})=>{
-    if(error||currentProfile?.id!==actor||visitForms.get(decisions)?.controls!==controls||!Array.isArray(data))return;
-    for(const {plan,form} of controls)form.showHistory?.(data.filter(row=>row.task_id===plan.taskId));
+    if(error||!current()||!Array.isArray(data))return;
+    for(const {plan,form} of active.controls)form.showHistory?.(data.filter(row=>row.task_id===plan.taskId));
    }).catch(()=>{});
- }
+ })();
 };
+w.crmVisitSkuReadyV1=decisions=>visitForms.get(decisions)?.ready;
 const oldVisitValidator=w.validateOpenTasksBlock;
 if(typeof oldVisitValidator==='function')w.validateOpenTasksBlock=function(containerId,decisions){
  const error=oldVisitValidator.call(this,containerId,decisions);
@@ -735,19 +747,6 @@ if(typeof oldVisitPayload==='function')w.v2264TaskPayload=function(decisions){
   if(sku_outcomes.length)payload.push({task_id:plan.taskId,sku_outcomes});
  }
  return payload;
-};
-const oldSaveVisit=w.saveVisit;
-if(typeof oldSaveVisit==='function')w.saveVisit=async function(){
- const container=document.getElementById('v-client-tasks');
- const note=document.getElementById('v-text');
- const result=visitResult('v-client-tasks');
- if(container?.style.display==='none'||!container?.querySelector('.visit-sku-panel')||!note||note.value.trim()||!result){
-  return oldSaveVisit.apply(this,arguments);
- }
- // Like quick visits, use the selected outcome as the visit description when no note was typed.
- note.value=result;
- try{return await oldSaveVisit.apply(this,arguments);}
- finally{if(note.value===result)note.value='';}
 };
 const oldVisitDecisions=w.applyOpenTasksDecisions;
 if(typeof oldVisitDecisions==='function')w.applyOpenTasksDecisions=async function(containerId,decisions){const filtered={...decisions};for(const [id,d]of Object.entries(filtered)){const t=values('tasks').find(x=>x.id===id);if(d?.done&&(contract(t)||work(t)))delete filtered[id];}return oldVisitDecisions.call(this,containerId,filtered);};

@@ -13,7 +13,13 @@ function harness(role='boss',extra={}){
  const routes=[{id:rid,client_id:cid,client_name:'Тест Клиент',manager_name:'Руднев',visit_date:'2026-11-18',approved:true,address:'ТТ 1'},{id:'other',client_id:'other',client_name:'ЧУЖОЙ КЛИЕНТ',manager_name:'Шкуран',visit_date:'2026-11-18',approved:true}];
  const contract={task_id:tid,client_id:cid,manager_name:'Руднев',week_start:'2026-11-16',route_id:rid,control_at:'2026-11-20T12:00:00Z',state:'in_progress',progress:[{sku:'75/6/1',product:'Шлифмашина',target:2,actual:1,remaining:1}]};
  const data={tasks,route_plans:routes,users:[{name:'Руднев'},{name:'Шкуран'}],crm_task_assignments_v5:[{task_id:tid,client_id:cid,route_id:rid,manager_name:'Руднев',kind:'work',week_start:'2026-11-16',route_day:'2026-11-18'}],crm_task_contracts_v4:[contract],crm_shelf_scans_v4:[],price_list:[{sku:'75/6/1',product:'Шлифмашина'}]};
- const db={from(name){let offset=0,end=499;const b={select(){return b},range(a,z){offset=a;end=z;return b},in(){return b},gte(){return b},lte(){return b},eq(){return b},order(k){if(name==='crm_task_contracts_v4')assert.ok(['approved_at','task_id'].includes(k));return b},limit(){return b},then(resolve){return Promise.resolve({data:(data[name]||[]).slice(offset,end+1),error:null}).then(resolve)}};return b;},async rpc(name,args){calls.push({name,args});
+ const db={from(name){let offset=0,end=499,visitJoin=false;const filters=[];
+  const b={select(columns){visitJoin=columns?.includes('task:tasks!')||false;return b},range(a,z){offset=a;end=z;return b},in(){return b},gte(){return b},lte(){return b},eq(key,value){filters.push([key,value]);return b},order(k){if(name==='crm_task_contracts_v4')assert.ok(['approved_at','task_id'].includes(k));return b},limit(){return b},then(resolve){
+   const rows=data[name]||[];
+   const selected=visitJoin?rows.filter(row=>filters.every(([key,value])=>row[key]===value))
+    .map(row=>({...row,task:data.tasks.find(task=>task.id===row.task_id)})):rows;
+   return Promise.resolve({data:selected.slice(offset,end+1),error:null}).then(resolve);
+  }};return b;},async rpc(name,args){calls.push({name,args});
   if(name==='crm_task_workspace_snapshot_v1'){
    await Promise.resolve();
    const managers=(data.users||[]).map(row=>row.name).filter(name=>role==='boss'||name==='Руднев');
@@ -138,14 +144,16 @@ test('a confirmed prospect profile shows where to record the visit without compl
  assert.ok(!h.calls.some(c=>c.name==='crm_visit_review_save_v2'||c.name==='crm_task_complete_potential_v5'));
 });
 test('a visit shows the managed sales plan and keeps manual controls for other tasks',async()=>{
- const h=harness('manager',{renderOpenTasksBlock(_client,containerId){
+ const h=harness('manager',{qvVisitDate:'2026-11-18',renderOpenTasksBlock(_client,containerId){
   h.document.getElementById(containerId).innerHTML='<div>Результат</div><div data-task-id="'+tid+'"><div>75/6/1 Шлифмашина — 2 шт.</div><button>Выполнено</button></div><div data-task-id="other-task"><div>Обновить контакт</div><button>Выполнено</button></div>';
  }});
  await h.settle();
  const host=h.document.createElement('div');
  host.id='visit-test';
  h.document.body.append(host);
- h.window.renderOpenTasksBlock(cid,host.id,'qv',{});
+ const decisions={};
+ h.window.renderOpenTasksBlock(cid,host.id,'qv',decisions);
+ await h.window.crmVisitSkuReadyV1(decisions);
  assert.match(host.textContent,/75\/6\/1 · Шлифмашина/);
  assert.match(host.textContent,/План 2 шт. · Факт 1С 1 шт./);
  assert.equal(host.querySelector('[data-task-id="'+tid+'"]'),null);
@@ -165,8 +173,14 @@ test('a sales visit submits each SKU outcome with the same task payload and leav
  result.id='qv-result-val';
  h.document.body.append(host,result);
  const decisions={};
+ h.data.tasks.push({...h.data.tasks[0],id:'old',done:true,
+  criteria:'Автоматическая сверка SKU и количеств с дневными реализациями 1С',
+  ai_stock_items:[{sku:'67/1/32',product:'Старая задача',qty:1}]});
+ h.data.crm_task_contracts_v4.push({...h.data.crm_task_contracts_v4[0],task_id:'old',week_start:'2026-11-09',state:'not_achieved'});
  h.window.renderOpenTasksBlock(cid,host.id,'qv',decisions);
+ await h.window.crmVisitSkuReadyV1(decisions);
  assert.match(host.textContent,/План 2 шт. · Факт 1С 1 шт./);
+ assert.doesNotMatch(host.textContent,/67\/1\/32|Старая задача/);
  result.value='❌ Не застал';
  assert.equal(h.window.validateOpenTasksBlock(host.id,decisions),null);
  assert.equal(h.window.v2264TaskPayload(decisions).length,1);
@@ -542,6 +556,16 @@ test('shelf Excel accepts variable headers and multi-sheet files without guessin
  assert.deepEqual(JSON.parse(JSON.stringify(rows)),[
   {sku:'63/6/1',qty:1234,reserve:2},{sku:'63/6/63',qty:0,reserve:null},
   {sku:'72/14/40',qty:null,reserve:null},{sku:'67/1/55',qty:7,reserve:null}
+ ]);
+ const alternate=[
+  [['Наш артикул','Кол-во, шт.','Начальный остаток','Запас'],['70/8/17','5 шт.',10,2]],
+  [['Артикул','Остаток Витебск','Остаток Гомель'],['74/2/1',7,0]]
+ ];
+ assert.deepEqual(JSON.parse(JSON.stringify(window.crmShelfExcel.inspectSheets(alternate))),[
+  {sku:'70/8/17',qty:5,reserve:2},{sku:'74/2/1',qty:null,reserve:null}
+ ]);
+ assert.deepEqual(JSON.parse(JSON.stringify(window.crmShelfExcel.inspectSheets([alternate[1]],{quantityColumn:2}))),[
+  {sku:'74/2/1',qty:0,reserve:null}
  ]);
 });
 

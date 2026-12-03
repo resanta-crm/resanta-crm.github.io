@@ -4754,6 +4754,9 @@ async function resolveLiveClientForVisit(rawId,fallbackClient){
 
 async function saveQuickVisit(){
   const cid=document.getElementById('qv-client-id').value;
+  const date=qvVisitDate,routeId=qvRoutePlanId;
+  await window.crmVisitSkuReadyV1?.(qvTaskDecisions);
+  if(document.getElementById('qv-client-id').value!==cid||qvVisitDate!==date||qvRoutePlanId!==routeId)return;
   const result=document.getElementById('qv-result-val').value;
   if(!result){alert('Выберите результат визита');return;}
   const tasksError=validateQvOpenTasks();
@@ -4839,7 +4842,9 @@ async function saveQuickVisit(){
   if(!visit){alert('Сервер не вернул сохранённый визит. Обновите страницу и сообщите руководителю.');return;}
   if(!allVisits.some(x=>String(x.id)===String(visit.id)))allVisits.unshift(visit);
   v2264MergeReturnedTasks(saveBundle.tasks);
-  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{detail:{form:'quick',visit}}));
+  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{
+    detail:{form:'quick',visit,skippedSkuTasks:saveBundle.skipped_sku_tasks}
+  }));
   if(qvGeo&&qvMatchedPlan?.physical_point_id && Number(qvGeo.accuracy)>0 && Number(qvGeo.accuracy)<=60){
     try{window.dispatchEvent(new CustomEvent('resanta-gps360-store-check',{detail:{
       route_plan_id:qvMatchedPlan.id,lat:qvGeo.lat,lng:qvGeo.lng,
@@ -4873,6 +4878,7 @@ async function saveQuickVisit(){
   }
   qvRoutePlanId=null;
   closeModal('modal-quick-visit');
+  if(saveBundle.skipped_sku_tasks?.length)alert('Визит сохранён. Итоги по устаревшей задаче остались в черновике.');
   clearQVDraft(cid);
   if(realId&&String(realId)!==String(cid))clearQVDraft(realId);
   renderRoute();renderMyRoutes();buildDashboard();renderTasks();updateTasksAlertDot();
@@ -5659,9 +5665,12 @@ function vToggleOrder(){
 
 async function saveVisit(){
   const cid=visitClientId||document.getElementById('v-client')?.value;
-  const text=document.getElementById('v-text').value.trim();
-  if(!cid||!text){alert('Выберите клиента и заполните описание визита');return;}
+  await window.crmVisitSkuReadyV1?.(vTaskDecisions);
+  if((visitClientId||document.getElementById('v-client')?.value)!==cid)return;
   const result=document.getElementById('v-result').value.trim();
+  const skuPanel=document.querySelector('#v-client-tasks .visit-sku-panel');
+  const text=document.getElementById('v-text').value.trim()||(skuPanel?result:'');
+  if(!cid||!text){alert('Выберите клиента и заполните описание визита');return;}
   if(!result){alert('Выберите результат визита — без этого сохранить нельзя');return;}
 
   const g=k=>{const el=document.getElementById(k);return el?String(el.value||'').trim():'';};
@@ -5754,7 +5763,9 @@ async function saveVisit(){
   if(!visit){alert('Сервер не вернул сохранённый визит. Обновите страницу и сообщите руководителю.');return;}
   if(!allVisits.some(x=>String(x.id)===String(visit.id)))allVisits.unshift(visit);
   v2264MergeReturnedTasks(saveBundle.tasks);
-  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{detail:{form:'visit',visit}}));
+  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{
+    detail:{form:'visit',visit,skippedSkuTasks:saveBundle.skipped_sku_tasks}
+  }));
   if(geo&&matchedVisitPlan?.physical_point_id && Number(geo.accuracy)>0 && Number(geo.accuracy)<=60){
     try{window.dispatchEvent(new CustomEvent('resanta-gps360-store-check',{detail:{
       route_plan_id:matchedVisitPlan.id,lat:geo.lat,lng:geo.lng,
@@ -5779,6 +5790,7 @@ async function saveVisit(){
   // Обещания и договорённости сохраняются в отчёте визита, но новые задачи
   // автоматически не создаются. Руководитель определяет следующее действие.
   closeModal('modal-visit');
+  if(saveBundle.skipped_sku_tasks?.length)alert('Визит сохранён. Итоги по устаревшей задаче остались в черновике.');
   if(gpsSaveWarning){
     alert('Визит, маршрут и задачи сохранены, но дополнительный эталон координат клиента не записался.\n\n'+gpsSaveWarning+'\n\nПередайте этот текст руководителю.');
   }

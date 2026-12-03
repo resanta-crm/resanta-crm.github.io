@@ -225,6 +225,13 @@
 #wc-v23620 .wc-demand .wc-tools label,
 #wc-v23620 .wc-demand .wd-entry { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
 #wc-v23620 .wc-demand .wd-entry { width: min(100%, 560px); margin-bottom: 10px; }
+#wc-v23620 .wc-demand .wd-manual { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 145px); gap: 8px; max-width: 560px; }
+#wc-v23620 .wc-demand .wd-manual input {
+  width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit;
+}
+#wc-v23620 .wc-demand [data-wd-import] { margin: 8px 0; }
+#wc-v23620 .wc-demand [data-wd-import] > summary { cursor: pointer; color: var(--a); font-size: 13px; }
 #wc-v23620 .wc-demand textarea { box-sizing: border-box; width: 100%; padding: 10px; resize: vertical; font: inherit; border: 1px solid var(--border); border-radius: 8px; }
 #wc-v23620 .wc-demand table { min-width: 100%; }
 #wc-v23620 .wc-demand .wc-tools .wd-only-order { display: flex; align-items: center; padding: 8px 0; }
