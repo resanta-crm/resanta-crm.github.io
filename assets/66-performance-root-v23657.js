@@ -12,7 +12,7 @@ if(window.RESANTA_PERFORMANCE_ROOT_V23657)return;
 // Keep this marker aligned with data/app-version.json; tests enforce parity.
 const FRONTEND_VERSION='23.7.12';
 const V=(()=>{try{return new URL(document.currentScript?.src||'',location.href).searchParams.get('v')||'23.6.122'}catch(_){return'23.6.122'}})().replace(/^v/,''),flights=new Map(),contractFlights=new Map();
-const VERSIONED_GUARDS=Object.freeze({RESANTA_ROUTE_VISIT_EVIDENCE_V23629:'v23.6.264',RESANTA_TRIOVIST_21VEK_CONTROL_V236107:'v23.6.403-parser-workspace',RESANTA_PROMOTIONS_CLOSE_V23656:'v23.6.361',RESANTA_PROMOTIONS_STABLE_RENDER_V23671:'v23.6.364',RESANTA_TRIOVIST_AI_PLANS_V2348:'v23.6.103',RESANTA_WAREHOUSE_COMPACT_V23637:'v23.6.320',RESANTA_WAREHOUSE_CONTROL_V23620:'v23.6.320',RESANTA_WAREHOUSE_INVENTORY_V236139:'v23.6.153',RESANTA_WAREHOUSE_RECEIVING_V236154:'v23.6.155',RESANTA_WAREHOUSE_ORDERS_V1:'v23.6.242',RESANTA_WAREHOUSE_ORDERS_TAB_V1:'v23.6.177',RESANTA_MARKDOWN_V23687:'v23.6.245',RESANTA_TRIOVIST_TASK_MONTH_SAFE_V23651:'v23.6.382-decisions360-fact-v1',RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551:'v23.6.249',RESANTA_TRIOVIST_AUTH_EXPORT_V236221:'v23.6.326',RESANTA_TRIOVIST_COMPETITORS_V236218:'v23.6.414-position-reply'});
+const VERSIONED_GUARDS=Object.freeze({RESANTA_ROUTE_VISIT_EVIDENCE_V23629:'v23.6.264',RESANTA_TRIOVIST_21VEK_CONTROL_V236107:'v23.6.403-parser-workspace',RESANTA_PROMOTIONS_CLOSE_V23656:'v23.6.361',RESANTA_PROMOTIONS_STABLE_RENDER_V23671:'v23.6.364',RESANTA_TRIOVIST_AI_PLANS_V2348:'v23.6.103',RESANTA_WAREHOUSE_COMPACT_V23637:'v23.6.320',RESANTA_WAREHOUSE_CONTROL_V23620:'v23.6.320',RESANTA_WAREHOUSE_INVENTORY_V236139:'v23.6.153',RESANTA_WAREHOUSE_RECEIVING_V236154:'v23.6.155',RESANTA_WAREHOUSE_ORDERS_V1:'v23.6.242',RESANTA_WAREHOUSE_ORDERS_TAB_V1:'v23.6.177',RESANTA_MARKDOWN_V23687:'v23.6.245',RESANTA_TRIOVIST_TASK_MONTH_SAFE_V23651:'v23.6.382-decisions360-fact-v1',RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551:'v23.6.249-warehouse',RESANTA_TRIOVIST_AUTH_EXPORT_V236221:'v23.6.326',RESANTA_TRIOVIST_COMPETITORS_V236218:'v23.6.414-position-reply'});
 
 function activePage(){
   try{return typeof crmActivePage==='function'?crmActivePage():(document.getElementById('app')?.dataset?.activePage||'')}
@@ -61,6 +61,7 @@ function inject(path,marker,guard){
     if(['assets/48-warehouse-freshness-v23633.js','assets/82-triovist-group-dynamics-v236120.js'].includes(path))s.src+='&review=20261202-sales-ops';
     if(/^(?:assets\/13-triovist-seasonal-stock|assets\/61-triovist-task-month)/.test(path))s.src+='&crmReview=20261201';
     if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201':'&workspace=20261201-2';
+    if(/^assets\/(?:19-triovist-stock-upload|36-warehouse-control|37-warehouse-weekly|39-office-manager|48-warehouse-freshness|51-warehouse-compact|76-payment-executor)/.test(path))s.src+='&warehouseDemand=20261203-1';
     s.async=false;
     s.setAttribute(attrName(marker),'1');
     s.onload=async()=>resolve(await waitGuard(guard,1400));
@@ -194,10 +195,11 @@ async function ensureWarehousePickerRole(){
 async function loadWarehouseShell(){
  const normal=isBoss()||canWarehouseReceiving();
  const picker=!normal&&await ensureWarehousePickerRole();
- if(!normal&&!picker)return false;
- // Picker accounts load only the safe order screen, never inventory dashboards.
- const items=picker?CONTRACT.warehouseShell.filter(x=>x.path.startsWith('assets/36-warehouse-control-')||x.path==='assets/95-warehouse-orders-v1.js'):CONTRACT.warehouseShell;
- return onceContract(picker?'warehouse-shell-picker':'warehouse-shell',()=>serial(items));
+ const stock=window.crmWarehouseDemandV1?.allowed('chekhov',profile());
+ if(!normal&&!picker&&!stock)return false;
+ const items=normal?CONTRACT.warehouseShell:CONTRACT.warehouseShell.filter(x=>
+   x.path.startsWith('assets/36-warehouse-control-')||(picker&&x.path==='assets/95-warehouse-orders-v1.js'));
+ return onceContract(normal?'warehouse-shell':picker?'warehouse-shell-picker':'warehouse-shell-stock',()=>serial(items));
 }
 async function loadWarehouse(){
   if(!isBoss())return false;
@@ -207,6 +209,10 @@ async function loadWarehouse(){
     return true;
   });
 }
+
+window.crmLoadWarehouseStockUploadV1=()=>load('assets/19-triovist-stock-upload-truth-v23551.js',
+  'perf-tri-upload-v23671','RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551');
+window.crmLoadWarehouseShellV1=loadWarehouseShell;
 
 async function loadTriovist(){
   await Promise.all([
@@ -220,7 +226,7 @@ async function loadTriovist(){
     load('assets/82-triovist-group-dynamics-v236120.js','perf-tri-groups-v236120','RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120'),
     load('assets/106-triovist-competitors-v236218.js','perf-tri-competitors-v236384','RESANTA_TRIOVIST_COMPETITORS_V236218')
   ]);
-  await load('assets/19-triovist-stock-upload-truth-v23551.js','perf-tri-upload-v23671','RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551');
+  await window.crmLoadWarehouseStockUploadV1();
   await load('assets/20-triovist-partner-forecast-v2356.js','perf-tri-forecast-v23671','RESANTA_TRIOVIST_PARTNER_FORECAST_V2356');
 }
 async function loadVisitSafety(){
@@ -277,7 +283,7 @@ async function loadPaymentRegistry(){
 function maybeLoadPaymentRegistry(){if(paymentEligible())loadPaymentRegistry().catch(e=>console.warn('ROOT '+V+' payment registry',e))}
 function maybeLoadWarehouseShell(){
  const role=String(profile()?.role||'').toLowerCase();
- if(isBoss()||canWarehouseReceiving()||['warehouse','warehouse_manager','storekeeper','inventory'].includes(role))
+ if(window.crmWarehouseDemandV1?.allowed('chekhov',profile())||isBoss()||canWarehouseReceiving()||['warehouse','warehouse_manager','storekeeper','inventory'].includes(role))
    loadWarehouseShell().catch(e=>console.warn('ROOT '+V+' warehouse shell',e));
 }
 

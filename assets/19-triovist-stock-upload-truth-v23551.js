@@ -5,7 +5,8 @@
  */
 (function(){
 'use strict';
-const VERSION='v23.6.249';
+const VERSION='v23.6.249-warehouse';
+if(window.RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551?.version===VERSION)return;
 const TRUTH_VERSION='v23.5.5';
 const SOURCE_MARK='[truth-v23.5.5]';
 const CACHE_KEY='resanta_triovist_partner_raw_v23552';
@@ -16,7 +17,7 @@ const compact=v=>String(v||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-z�
 const qty=v=>(Number(v)||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
 const skuKey=v=>String(v||'').trim().replace(/^'/,'').toLowerCase();
 
-function profile(){try{return window.currentProfile||window.currentUser||{};}catch(_){return{};}}
+function profile(){try{return (typeof currentProfile!=='undefined'&&currentProfile)||window.currentProfile||window.currentUser||{};}catch(_){return{};}}
 function canUpload(){const p=profile(),e=String(p?.email||'').trim().toLowerCase();return(p?.role==='boss'&&LEADERS.has(e))||(String(p?.access_scope||'').toLowerCase()==='triovist'&&MANAGERS.has(e));}
 function cellNum(v){if(v==null||v==='')return 0;if(typeof v==='number')return Number.isFinite(v)?v:0;const n=Number(String(v).replace(/\s/g,'').replace(',','.'));return Number.isFinite(n)?n:0;}
 function skuCell(v){const s=String(v||'').trim().replace(/^'/,'');return /^\d+(?:\/\d+){1,6}$/.test(s)?s:'';}
@@ -65,12 +66,72 @@ function parseTruthNote(v){if(v&&typeof v==='object'&&v.truth_version===TRUTH_VE
 function sourceMatches(cache,state){const sf=String(state?.stockMeta?.partner?.source_file||'');if(!cache||!sf||!sf.includes(SOURCE_MARK))return false;return sf===String(cache.source_file||'')||(!cache.source_file&&sf.endsWith(String(cache.file_name||'')));}
 function ensureRawOnStockItems(){const state=snapshot(),items=Array.isArray(state.stockItems)?state.stockItems:[],need=items.filter(x=>!parseTruthNote(x?.match_note));if(!need.length)return{ok:true,injected:0,total:items.length};const cache=readRawCache();if(!sourceMatches(cache,state))return{ok:false,reason:'cache_missing',missing:need.length,total:items.length};let injected=0,mismatch=[];for(const item of need){const raw=cache.rows?.[skuKey(item?.sku)];if(!raw)continue;const available=cellNum(raw.free_now)+cellNum(raw.free_in_transit),dashboard=cellNum(item?.partner_total);if(Math.abs(available-dashboard)>0.011){mismatch.push({sku:item?.sku,available,dashboard});continue;}item.match_note=JSON.stringify(raw);injected++;}const remain=items.filter(x=>!parseTruthNote(x?.match_note));if(remain.length)return{ok:false,reason:mismatch.length?'mismatch':'missing_sku',missing:remain.length,injected,mismatch,total:items.length};return{ok:true,injected,total:items.length};}
 
-window.triovistUploadStock=async function(source,event){
-  if(!canUpload()){alert('Загрузка остатков недоступна для этой учётной записи.');return;}const file=event?.target?.files?.[0];if(event?.target)event.target.value='';if(!file)return;const label=source==='partner'?'21vek':'Чехов';let id='';
-  try{busy(true,source);status('Проверяю '+label+' по правилам '+VERSION+'…');const X=await ensureXlsx(),wb=X.read(await file.arrayBuffer(),{type:'array'});if(!wb.SheetNames?.length)throw new Error('В Excel нет листов');const aoa=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null,raw:true}),rows=source==='partner'?parsePartner(aoa):parseChekhov(aoa),d=rows._truthDiag||null,text=(d?diagText(d):'Принято '+rows.length+' строк.')+'\n\nСтарый снимок заменится только после полной серверной проверки.';status('Файл проверен.\n'+text);if(!confirm('Загрузить '+rows.length+' строк из «'+file.name+'»?\n\n'+text))return;
-    id=iid(source);await rpc('triovist_stock_stage_begin',{p_source:source,p_import_id:id},30000,'Начало загрузки');for(let off=0;off<rows.length;off+=250){const batch=rows.slice(off,off+250),done=Math.min(off+batch.length,rows.length);busy(true,source,done,rows.length);status(label+': '+done+' / '+rows.length+' строк…');await rpc('triovist_stock_stage_batch',{p_source:source,p_import_id:id,p_rows:batch},45000,'Пакет загрузки');}
-    const sourceFile=(source==='partner'?SOURCE_MARK+' ':'')+file.name,r=await rpc('triovist_stock_stage_commit',{p_source:source,p_import_id:id,p_expected_rows:rows.length,p_source_file:sourceFile,p_snapshot_date:new Date().toISOString().slice(0,10)},90000,'Финальная проверка');if(source==='partner')saveRawCache(file,sourceFile,rows);status('✅ '+label+': '+Number(r.rows||rows.length)+' строк.\n'+(d?diagText(d):'')+(source==='partner'?'\nРасшифровка исходных колонок сохранена для Excel-экспорта.':''));window.TRIOVIST_DATA_HUB_V227315?.invalidate?.('stock');alert('✅ '+label+' загружен корректно ('+VERSION+').');if(typeof window.triovistStockReload==='function')await window.triovistStockReload(true);else window.renderTriovistStock?.();
-  }catch(e){if(id){try{await db.rpc('triovist_stock_stage_abort',{p_source:source,p_import_id:id});}catch(_){}}status('❌ '+label+': '+(e?.message||e)+'\nСтарый рабочий снимок сохранён.');alert(label+' не загружен.\n\n'+(e?.message||e));}finally{busy(false,source);}
+window.triovistUploadStock=async function(source,event,options={}){
+  const tell=(text,error=false)=>{
+    if(options.onStatus)options.onStatus(text,error);
+    else status(text);
+  };
+  if(!canUpload()){
+    const message='Загрузка остатков недоступна для этой учётной записи.';
+    if(options.onStatus)tell(message,true);else alert(message);
+    return false;
+  }
+  const file=event?.target?.files?.[0];
+  if(event?.target)event.target.value='';
+  if(!file)return false;
+  const label=source==='partner'?'21vek':'Чехов';
+  let id='';
+  try{
+    busy(true,source);
+    tell('Проверяю файл остатков '+label+'…');
+    if(options.onStatus && (file.size>25*1024*1024||! /\.(xlsx|xls|xlsm|xlsb)$/iu.test(file.name)))
+      throw new Error('Выберите файл Excel размером до 25 МБ.');
+    const X=await (options.onStatus&&window.crmShelfExcel?.library?window.crmShelfExcel.library():ensureXlsx());
+    const workbook=X.read(await file.arrayBuffer(),{type:'array',cellFormula:false,cellHTML:false});
+    if(!workbook.SheetNames?.length)throw new Error('В Excel нет листов');
+    const data=X.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]],{header:1,defval:null,raw:true});
+    const rows=source==='partner'?parsePartner(data):parseChekhov(data);
+    const diagnostics=rows._truthDiag||null;
+    const text=(diagnostics?diagText(diagnostics):'Принято '+rows.length+' строк.')+
+      '\n\nСтарый снимок заменится только после полной серверной проверки.';
+    tell('Файл проверен.\n'+text);
+    if(!confirm('Загрузить '+rows.length+' строк из «'+file.name+'»?\n\n'+text)){
+      tell('Загрузка отменена.');
+      return false;
+    }
+
+    id=iid(source);
+    await rpc('triovist_stock_stage_begin',{p_source:source,p_import_id:id},30000,'Начало загрузки');
+    for(let offset=0;offset<rows.length;offset+=250){
+      const batch=rows.slice(offset,offset+250);
+      const done=Math.min(offset+batch.length,rows.length);
+      busy(true,source,done,rows.length);
+      tell(label+': '+done+' / '+rows.length+' строк…');
+      await rpc('triovist_stock_stage_batch',{p_source:source,p_import_id:id,p_rows:batch},45000,'Пакет загрузки');
+    }
+    const sourceFile=(source==='partner'?SOURCE_MARK+' ':'')+file.name;
+    const result=await rpc('triovist_stock_stage_commit',{
+      p_source:source,p_import_id:id,p_expected_rows:rows.length,p_source_file:sourceFile,
+      p_snapshot_date:options.snapshotDate||new Date().toISOString().slice(0,10)
+    },90000,'Финальная проверка');
+    id='';
+    if(source==='partner')saveRawCache(file,sourceFile,rows);
+    tell('✅ '+label+': '+Number(result.rows||rows.length)+' строк.\n'+(diagnostics?diagText(diagnostics):'')+
+      (source==='partner'?'\nРасшифровка исходных колонок сохранена для Excel-экспорта.':''));
+    window.TRIOVIST_DATA_HUB_V227315?.invalidate?.('stock');
+    if(!options.onStatus){
+      alert('✅ '+label+' загружен корректно ('+VERSION+').');
+      if(typeof window.triovistStockReload==='function')await window.triovistStockReload(true);
+      else window.renderTriovistStock?.();
+    }
+    return true;
+  }catch(error){
+    if(id){try{await db.rpc('triovist_stock_stage_abort',{p_source:source,p_import_id:id});}catch(_){}}
+    const message=error?.message||error;
+    tell('❌ '+label+': '+message,true);
+    if(!options.onStatus)alert(label+' не загружен.\n\n'+message);
+    return false;
+  }finally{busy(false,source)}
 };
 
 let exportBase=null;

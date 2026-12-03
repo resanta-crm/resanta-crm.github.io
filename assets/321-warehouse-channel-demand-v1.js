@@ -1,0 +1,349 @@
+(function(w,document){
+'use strict';
+if(w.crmWarehouseDemandV1)return;
+
+const labels={
+  chekhov:'Остатки Чехова',triovist:'Потребность 21 век',
+  field:'Потребность торговые представители',order:'Автозаказ'
+};
+const fieldManagers=new Set(['shkyran_tg@resanta.ru','achinovich_e@resanta.ru','rudnev_a@resanta.ru']);
+const stockUploaders=new Set(['payushin_ar@resanta.ru','sidarovich_kn@resanta.ru']);
+const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Minsk',dateStyle:'short',timeStyle:'short'});
+const quantityFormat=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:3});
+const e=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const clean=value=>String(value??'').trim();
+const skuKey=value=>clean(value).replace(/^'/,'').replace(/\s*\/\s*/gu,'/').toLowerCase();
+const date=value=>value?String(value).slice(0,10).split('-').reverse().join('.'):'—';
+const qty=value=>value==null?'—':quantityFormat.format(value);
+function profile(){try{return typeof currentProfile!=='undefined'?currentProfile:w.currentProfile}catch(_){return null}}
+function allowed(mode,p=profile()){
+  if(!p?.id||p.role==='auditor_pending')return false;
+  if(mode==='chekhov')return true;
+  if(!['order','triovist','field'].includes(mode))return false;
+  if(p.role==='boss')return true;
+  if(p.role!=='manager')return false;
+  if(mode==='triovist')return p.access_scope==='triovist';
+  return mode==='field'&&fieldManagers.has(clean(p.email).toLowerCase());
+}
+function tabs(p=profile()){
+  return ['chekhov','triovist','field'].filter(mode=>allowed(mode,p)).map(mode=>[mode,labels[mode]]);
+}
+function today(){
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());
+}
+async function rpc(name,args={}){
+  const client=typeof db!=='undefined'?db:w.db;
+  if(!client?.rpc)throw Error('Соединение с CRM ещё не готово.');
+  const call=()=>client.rpc(name,args);
+  const {data,error}=await (typeof w.crmAuthRetryV236166==='function'?w.crmAuthRetryV236166(call):call());
+  if(error)throw error;
+  return data;
+}
+
+const skuHeaders=new Set(['артикул','наш артикул','sku','наш sku']);
+const qtyHeaders=new Set(['количество','количество шт','количество, шт.','шт.','qty']);
+function heading(value){return clean(value).toLowerCase().replace(/\s+/gu,' ')}
+function columnIndexes(row){
+  const values=row.map(heading);
+  const sku=values.findIndex(value=>skuHeaders.has(value));
+  const quantity=values.findIndex(value=>qtyHeaders.has(value));
+  return sku>=0&&quantity>=0?[sku,quantity]:null;
+}
+function parseRows(rows){
+  const result=[];
+  for(const [index,row] of rows.entries()){
+    if(!row.some(value=>clean(value)))continue;
+    if(columnIndexes(row))continue;
+    const sku=skuKey(row[0]);
+    const raw=clean(row[1]).replace(/[ \u00a0\u202f]/gu,'');
+    if(!/^[\p{L}\p{N}][\p{L}\p{N}./_-]{0,47}$/u.test(sku)
+      || !/^\d{1,6}(?:[.,]0+)?$/u.test(raw)
+      || Number(raw.replace(',','.'))<1 || Number(raw.replace(',','.'))>100000){
+      throw Error('Строка '+(index+1)+': проверьте артикул и целое количество от 1 до 100 000.');
+    }
+    result.push({sku,qty:Number(raw.replace(',','.'))});
+  }
+  if(!result.length)throw Error('Добавьте хотя бы один артикул с количеством.');
+  if(result.length>3000)throw Error('Добавьте не более 3 000 строк за один раз.');
+  return result;
+}
+function parseText(text){
+  return parseRows(String(text).split(/\r?\n/u).map(line=>{
+    if(!line.trim())return [];
+    if(line.includes('\t'))return line.split('\t');
+    if(line.includes(';'))return line.split(';');
+    if(line.includes(',')){
+      const pieces=line.split(',');
+      if(pieces.length===2)return pieces;
+    }
+    const match=line.trim().match(/^(.*?)\s+(\d+(?:[.,]0+)?)$/u);
+    return match?[match[1],match[2]]:[line];
+  }));
+}
+function rowsFromWorkbook(workbook,xlsx){
+  for(const name of workbook.SheetNames){
+    const sheet=workbook.Sheets[name];
+    const grid=xlsx.utils.sheet_to_json(sheet,{header:1,raw:false,defval:'',blankrows:false});
+    const header=grid.slice(0,30).findIndex(row=>columnIndexes(row));
+    if(header<0)continue;
+    if(sheet['!fullref']&&xlsx.utils.decode_range(sheet['!fullref']).e.r>=3040)
+      throw Error('Разделите Excel на файлы по 3 000 строк.');
+    const [sku,quantity]=columnIndexes(grid[header]);
+    return parseRows(grid.slice(header+1).map(row=>[row[sku],row[quantity]]));
+  }
+  throw Error('В Excel нужны две колонки: «Артикул» и «Количество».');
+}
+async function xlsxLibrary(){
+  if(!w.crmShelfExcel?.library)throw Error('Модуль Excel ещё загружается. Попробуйте снова.');
+  return await w.crmShelfExcel.library();
+}
+async function readFile(file){
+  if(!file?.size||file.size>12*1024*1024||! /\.(xlsx|xls|xlsm|xlsb)$/iu.test(file.name))
+    throw Error('Выберите файл Excel размером до 12 МБ.');
+  const xlsx=await xlsxLibrary();
+  const workbook=xlsx.read(await file.arrayBuffer(),{type:'array',sheetRows:3040,cellFormula:false,cellHTML:false});
+  return rowsFromWorkbook(workbook,xlsx);
+}
+async function saveExcel(name,sheets){
+  const xlsx=await xlsxLibrary();
+  const book=xlsx.utils.book_new();
+  for(const [label,rows] of sheets){
+    const sheet=xlsx.utils.aoa_to_sheet(rows);
+    xlsx.utils.book_append_sheet(book,sheet,label);
+  }
+  xlsx.writeFile(book,name+'.xlsx');
+}
+
+function table(headers,rows){
+  if(!rows.length)return '<p class="wc-muted">По выбранному фильтру строк нет.</p>';
+  return '<div class="wc-table-wrap" tabindex="0"><table><thead><tr>'+
+    headers.map(title=>'<th scope="col">'+e(title)+'</th>').join('')+'</tr></thead><tbody>'+
+    rows.map(row=>'<tr>'+row.map(value=>'<td>'+e(value)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+const stockHeaders=['Артикул','Товар','Чехов · остаток','Кратность'];
+const demandHeaders=['Артикул','Количество'];
+const orderHeaders=['Артикул','Товар','Чехов · остаток','Витебск · свободно',
+  'Потребность 21 век','Потребность ТП','Рекомендовано CRM','Автозаказ','ABC','Кратность','К проверке'];
+const stockRow=row=>[row.sku,row.product,row.qty,row.box_qty||null];
+const demandRow=row=>[row.sku,row.qty];
+function orderWarning(row){
+  if(row.triovist+row.field===0)return '';
+  if(row.vitebsk==null)return 'Нет данных по остатку Витебска';
+  if(row.recommended>0&&row.chekhov<=0)return 'Нет свободного остатка в Чехове';
+  if(row.recommended>0&&row.autoorder==null)return 'Уточните кратность';
+  if(row.autoorder<row.recommended)return 'Не хватает остатка в Чехове для заказа по кратности';
+  return '';
+}
+const orderRow=row=>[row.sku,row.product,row.chekhov,row.vitebsk,row.triovist,row.field,row.recommended,row.autoorder,row.abc,row.box||null,orderWarning(row)];
+
+function panel(host,mode){
+  host.innerHTML='<section class="wc-card wc-demand"><h3>'+e(labels[mode])+'</h3>'+
+    '<div data-wd-main></div><p data-wd-status role="status" aria-live="polite"></p></section>';
+  const main=host.querySelector('[data-wd-main]');
+  const status=host.querySelector('[data-wd-status]');
+  const tell=(text,error=false)=>{
+    status.textContent=text;
+    status.className=error?'wc-bad':'';
+  };
+  const action=(button,fn)=>button.addEventListener('click',async()=>{
+    button.disabled=true;
+    try{await fn()}catch(error){tell(error?.message||String(error),true)}
+    finally{button.disabled=false}
+  });
+  return {main,tell,action};
+}
+
+function listing(root,headers,rows,mapper){
+  const search=root.querySelector('[data-wd-search]');
+  const onlyOrder=root.querySelector('[data-wd-only-order]');
+  const region=root.querySelector('[data-wd-table]');
+  let page=0;
+  let filter='';
+  function update(){
+    const matches=rows.filter(row=>(!onlyOrder?.checked||row.autoorder>0)&&
+      String(row.sku+' '+(row.product||'')).toLowerCase().includes(filter));
+    const pages=Math.max(1,Math.ceil(matches.length/75));
+    page=Math.min(page,pages-1);
+    region.innerHTML=table(headers,matches.slice(page*75,(page+1)*75).map(row=>mapper(row).map(value=>typeof value==='number'?qty(value):value??'—')))+
+      '<div class="wc-page"><span class="wc-muted">Показано '+Math.min((page+1)*75,matches.length)+' из '+matches.length+'</span>'+
+      '<span><button type="button" data-prev '+(page===0?'disabled':'')+'>Назад</button> '+
+      '<button type="button" data-next '+(page+1>=pages?'disabled':'')+'>Дальше</button></span></div>';
+    region.querySelector('[data-prev]').onclick=()=>{page--;update()};
+    region.querySelector('[data-next]').onclick=()=>{page++;update()};
+  }
+  search.oninput=()=>{filter=clean(search.value).toLowerCase();page=0;update()};
+  if(onlyOrder)onlyOrder.onchange=()=>{page=0;update()};
+  search.oninput();
+}
+
+async function stock(ui){
+  const {main,tell,action}=ui;
+  const showUpload=profile()?.role==='boss'&&stockUploaders.has(clean(profile()?.email).toLowerCase());
+  main.innerHTML='<div class="wc-tools"><span data-wd-stock-date></span>'+
+    '<button type="button" data-wd-stock-refresh>Обновить</button>'+
+    '<button type="button" data-wd-stock-export>Выгрузить Excel</button></div>'+
+    (showUpload?'<div class="wc-tools"><label>Дата отчёта <input type="date" data-wd-date></label>'+
+      '<label>Файл остатков Чехова <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
+      '<button type="button" class="primary" data-wd-upload>Загрузить остатки Чехова</button></div>':'')+
+    '<div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар"></div><div data-wd-table></div>';
+  let snapshot;
+  async function refresh(){
+    tell('Загружаю остатки Чехова…');
+    snapshot=await rpc('warehouse_demand_stock_v1');
+    main.querySelector('[data-wd-stock-date]').textContent='Снимок '+date(snapshot.date)+' · '+snapshot.rows.length+' артикулов';
+    listing(main,stockHeaders,snapshot.rows,stockRow);
+    tell(snapshot.date?'':'Отчёт Чехова ещё не загружен.');
+  }
+  action(main.querySelector('[data-wd-stock-refresh]'),refresh);
+  action(main.querySelector('[data-wd-stock-export]'),async()=>{
+    if(!snapshot?.rows.length)throw Error('Отчёт Чехова ещё не загружен.');
+    await saveExcel('Остатки Чехова '+snapshot.date,[['Остатки',[stockHeaders,...snapshot.rows.map(stockRow)]]]);
+  });
+  if(showUpload){
+    const day=main.querySelector('[data-wd-date]');
+    day.value=today();
+    day.max=today();
+    action(main.querySelector('[data-wd-upload]'),async()=>{
+      const input=main.querySelector('[data-wd-file]');
+      const file=input.files[0];
+      if(!file)throw Error('Выберите файл остатков Чехова.');
+      if(!day.value||day.value>today())throw Error('Укажите дату отчёта.');
+      if(snapshot?.date&&day.value<snapshot.date)throw Error('Отчёт старше загруженного снимка Чехова.');
+      if(!await w.crmLoadWarehouseStockUploadV1?.())throw Error('Модуль загрузки Чехова временно недоступен.');
+      const imported=await w.triovistUploadStock('chekhov',{target:input},{snapshotDate:day.value,onStatus:tell});
+      if(imported){await refresh();tell('Новые остатки Чехова загружены и доступны всем пользователям CRM.')}
+    });
+  }
+  await refresh();
+}
+
+async function demand(ui,channel){
+  const {main,tell,action}=ui;
+  main.innerHTML='<p>Строки по одинаковым артикулам суммируются. Новые записи добавляются к текущей потребности.</p>'+
+    '<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
+    '<button type="button" data-wd-template>Скачать шаблон</button></div>'+
+    '<label class="wd-entry">Артикул и количество <textarea data-wd-entry rows="4" placeholder="74/2/1&#9;10"></textarea></label>'+
+    '<div class="wc-tools"><button type="button" class="primary" data-wd-add>Добавить потребность</button></div>'+
+    '<h3>Сводная потребность</h3><div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул" placeholder="Артикул">'+
+    '<button type="button" data-wd-export>Выгрузить Excel</button></div><div data-wd-table></div>'+
+    '<details><summary>Последние записи</summary><div data-wd-history></div></details>';
+  const entry=main.querySelector('[data-wd-entry]');
+  const file=main.querySelector('[data-wd-file]');
+  const add=main.querySelector('[data-wd-add]');
+  let request=null;
+  let data;
+  entry.addEventListener('input',()=>{request=null});
+  action(main.querySelector('[data-wd-template]'),()=>saveExcel('Шаблон потребности',[['Потребность',[demandHeaders]]]));
+  file.addEventListener('change',async()=>{
+    if(!file.files[0])return;
+    add.disabled=true;
+    file.disabled=true;
+    try{
+      const rows=await readFile(file.files[0]);
+      const text=rows.map(row=>row.sku+'\t'+row.qty).join('\n');
+      entry.value=[entry.value.trim(),text].filter(Boolean).join('\n');
+      request=null;
+      tell('Из Excel добавлено '+rows.length+' строк. Проверьте и нажмите «Добавить потребность».');
+    }catch(error){tell(error?.message||String(error),true)}
+    finally{file.value='';file.disabled=false;add.disabled=false}
+  });
+  async function refresh(){
+    data=await rpc('warehouse_demand_read_v1',{p_channel:channel});
+    listing(main,demandHeaders,data.rows,demandRow);
+    const history=main.querySelector('[data-wd-history]');
+    history.innerHTML=data.batches.map(batch=>
+      '<p>'+e(dateFormat.format(new Date(batch.created_at)))+' · '+e(batch.actor_name)+' · '+qty(batch.sku_count)+' артикулов, '+
+      qty(batch.qty)+' шт. '+(batch.cancelled_at?'· Отменена':
+      '<button type="button" data-wd-cancel="'+e(batch.id)+'">Отменить запись</button>')+'</p>').join('')||'<p>Записей пока нет.</p>';
+    history.querySelectorAll('[data-wd-cancel]').forEach(button=>action(button,async()=>{
+      if(!w.confirm('Убрать эту запись из сводной потребности?'))return;
+      await rpc('warehouse_demand_cancel_v1',{p_channel:channel,p_batch_id:button.dataset.wdCancel});
+      await refresh();
+      tell('Запись отменена. Сводная потребность обновлена.');
+    }));
+  }
+  action(add,async()=>{
+    const source=entry.value;
+    const rows=parseText(source);
+    if(request?.source!==source)request={source,id:crypto.randomUUID()};
+    entry.disabled=true;
+    file.disabled=true;
+    try{
+      await rpc('warehouse_demand_add_v1',{p_channel:channel,p_request_id:request.id,p_rows:rows});
+      entry.value='';
+      request=null;
+      tell('Потребность добавлена.');
+      await refresh();
+    }finally{entry.disabled=false;file.disabled=false}
+  });
+  action(main.querySelector('[data-wd-export]'),async()=>{
+    await saveExcel(labels[channel],[['Сводная потребность',[demandHeaders,...(data?.rows||[]).map(demandRow)]]]);
+  });
+  await refresh();
+}
+
+async function order(ui){
+  const {main,tell,action}=ui;
+  main.classList.add('wd-order');
+  main.innerHTML='<p>Рекомендация CRM = потребность 21 века и торговых представителей за вычетом свободного остатка Витебска. '+
+    'Автозаказ учитывает кратность и количество, доступное именно в Чехове.</p>'+
+    '<div class="wc-tools"><button type="button" class="primary" data-wd-generate>Сформировать автозаказ</button>'+
+    '<button type="button" data-wd-order-export disabled>Выгрузить расчёт в Excel</button>'+
+    '<button type="button" data-wd-approve disabled>Согласовать проект</button>'+
+    '<button type="button" data-wd-approved-export>Последний согласованный · Excel</button></div>'+
+    '<div data-wd-dates></div><div class="wc-tools"><input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар">'+
+    '<label class="wd-only-order"><input type="checkbox" data-wd-only-order>Только к заказу</label></div>'+
+    '<div data-wd-table></div><div data-wd-missing></div>';
+  let result;
+  const approve=main.querySelector('[data-wd-approve]');
+  const download=main.querySelector('[data-wd-order-export]');
+  async function exportResult(data,name){
+    const ready=data.rows.filter(row=>row.autoorder>0);
+    const missing=data.missing_chekhov.map(row=>[row.sku,row.triovist,row.field]);
+    await saveExcel(name,[
+      ['К заказу',[orderHeaders,...ready.map(orderRow)]],
+      ['Все остатки Чехова',[orderHeaders,...data.rows.map(orderRow)]],
+      ['Нет в отчёте Чехова',[['Артикул','Потребность 21 век','Потребность ТП'],...missing]],
+    ]);
+  }
+  action(main.querySelector('[data-wd-generate]'),async()=>{
+    tell('Сверяю остатки, потребности и ABC…');
+    approve.disabled=true;
+    download.disabled=true;
+    const fresh=await rpc('warehouse_demand_order_v1');
+    result=fresh;
+    main.querySelector('[data-wd-dates]').innerHTML='<p>Чехов · '+e(date(fresh.chekhov_date))+
+      ' · Витебск · '+e(date(fresh.vitebsk_date))+' · ABC до '+e(fresh.abc_month||'—')+'</p>';
+    listing(main,orderHeaders,fresh.rows,orderRow);
+    const missing=fresh.missing_chekhov;
+    main.querySelector('[data-wd-missing]').innerHTML=missing.length?
+      '<details><summary>Потребность по артикулам вне отчёта Чехова · '+missing.length+'</summary>'+
+      table(['Артикул','Потребность 21 век','Потребность ТП'],missing.map(row=>[row.sku,qty(row.triovist),qty(row.field)]))+'</details>':'';
+    approve.disabled=!fresh.sources_fresh||!fresh.rows.some(row=>row.autoorder>0);
+    download.disabled=!fresh.rows.length;
+    tell(fresh.sources_fresh?'Расчёт готов.':'Расчёт готов по последним доступным данным. Для согласования обновите остатки: Витебск через «Склад → Обзор», Чехов во вкладке «Остатки Чехова».',!fresh.sources_fresh);
+  });
+  action(download,()=>exportResult(result,'Расчёт автозаказа '+today()));
+  action(approve,async()=>{
+    if(!w.confirm('Сохранить этот автозаказ как согласованный проект в CRM?'))return;
+    const approval=await rpc('warehouse_demand_approve_v1',{p_fingerprint:result.fingerprint});
+    tell('Проект согласован '+dateFormat.format(new Date(approval.approved_at))+'.');
+  });
+  action(main.querySelector('[data-wd-approved-export]'),async()=>{
+    const approval=await rpc('warehouse_demand_last_order_v1');
+    if(!approval)throw Error('Согласованных проектов по потребности пока нет.');
+    await exportResult(approval.snapshot,'Согласованный автозаказ '+String(approval.approved_at).slice(0,10));
+  });
+}
+
+async function open(mode,host){
+  if(!allowed(mode)||!host)return;
+  const ui=panel(host,mode);
+  try{
+    if(mode==='chekhov')await stock(ui);
+    else if(mode==='order')await order(ui);
+    else await demand(ui,mode);
+  }catch(error){ui.tell(error?.message||String(error),true)}
+}
+w.crmWarehouseDemandV1=Object.freeze({allowed,tabs,open,parseText,rowsFromWorkbook});
+})(window,document);

@@ -6,7 +6,7 @@ const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=x=>Number(x||0).toLocaleString("ru-RU",{maximumFractionDigits:2})+" BYN";
 let year=new Date().getFullYear();
 function prepare(){
- if(!el("cv360-styles")){const s=document.createElement("style");s.id="cv360-styles";s.textContent="body.crm-executive-viewer #app .sidebar,body.crm-executive-viewer #app .bottom-nav{display:none!important}body.crm-executive-viewer #app #main-content>.page:not(#page-company-viewer){display:none!important}body.crm-executive-viewer #app #main-content{width:100%;max-width:100%;padding:18px}body.crm-executive-viewer #page-company-viewer{display:block!important}#page-company-viewer{max-width:1350px;margin:auto}.cv360-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.cv360-kpi,.cv360-panel{border:1px solid #e3e8ef;border-radius:14px;padding:15px;background:white;margin:12px 0}.cv360-kpi small{display:block;color:#6b7280;font-size:11px}.cv360-kpi b{display:block;font-size:24px;margin:6px 0}.cv360-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cv360-table{width:100%;border-collapse:collapse}.cv360-table td,.cv360-table th{padding:10px;text-align:left;border-bottom:1px solid #e4e7ec;font-size:12px}.cv360-graph{display:flex;gap:6px;align-items:end;height:135px;margin:14px 0}.cv360-bar{flex:1;min-width:12px;background:linear-gradient(#d31b2d,#f1a3ac);border-radius:4px 4px 0 0}.cv360-note{font-size:12px;color:#667085;line-height:1.6}.cv360-select{border:1px solid #cbd5e1;background:white;border-radius:9px;padding:10px}.cv360-title{display:flex;justify-content:space-between;align-items:center;gap:12px}@media(max-width:750px){.cv360-kpis{grid-template-columns:1fr 1fr}.cv360-cols{grid-template-columns:1fr}.cv360-kpi b{font-size:19px}.cv360-title h2{font-size:21px}}";document.head.appendChild(s)}
+ if(!el("cv360-styles")){const s=document.createElement("style");s.id="cv360-styles";s.textContent="body.crm-executive-viewer #app .sidebar,body.crm-executive-viewer #app .bottom-nav{display:none!important}body.crm-executive-viewer #app #main-content >.page:not(.active){display:none!important}body.crm-executive-viewer #app #main-content{width:100%;max-width:100%;padding:18px}body.crm-executive-viewer #page-company-viewer.active{display:block!important}#page-company-viewer{max-width:1350px;margin:auto}.cv360-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.cv360-kpi,.cv360-panel{border:1px solid #e3e8ef;border-radius:14px;padding:15px;background:white;margin:12px 0}.cv360-kpi small{display:block;color:#6b7280;font-size:11px}.cv360-kpi b{display:block;font-size:24px;margin:6px 0}.cv360-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cv360-table{width:100%;border-collapse:collapse}.cv360-table td,.cv360-table th{padding:10px;text-align:left;border-bottom:1px solid #e4e7ec;font-size:12px}.cv360-graph{display:flex;gap:6px;align-items:end;height:135px;margin:14px 0}.cv360-bar{flex:1;min-width:12px;background:linear-gradient(#d31b2d,#f1a3ac);border-radius:4px 4px 0 0}.cv360-note{font-size:12px;color:#667085;line-height:1.6}.cv360-select{border:1px solid #cbd5e1;background:white;border-radius:9px;padding:10px}.cv360-title{display:flex;justify-content:space-between;align-items:center;gap:12px}@media(max-width:750px){.cv360-kpis{grid-template-columns:1fr 1fr}.cv360-cols{grid-template-columns:1fr}.cv360-kpi b{font-size:19px}.cv360-title h2{font-size:21px}}";document.head.appendChild(s)}
  let page=el("page-company-viewer");
  if(!page){page=document.createElement("div");page.id="page-company-viewer";page.className="page";
   el("main-content")?.append(page)}return page;
@@ -50,6 +50,18 @@ async function start(profile){
  const title=el("topbar-title");if(title)title.textContent="Руководство компании";
  const host=prepare();document.querySelectorAll("#main-content>.page").forEach(x=>x.classList.remove("active"));host.classList.add("active");
  if(el("app"))el("app").dataset.activePage="company-viewer";
+ if(!el("cv360-pages")&&window.crmWarehouseDemandV1?.allowed('chekhov',profile)){
+  const navigation=document.createElement('div');
+  navigation.id='cv360-pages';
+  navigation.className='wc-tools';
+  navigation.style.cssText='display:flex;gap:8px;margin:0 0 12px';
+  navigation.innerHTML='<button class="btn-secondary" type="button">Сводка</button><button class="btn-secondary" type="button">Склад</button>';
+  host.before(navigation);
+  navigation.children[0].onclick=()=>goPage('company-viewer','Руководство компании');
+  navigation.children[1].onclick=async()=>{
+   if(await window.crmLoadWarehouseShellV1?.())goPage('warehouse-control','Склад');
+  };
+ }
  await render();
 }
 window.crmCompanyViewer360={start,render};

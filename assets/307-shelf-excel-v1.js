@@ -82,5 +82,5 @@
   });
   return inspectSheets(grids);
  }
- w.crmShelfExcel={read,inspectSheets};
+ w.crmShelfExcel={library,read,inspectSheets};
 })(window,document);

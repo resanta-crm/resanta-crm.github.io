@@ -2274,14 +2274,14 @@ async function crmStartAuditorWarehouseV1(){
     if(title)title.textContent='Склад · Витебск';
     if(!document.getElementById('crm-auditor-style-v1')){
       const style=document.createElement('style');style.id='crm-auditor-style-v1';
-      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner),body.crm-auditor-mode .bn-item,body.crm-auditor-mode #nav-section-boss{display:none!important}';
+      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner),body.crm-auditor-mode .bn-item:not(#bn-warehouse-control),body.crm-auditor-mode #nav-section-boss{display:none!important}';
       document.head.appendChild(style);
     }
     const load=async(path,globalName)=>{
       if(window[globalName])return;
       await new Promise((resolve,reject)=>{
         const node=document.createElement('script');
-        node.src='./'+path+'?v=auditor-20261030-1';
+        node.src='./'+path+'?v=auditor-20261030-1&warehouseDemand=20261203-1';
         node.onload=()=>window[globalName]?resolve():reject(new Error('Модуль склада не запустился: '+path));
         node.onerror=()=>reject(new Error('Не загружен складской модуль: '+path));
         document.head.appendChild(node);
@@ -2966,7 +2966,7 @@ function crmRenderPage(p){
 function goPage(p,title) {
   if(p==='meeting-planner' && !(currentUser?.id && currentUser.id!=='bcc330b8-9100-4c60-b87f-22a36988fc97' &&
      currentProfile?.id===currentUser.id && currentProfile?.role!=='auditor_pending'))return;
-  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&p!=='company-viewer')return;
+  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&!['company-viewer','warehouse-control'].includes(p))return;
   if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&p!=='warehouse-control'&&p!=='meeting-planner')return;
   const appRoot=document.getElementById('app');
   const previousPage=appRoot?.dataset?.activePage||'';

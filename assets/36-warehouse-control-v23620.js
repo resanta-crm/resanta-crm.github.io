@@ -1,5 +1,5 @@
 /* RESANTA CRM v23.6.82 · WAREHOUSE CONTROL
- * Boss-only, lazy: overlimit + deficit + Chekhov auto-order.
+ * Warehouse control, restricted stock and demand tabs.
  * Reads only warehouse_* RPCs and existing stock/chekhov sources on the server.
  */
 (function(){
@@ -18,6 +18,7 @@ function isAuditor(){try{return String(currentProfile?.role||'').toLowerCase()==
 function canSeeWarehouseDashboard(){return isBoss()||isAuditor()}
 function currentEmail(){try{return String(currentProfile?.email||currentUser?.email||'').trim().toLowerCase()}catch(_){return''}}
 function canReceiving(){return isAuditor()||['payushin_ar@resanta.ru','vitebsk@resanta.ru','sidarovich_kn@resanta.ru'].includes(currentEmail())}
+function demandModule(){return window.crmWarehouseDemandV1}
 function canPicking(){const x=window.RESANTA_WAREHOUSE_PICKER_SESSION_V1;return x?.role==='warehouse'&&x?.email===currentEmail()}
 async function rpc(name,args={}){const d=dbx();if(!d)throw new Error('Соединение с базой ещё не готово');if(isAuditor()){
 const allowed={'warehouse_control_get_dashboard_v2':'warehouse_auditor_get_dashboard_v1','warehouse_control_get_items_v2':'warehouse_auditor_get_items_v1','warehouse_control_months_v1':'warehouse_auditor_months_v1'};
@@ -37,11 +38,24 @@ function ensureCss(){if($('warehouse-v23620-css'))return;const s=document.create
 `;document.head.appendChild(s)}
 function ensureDom(){
   ensureCss();
+  const enter=()=>{try{goPage('warehouse-control','Склад')}catch(_){}if($('page-warehouse-control')?.classList.contains('active'))setTimeout(open,0)};
   let nav=$('nav-warehouse-control');
-  if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-warehouse-control';nav.style.display='none';nav.innerHTML='<span class="icon">🏭</span> Склад';nav.onclick=()=>{try{goPage('warehouse-control','Склад')}catch(_){}setTimeout(open,0)};const anchor=$('nav-gps-control')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
+  if(!nav){
+    nav=document.createElement('button');nav.type='button';nav.className='nav-item';nav.id='nav-warehouse-control';
+    nav.innerHTML='<span class="icon">🏭</span> Склад';nav.onclick=enter;
+    const anchor=$('nav-gps-control')||$('nav-control');
+    if(anchor)anchor.insertAdjacentElement('afterend',nav);else document.querySelector('.sidebar')?.append(nav);
+  }
+  let mobile=$('bn-warehouse-control');
+  if(!mobile){
+    mobile=document.createElement('button');mobile.type='button';mobile.className='bn-item';mobile.id='bn-warehouse-control';
+    mobile.innerHTML='🏭<span>Склад</span>';mobile.onclick=enter;document.querySelector('.bottom-nav')?.append(mobile);
+  }
   let page=$('page-warehouse-control');
   if(!page){page=document.createElement('div');page.className='page';page.id='page-warehouse-control';page.innerHTML='<div id="wc-v23620"><div class="page-title">Склад</div><div class="card">Загрузка…</div></div>';($('main-content')||document.querySelector('.main'))?.appendChild(page)}
-  if(nav){nav.style.display=(canSeeWarehouseDashboard()||canReceiving()||canPicking())?'flex':'none';nav.innerHTML=canSeeWarehouseDashboard()?'<span class="icon">🏭</span> Склад':canPicking()&&!canReceiving()?'<span class="icon">📦</span> Склад · заказы':'<span class="icon">📥</span> Склад · приёмка'}
+  const visible=canSeeWarehouseDashboard()||canReceiving()||canPicking()||demandModule()?.allowed('chekhov');
+  nav.style.display=visible?'flex':'none';
+  mobile.style.display=visible?'flex':'none';
   installed=true;
 }
 function setBusy(text='Загрузка…'){
@@ -72,8 +86,10 @@ function renderShell(){
     return m?`<option value="${esc(m)}" ${m===selectedMonth?'selected':''}>${esc(monthLabel(m))}</option>`:'';
   }).join('');
   const tabs=[['overview','Обзор'],['inventory','Инвентаризация'],['receiving','Приёмка товара'],['orders','Заказы'],
-    ['excess','Перелимит'],['order','Автозаказ']];
-  const help=window.crmWorkspaceHelp;
+    ['excess','Перелимит'],...(demandModule()?.tabs()||[])];
+  if(demandModule()?.allowed('order'))tabs.push(['order','Автозаказ']);
+  if(!tabs.some(([key])=>key===mode))mode='overview';
+  const help=window.crmWorkspaceHelp||(()=> '');
   const source=`Себестоимость 1С · ${esc(dateRu(d.report_date))}. Остаток Витебска · ${esc(dateRu(d.vitebsk_stock_date))}. Остаток Чехова · ${esc(dateRu(d.chekhov_stock_date))}. Норма месяца ×${qty(d.norm_factor)}.`;
   $('wc-v23620').innerHTML=`<div class="wc-head"><div class="crm-workspace-heading"><div class="page-title">Склад</div>
     ${help('Отчёты 1С и себестоимость',source)}
@@ -116,14 +132,20 @@ function activateTab(m){
    b.classList.toggle('active',active);
    b.setAttribute('aria-pressed',String(active));
  });
- const calculation=['overview','order','stockout'].includes(mode);
+ const calculation=['overview','stockout'].includes(mode);
  const headActions=document.querySelector('#wc-v23620 .wc-head-actions');
  if(headActions)headActions.hidden=!calculation;
  for(const id of ['wc-workspace-status','wc-workspace-order']){
    const box=$(id);if(box)box.hidden=!calculation;
  }
 }
-async function switchMode(m,skip=false){if(m==='orders'&&!isBoss()&&currentEmail()!=='vitebsk@resanta.ru'&&!canPicking())return;if(canPicking()&&!isBoss()&&!canReceiving()&&m!=='orders')return;if(m==='receiving'&&!isBoss()&&!canReceiving())return;activateTab(m);offset=0;if(mode==='overview'){renderOverview();return}if(mode==='inventory'){const body=$('wc-body');if(window.crmWarehouseInventoryV236139?.open){await window.crmWarehouseInventoryV236139.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль инвентаризации…</div>';setTimeout(()=>{if(mode==='inventory'&&window.crmWarehouseInventoryV236139?.open)window.crmWarehouseInventoryV236139.open(body)},400)}return}if(mode==='receiving'){const body=$('wc-body');if(window.crmWarehouseReceivingV236154?.open){await window.crmWarehouseReceivingV236154.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль приёмки…</div>';setTimeout(()=>{if(mode==='receiving'&&window.crmWarehouseReceivingV236154?.open)window.crmWarehouseReceivingV236154.open(body)},400)}return}if(mode==='orders'){const body=$('wc-body');if(!body)return;if(window.crmWarehouseOrdersV1?.open){await window.crmWarehouseOrdersV1.open(body)}else{body.innerHTML='<div class="wc-alert blue">Модуль заказов загружается. Повторите открытие вкладки через секунду.</div>'}return}if(mode==='excess'&&window.crmWarehouseSmartExcessV23645){await window.crmWarehouseSmartExcessV23645.open();return}await loadItems()}
+async function switchMode(m,skip=false){
+  if(['chekhov','triovist','field','order'].includes(m)){
+    if(!demandModule()?.allowed(m))return;
+    activateTab(m);
+    return demandModule().open(m,$('wc-body'));
+  }
+  if(m==='orders'&&!isBoss()&&currentEmail()!=='vitebsk@resanta.ru'&&!canPicking())return;if(canPicking()&&!isBoss()&&!canReceiving()&&m!=='orders')return;if(m==='receiving'&&!isBoss()&&!canReceiving())return;activateTab(m);offset=0;if(mode==='overview'){renderOverview();return}if(mode==='inventory'){const body=$('wc-body');if(window.crmWarehouseInventoryV236139?.open){await window.crmWarehouseInventoryV236139.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль инвентаризации…</div>';setTimeout(()=>{if(mode==='inventory'&&window.crmWarehouseInventoryV236139?.open)window.crmWarehouseInventoryV236139.open(body)},400)}return}if(mode==='receiving'){const body=$('wc-body');if(window.crmWarehouseReceivingV236154?.open){await window.crmWarehouseReceivingV236154.open(body)}else if(body){body.innerHTML='<div class="card">Загружаю модуль приёмки…</div>';setTimeout(()=>{if(mode==='receiving'&&window.crmWarehouseReceivingV236154?.open)window.crmWarehouseReceivingV236154.open(body)},400)}return}if(mode==='orders'){const body=$('wc-body');if(!body)return;if(window.crmWarehouseOrdersV1?.open){await window.crmWarehouseOrdersV1.open(body)}else{body.innerHTML='<div class="wc-alert blue">Модуль заказов загружается. Повторите открытие вкладки через секунду.</div>'}return}if(mode==='excess'&&window.crmWarehouseSmartExcessV23645){await window.crmWarehouseSmartExcessV23645.open();return}await loadItems()}
 function modeTitle(){return mode==='excess'?'Перелимит и кандидаты на возврат':mode==='stockout'?'Нет товара / критический дефицит':mode==='order'?'Автозаказ на Чехов':'Все SKU'}
 async function loadItems(){const body=$('wc-body');if(!body)return;body.innerHTML='<div class="card">Загрузка списка…</div>';try{const data=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:mode,p_search:search,p_limit:limit,p_offset:offset});renderItems(data)}catch(e){body.innerHTML='<div class="wc-alert red"><b>Не удалось загрузить список.</b><br>'+esc(e?.message||e)+'</div>'}}
 function renderItems(data){
@@ -145,38 +167,29 @@ async function saveFx(){const b=n($('wc-byn-usd').value),r=n($('wc-rub-usd').val
 async function allOrderRows(){let out=[],off=0;for(let i=0;i<20;i++){const d=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:'order',p_search:'',p_limit:500,p_offset:off});const rows=Array.isArray(d?.rows)?d.rows:[];out.push(...rows);off+=rows.length;if(rows.length<500||off>=Number(d?.total||0))break}return out.filter(r=>n(r.recommended_order_qty)>0)}
 function csvCell(v){const s=String(v??'');return '"'+s.replace(/"/g,'""')+'"'}
 async function exportOrder(){try{const rows=await allOrderRows();if(!rows.length){alert('Сейчас нет позиций для заказа из Чехова.');return}const total=rows.reduce((s,r)=>s+n(r.estimated_order_cost_byn),0);const lines=[['Артикул','Товар','Остаток Витебск','Прогноз месяца','Целевой остаток','Нужно','Остаток Чехов','Мин. упаковка','Заказать','Оценка BYN'].map(csvCell).join(';'),...rows.map(r=>[r.sku,r.product,r.vitebsk_avail,r.forecast_qty,r.target_qty,r.need_qty,r.chekhov_qty,r.box_qty,r.recommended_order_qty,n(r.estimated_order_cost_byn).toFixed(2)].map(csvCell).join(';'))];lines.push(['','','','','','','','','ИТОГО',total.toFixed(2)].map(csvCell).join(';'));const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Автозаказ_Чехов_'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}catch(e){alert('Не удалось сформировать автозаказ: '+(e?.message||e))}}
-function renderReceivingOnlyShell(){
-  const root=$('wc-v23620');if(!root)return;
-  const office=currentEmail()==='vitebsk@resanta.ru';
-  const keep=office&&mode==='orders'?'orders':'receiving';
-  root.innerHTML='<div class="wc-head" data-wc-restricted="'+currentEmail()+'"><div><div class="page-title">Склад</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="receiving">📥 Приёмка товара</button>'+(office?'<button class="wc-tab" data-mode="orders">📦 Заказы</button>':'')+'</div><div id="wc-body"></div>';
-  mode=keep;
-  root.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>switchMode(b.dataset.mode));
-  switchMode(keep,true);
-}
-function renderPickerOnlyShell(){
- const root=$('wc-v23620');if(!root||!canPicking())return;
- root.innerHTML='<div class="wc-head" data-wc-picker="'+currentEmail()+'"><div><div class="page-title">Склад</div></div></div><div class="wc-tabs"><button class="wc-tab" data-mode="orders">📦 Заказы</button></div><div id="wc-body"></div>';
- mode='orders';
- root.querySelector('[data-mode="orders"]').onclick=()=>switchMode('orders');
- switchMode('orders',true);
+function renderRestrictedShell(force){
+  const root=$('wc-v23620');
+  const tabs=demandModule()?.tabs()||[];
+  if(canPicking()||currentEmail()==='vitebsk@resanta.ru')tabs.unshift(['orders','Заказы']);
+  if(canReceiving())tabs.unshift(['receiving','Приёмка товара']);
+  if(!root||!tabs.length)return;
+  const key=currentEmail()+'|'+tabs.map(([tab])=>tab).join('|');
+  if(!force&&root.dataset.wcRestricted===key&&$('wc-body'))return;
+  root.dataset.wcRestricted=key;
+  root.innerHTML='<div class="wc-head"><div class="page-title">Склад</div></div>'+
+    '<div class="wc-tabs" aria-label="Разделы склада">'+tabs.map(([tab,label])=>
+      '<button type="button" class="wc-tab" data-mode="'+tab+'">'+esc(label)+'</button>').join('')+
+    '</div><div id="wc-body"></div>';
+  root.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>switchMode(button.dataset.mode));
+  const selected=tabs.some(([tab])=>tab===mode)?mode:tabs[0][0];
+  switchMode(selected);
 }
 async function open(force=false){
   ensureDom();
   const title=$('topbar-title');
   if(title&&$('page-warehouse-control')?.classList.contains('active'))title.textContent='Склад';
-  if(!canSeeWarehouseDashboard()){
-    if(canReceiving()){
-      const r=$('wc-v23620');
-      // Keep the selected file and preview intact during profile/nav reinitialization.
-      if(!force&&!r?.querySelector('.wc-head[data-wc-restricted="'+currentEmail()+'"]'))renderReceivingOnlyShell();
-      else if(force||!r?.querySelector('#wc-body'))renderReceivingOnlyShell();
-    }else if(canPicking()){
-      const r=$('wc-v23620');
-      if(force||!r?.querySelector('.wc-head[data-wc-picker="'+currentEmail()+'"]')||!r?.querySelector('#wc-body'))renderPickerOnlyShell();
-    }
-    return;
-  }
+  if(!canSeeWarehouseDashboard())return renderRestrictedShell(force);
+  delete $('wc-v23620').dataset.wcRestricted;
   const root=$('wc-v23620'),already=!!dash?.has_data&&!!root?.querySelector('.wc-head');
   if(flight){
     if(!force)return flight;
@@ -200,13 +213,15 @@ async function open(force=false){
         if(!warn){warn=document.createElement('div');warn.id='wc-inline-error-v23682';warn.className='wc-alert red';root.insertBefore(warn,root.firstChild)}
         warn.innerHTML='<b>Не удалось обновить склад прямо сейчас.</b> '+esc(e?.message||e)+' Старый расчёт оставлен на экране.';
       }else{
-        root.innerHTML='<div class="page-title">Склад</div><div class="wc-alert red"><b>Не удалось открыть складской контроль.</b><br>'+esc(e?.message||e)+'</div>'
+        renderShell();
+        if(mode==='overview')$('wc-body').innerHTML='<div class="wc-alert red"><b>Не удалось открыть складской контроль.</b><br>'+esc(e?.message||e)+'</div>';
+
       }
     }finally{flight=null}
   })();
   return flight
 }
-function install(){ensureDom();if($('page-warehouse-control')?.classList.contains('active')&&(canSeeWarehouseDashboard()||canReceiving()||canPicking()))open(false)}
+function install(){ensureDom();if($('page-warehouse-control')?.classList.contains('active')&&(canSeeWarehouseDashboard()||canReceiving()||canPicking()||demandModule()?.allowed('chekhov')))open(false)}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 [300,800,1600,3000,6000].forEach(ms=>setTimeout(install,ms));
 window.addEventListener('focus',()=>{if(!$('page-warehouse-control')?.classList.contains('active'))return;try{window.crmWarehouseAfterRenderV23682?.()}catch(_){}});

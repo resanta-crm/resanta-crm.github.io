@@ -95,7 +95,7 @@ async function refreshCalculation(){
   if(getMode()==='overview')await window.crmWarehouseVitebsk360V1?.refresh();
 }
 async function recalcReady(rid){
-  if(!rid||readyReloadedId===rid||!['overview','order'].includes(getMode()))return;
+  if(!rid||readyReloadedId===rid||getMode()!=='overview')return;
   readyReloadedId=rid;
   try{await refreshCalculation()}catch(e){readyReloadedId=null;throw e}
 }
