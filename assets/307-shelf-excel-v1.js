@@ -17,6 +17,19 @@
   });
   return loading;
  }
+ // Use the isolated OOXML build for warehouse files with Cyrillic headers.
+ // The full global build is still needed for the older XLS and XLSB formats.
+ let warehouseModule;
+ function warehouseLibrary(fileName=''){
+  if(/\.(xls|xlsb)$/iu.test(fileName))return library();
+  if(!warehouseModule){
+   warehouseModule=import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs').catch(()=>{
+    warehouseModule=null;
+    throw Error('Модуль Excel недоступен. Попробуйте ещё раз при подключении к интернету.');
+   });
+  }
+  return warehouseModule;
+ }
  const clean=x=>String(x??'').trim();
  const heading=x=>clean(x).toLowerCase().replaceAll('ё','е').replace(/[._-]+/gu,' ').replace(/\s+/gu,' ');
  const skuHead=h=>/^(артикул\b|артикул\s|артикул$|sku\b|код товара$|код номенклатуры$|номенклатурный номер$)/u.test(h);
@@ -82,5 +95,5 @@
   });
   return inspectSheets(grids);
  }
- w.crmShelfExcel={read,inspectSheets};
+ w.crmShelfExcel={warehouseLibrary,read,inspectSheets};
 })(window,document);

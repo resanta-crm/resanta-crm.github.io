@@ -92,7 +92,7 @@ function daysCell(r,data,kind='order'){
 }
 function title(){return mode==='excess'?'Перелимит · товары на слив':mode==='stockout'?'Нет товара / критический дефицит':mode==='order'?'Автозаказ на Чехов':'Все SKU'}
 async function load(){
- const root=$('wc-body'),requestedMode=mode;if(!root||!['all','excess','stockout','order'].includes(requestedMode))return;
+ const root=$('wc-body'),requestedMode=mode;if(!root||!['all','excess','stockout'].includes(requestedMode))return;
  const live=()=>root===$('wc-body')&&document.querySelector('#wc-v23620 .wc-tab.active')?.dataset.mode===requestedMode;
  root.innerHTML='<div class="card">Загрузка списка…</div>';
  try{const data=await rpc('warehouse_control_get_items_v2',{p_month:monthArg(),p_mode:mode,p_search:search,p_limit:limit,p_offset:offset});if(live())render(data)}
@@ -134,7 +134,7 @@ function install(){
  ensureCss();
  const page=$('page-warehouse-control');if(!page||page.dataset.compactV23639)return;
  page.dataset.compactV23639='1';
- const own=['all','excess','stockout','order'];
+ const own=['all','excess','stockout'];
  page.addEventListener('click',async e=>{
   const tab=e.target.closest('#wc-v23620 .wc-tab');
   const api=window.crmWarehouseControlV1;
@@ -159,5 +159,5 @@ function install(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 [400,1000,2200,4500].forEach(ms=>setTimeout(install,ms));
-window.RESANTA_WAREHOUSE_COMPACT_V23637=Object.freeze({version:V,monthAware:true,stableForecast:true,fixedOrderHorizonDays:FIXED_HORIZON,excessSellThrough:true,excelExports:true,staleExportWithConfirmation:true,stickyHeader:true,stickySku:true,ownedModes:['all','excess','stockout','order'],foreignTabsPassThrough:true,noPolling:true,noMutationObserver:true});
+window.RESANTA_WAREHOUSE_COMPACT_V23637=Object.freeze({version:V,monthAware:true,stableForecast:true,fixedOrderHorizonDays:FIXED_HORIZON,excessSellThrough:true,excelExports:true,staleExportWithConfirmation:true,stickyHeader:true,stickySku:true,ownedModes:['all','excess','stockout'],foreignTabsPassThrough:true,noPolling:true,noMutationObserver:true});
 })();

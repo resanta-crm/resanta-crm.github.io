@@ -14,10 +14,10 @@ let navWrapped=false;
 function lockMenus(){
   if(!isPaymentExecutor())return;
   document.querySelectorAll('.nav-item').forEach(el=>{
-    el.style.display=el.id==='nav-payment-registry'?'flex':'none';
+    el.style.display=['nav-payment-registry','nav-warehouse-control'].includes(el.id)?'flex':'none';
   });
   document.querySelectorAll('.nav-section,.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{
-    el.style.display=el.id==='bn-payment-registry'?'flex':'none';
+    el.style.display=['bn-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none';
   });
 }
 
@@ -37,6 +37,7 @@ async function start(){
     const navigate=goPage;
     goPage=function(page,pageTitle){
       if(!isPaymentExecutor())return navigate.apply(this,arguments);
+      if(page==='warehouse-control'&&window.crmWarehouseDemandV1?.allowed('chekhov'))return navigate.call(this,page,pageTitle);
       if(document.getElementById('page-payment-registry')?.classList.contains('active')&&page!==pageName){
         lockMenus();
         return;
@@ -47,7 +48,7 @@ async function start(){
     };
     navWrapped=true;
   }
-  if(!document.getElementById('page-payment-registry')?.classList.contains('active'))goPage(pageName,title);
+  if(!document.querySelector('#page-payment-registry.active,#page-warehouse-control.active'))goPage(pageName,title);
   lockMenus();
   return registry.open();
 }
@@ -64,6 +65,6 @@ if(typeof baseStart==='function'){
 if(isPaymentExecutor())start();
 window.addEventListener('focus',lockMenus);
 window.RESANTA_PAYMENT_EXECUTOR_ONLY_V23692=Object.freeze({
-  version:'v23.6.92-executor-start',role:'payment_executor',paymentRegistryOnly:true,start
+  version:'v23.6.92-executor-start',role:'payment_executor',paymentRegistryOnly:false,start
 });
 })();

@@ -2966,7 +2966,7 @@ function crmRenderPage(p){
 function goPage(p,title) {
   if(p==='meeting-planner' && !(currentUser?.id && currentUser.id!=='bcc330b8-9100-4c60-b87f-22a36988fc97' &&
      currentProfile?.id===currentUser.id && currentProfile?.role!=='auditor_pending'))return;
-  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&p!=='company-viewer')return;
+  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&p!=='company-viewer'&&p!=='warehouse-control')return;
   if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&p!=='warehouse-control'&&p!=='meeting-planner')return;
   const appRoot=document.getElementById('app');
   const previousPage=appRoot?.dataset?.activePage||'';

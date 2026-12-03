@@ -1,6 +1,6 @@
 /* RESANTA CRM v23.6.87 · OFFICE MANAGER = PAYMENTS + MARKDOWN
  * Dedicated lightweight shell for office_manager.
- * No clients, sales, GPS, routes, warehouse or Triovist bootstrap/prefetch.
+ * No clients, sales, GPS, routes or Triovist bootstrap/prefetch.
  * Server-side access is additionally enforced in Supabase.
  */
 (function(){
@@ -15,7 +15,7 @@ function isOM(){
   const p=profile();
   return String(p?.role||'').toLowerCase()==='office_manager'||String(p?.access_scope||'').toLowerCase()==='payments_only';
 }
-function canOfficeWarehouse(){return isOM()&&String(profile()?.email||'').trim().toLowerCase()==='vitebsk@resanta.ru'}
+function canOfficeWarehouse(){return isOM()&&window.crmWarehouseDemandV1?.allowed('chekhov',profile())}
 function clearHeavyState(){
   try{allClients=[]}catch(_){} try{allTasks=[]}catch(_){} try{allVisits=[]}catch(_){}
   try{allRoutePlans=[]}catch(_){} try{allNegotiations=[]}catch(_){} try{allPurchases=[]}catch(_){}
@@ -46,11 +46,11 @@ function lockMenus(){
   if(canOfficeWarehouse())allowed.add('nav-warehouse-control');
   document.querySelectorAll('.nav-item').forEach(el=>{el.style.display=allowed.has(el.id)?'flex':'none'});
   document.querySelectorAll('.nav-section').forEach(el=>el.style.display='none');
-  document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{el.style.display=['bn-markdown','bn-payment-registry','nav-payment-registry'].includes(el.id)?'flex':'none'});
+  document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{el.style.display=['bn-markdown','bn-payment-registry','nav-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none'});
   const onCalendar=!!document.getElementById('page-meeting-planner')?.classList.contains('active');
   const onMarkdown=!!document.getElementById('page-markdown')?.classList.contains('active');
   const onWarehouse=canOfficeWarehouse()&&!!document.getElementById('page-warehouse-control')?.classList.contains('active');
-  const t=document.querySelector('.topbar-title');if(t)t.textContent=onCalendar?'Календарь и совещания':onWarehouse?'Склад · Приёмка и заказы':onMarkdown?'Уценка':'Безналичные оплаты';
+  const t=document.querySelector('.topbar-title');if(t)t.textContent=onCalendar?'Календарь и совещания':onWarehouse?'Склад':onMarkdown?'Уценка':'Безналичные оплаты';
   return true;
 }
 function enterPayments(){

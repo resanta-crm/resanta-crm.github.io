@@ -13,10 +13,10 @@ function money(v){return n(v).toLocaleString('ru-RU',{minimumFractionDigits:2,ma
 let busy=false,lastRun=0;
 async function enhance(force=false){
  const page=$('page-warehouse-control'),root=$('wc-v23620'),target=$('wc-workspace-order');
- if(!page||!root||!target||!page.classList.contains('active')||busy)return;
+ if(!page?.classList.contains('active')||!target||busy||root?.querySelector('.wc-tab.active')?.dataset.mode!=='stockout')return;
  const now=Date.now(); if(!force&&now-lastRun<1500)return; lastRun=now; busy=true;
  try{
-   const d=await rpc('warehouse_control_get_dashboard_v2',{p_month:monthArg()}); if(!d?.has_data)return;
+   const d=await rpc('warehouse_control_get_dashboard_v2',{p_month:monthArg()}); if(!d?.has_data||root.querySelector('.wc-tab.active')?.dataset.mode!=='stockout')return;
    const cycle=n(d.order_cycle_days)||7, skip=d.truck_decision==='SKIP';
    let box=$('wc-weekly-v23621');
    if(!box){box=document.createElement('div');box.id='wc-weekly-v23621';$('wc-workspace-order')?.append(box)}
@@ -28,7 +28,7 @@ async function enhance(force=false){
      `<p>Перелимит рассчитывается по месячной норме.</p><div class="wc-cycle-fields"><label for="wc-cycle-select-v23621">Дней до следующей машины</label><select id="wc-cycle-select-v23621">${options}</select><button id="wc-cycle-save-v23621" class="btn-secondary">Сохранить</button></div>`);
    $('wc-cycle-save-v23621').onclick=async()=>{const days=parseInt($('wc-cycle-select-v23621').value,10)||7;try{await rpc('warehouse_control_set_order_cycle_v1',{p_days:days});await window.crmWarehouseControlV1?.open?.(true);setTimeout(()=>enhance(true),120)}catch(e){alert('Не удалось сохранить горизонт: '+(e?.message||e))}};
    const active=root.querySelector('.wc-tab.active')?.dataset?.mode;
-   if(active==='order'||active==='stockout'){const th=[...root.querySelectorAll('#wc-body th')];if(th[2])th[2].textContent=`Прогноз мес. / цель ${cycle} дн.`;const ex=$('wc-export');if(ex)ex.textContent=`⬇ Скачать автозаказ на ${cycle} дней`}
+   if(active==='stockout'){const th=[...root.querySelectorAll('#wc-body th')];if(th[2])th[2].textContent=`Прогноз мес. / цель ${cycle} дн.`;const ex=$('wc-export');if(ex)ex.textContent=`⬇ Скачать автозаказ на ${cycle} дней`}
  }catch(e){console.warn('Warehouse v23.6.22 presentation:',e)}finally{busy=false}
 }
 function hook(){
