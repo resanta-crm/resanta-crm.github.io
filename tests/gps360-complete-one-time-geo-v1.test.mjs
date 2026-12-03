@@ -31,6 +31,37 @@ test('core visit and route transactions remain byte-identical after display and 
  // A CI-only PR may leave CRM core byte-identical to main. Normalize only
  // when the branch actually changed core; otherwise retain exact equality.
  if(core!==before){
+  // The visit form refreshes the applicable SKU plan before saving and reports obsolete outcomes.
+  const skuPlanWait=[
+   '  const date=qvVisitDate,routeId=qvRoutePlanId;',
+   '  await window.crmVisitSkuReadyV1?.(qvTaskDecisions);',
+   "  if(document.getElementById('qv-client-id').value!==cid||qvVisitDate!==date||qvRoutePlanId!==routeId)return;",
+  ].join('\n')+'\n';
+  if(!before.includes(skuPlanWait))normalized=normalized.replace(skuPlanWait,'');
+  const visitStart=[
+   '  await window.crmVisitSkuReadyV1?.(vTaskDecisions);',
+   "  if((visitClientId||document.getElementById('v-client')?.value)!==cid)return;",
+   "  const result=document.getElementById('v-result').value.trim();",
+   "  const skuPanel=document.querySelector('#v-client-tasks .visit-sku-panel');",
+   "  const text=document.getElementById('v-text').value.trim()||(skuPanel?result:'');",
+   "  if(!cid||!text){alert('Выберите клиента и заполните описание визита');return;}",
+  ].join('\n');
+  if(!before.includes(visitStart))normalized=normalized.replace(visitStart,[
+   "  const text=document.getElementById('v-text').value.trim();",
+   "  if(!cid||!text){alert('Выберите клиента и заполните описание визита');return;}",
+   "  const result=document.getElementById('v-result').value.trim();",
+  ].join('\n'));
+  for(const form of ['quick','visit']){
+   const savedHook=[
+    "  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{",
+    `    detail:{form:'${form}',visit,skippedSkuTasks:saveBundle.skipped_sku_tasks}`,
+    '  }));',
+   ].join('\n');
+   if(!before.includes(savedHook))normalized=normalized.replace(savedHook,
+    `  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{detail:{form:'${form}',visit}}));`);
+  }
+  const skippedSkuNotice="  if(saveBundle.skipped_sku_tasks?.length)alert('Визит сохранён. Итоги по устаревшей задаче остались в черновике.');\n";
+  if(!before.includes(skippedSkuNotice))normalized=normalized.replaceAll(skippedSkuNotice,'');
   // Negotiation UI reads check-in context and listens after a successful save.
   // Ignore those exact notifications while retaining the visit transaction guard.
   const negotiationHooks=[
