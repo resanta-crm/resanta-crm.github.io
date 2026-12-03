@@ -93,14 +93,14 @@ function rowsFromWorkbook(workbook,xlsx){
   }
   throw Error('В Excel нужны две колонки: «Артикул» и «Количество».');
 }
-async function xlsxLibrary(){
-  if(!w.crmShelfExcel?.library)throw Error('Модуль Excel ещё загружается. Попробуйте снова.');
-  return await w.crmShelfExcel.library();
+async function xlsxLibrary(fileName){
+  if(!w.crmShelfExcel?.warehouseLibrary)throw Error('Модуль Excel ещё загружается. Попробуйте снова.');
+  return await w.crmShelfExcel.warehouseLibrary(fileName);
 }
 async function readFile(file){
   if(!file?.size||file.size>12*1024*1024||! /\.(xlsx|xls|xlsm|xlsb)$/iu.test(file.name))
     throw Error('Выберите файл Excel размером до 12 МБ.');
-  const xlsx=await xlsxLibrary();
+  const xlsx=await xlsxLibrary(file.name);
   const workbook=xlsx.read(await file.arrayBuffer(),{type:'array',sheetRows:3040,cellFormula:false,cellHTML:false});
   return rowsFromWorkbook(workbook,xlsx);
 }

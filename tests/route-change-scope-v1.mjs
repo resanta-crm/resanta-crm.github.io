@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';import fs from 'node:fs';import {createH
 // Only the approved manual-editor IIFE and exact display exceptions may change.
 const source=fs.readFileSync('assets/03-triovist-routes.js','utf8');const start=source.indexOf('// RESANTA CRM v23.6.76 · ЕДИНЫЙ РУЧНОЙ'),end=source.indexOf('/* ===== ORIGINAL INLINE SCRIPT 19',start);assert.ok(start>0&&end>start);
 let rest=source.slice(0,start)+source.slice(end);
+// The warehouse rollout adds only navigation for the 21vek account.
+const warehouseChanges=[
+ ["'nav-lpr-birthdays','nav-warehouse-control'", "'nav-lpr-birthdays'"],
+ ["if(['bn-connect','bn-warehouse-control'].includes(x.id))return;", "if(x.id==='bn-connect')return;"],
+ [",'page-warehouse-control':'Склад'", ''],
+ ["'triovist','connect','meeting-planner','warehouse-control'", "'triovist','connect','meeting-planner'"]
+];
+for(const [reviewed,original] of warehouseChanges)rest=rest.replace(reviewed,original);
 // Ticket 9 allows only the LPR navigation, title, and menu exception.
 const lprChanges=[
  [
