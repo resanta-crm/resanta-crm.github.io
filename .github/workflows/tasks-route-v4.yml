@@ -21,7 +21,7 @@ jobs:
       - run: pip install --disable-pip-version-check pytest==8.4.2 xlrd==2.0.1 openpyxl==3.1.5 requests==2.32.5
       - run: npm install --prefix "$RUNNER_TEMP/task-v4-dom" --ignore-scripts --no-audit --no-fund linkedom@0.18.12 @electric-sql/pglite@0.3.14
       - name: Validate visit articles and outlet shelf saves
-        run: CRM_PGLITE_MODULE="$RUNNER_TEMP/task-v4-dom/node_modules/@electric-sql/pglite/dist/index.js" node --test tests/visit-grouped-task-sku-results.test.mjs tests/shelf-point-excel-recovery.test.mjs
+        run: CRM_PGLITE_MODULE="$RUNNER_TEMP/task-v4-dom/node_modules/@electric-sql/pglite/dist/index.js" node --test tests/visit-grouped-task-sku-results.test.mjs tests/shelf-point-excel-recovery.test.mjs tests/field-sales-and-route-task-visibility.test.mjs
       - run: python -m pytest tests/test_daily_sales_v4.py -q
       - run: node --check assets/287-tasks-route-v4.js
       - run: node --check assets/289-route-task-products-v1.js

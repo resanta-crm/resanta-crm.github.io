@@ -71,7 +71,11 @@ function currentUserCacheKey(){
   const scope=encodeURIComponent(String((currentProfile?.access_scope||currentProfile?.role||'user')+'|'+(currentProfile?.region||'')));
   return id+'|'+scope;
 }
-function cacheKey(name){return 'core|'+CACHE_SCHEMA+'|'+currentUserCacheKey()+'|'+name;}
+const taskCacheDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit'});
+function cacheKey(name){
+  const taskVersion=name==='tasks'&&currentProfile?.role==='manager'?'|route-day-v1':'';
+  return 'core|'+CACHE_SCHEMA+'|'+currentUserCacheKey()+taskVersion+'|'+name;
+}
 function actorKey(){return String(currentUser?.id||currentProfile?.id||'')+'|'+String(currentProfile?.access_scope||currentProfile?.role||'')+'|'+String(currentProfile?.region||'');}
 function sameActor(scope){return scope.actor===actorKey()&&scope.actor===coreActor&&scope.epoch===coreEpoch;}
 function clearCoreData(){allClients=[];allUsers=[];allTasks=[];allVisits=[];allRoutePlans=[];allNegotiations=[];allClientAliases=[];allVisitQualityReviews=[];allVisitRouteReviews=[];allTaskPartialReviews=[];allManagerKpiPlans=[];allImportStatus=[];allVipSales=[];allVipPromotions=[];allPurchaseHistory=[];allPurchases=[];allPurchaseItems=[];allClientPhotos=[];allPromotions=[];allPromotionBudgets=[];allPromotionBudgetMovements=[];allPromotionPhotos=[];allPromotionBudgetAudit=[];allClientDebt=[];allDebtComments=[];allStock=[];allPrice=[];try{allManagerAbsences=[];}catch(_){} }
@@ -222,6 +226,7 @@ async function hydrate(name){
   if(!sameActor(scope))return false;
   if(!cached||cached.schema!==CACHE_SCHEMA||!Array.isArray(cached.rows)||!cached.rows.length)return false;
   if(Date.now()-Number(cached.savedAt||0)>PERSIST_MAX_AGE)return false;
+  if(name==='tasks'&&currentProfile?.role==='manager'&&taskCacheDay.format(new Date(cached.savedAt))!==taskCacheDay.format(new Date()))return false;
   apply(name,cached.rows);
   s.data=cached.rows;s.loadedAt=Number(cached.savedAt)||0;s.status='ready';s.error=null;
   try{window.crmSingleRenderMarkResourceV227327?.(name);}catch(_){}

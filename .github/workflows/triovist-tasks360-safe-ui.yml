@@ -55,4 +55,7 @@ jobs:
           if grep -qxF 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql' /tmp/ui-only-files; then
             test "$(git hash-object supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql)" = 'a4704ce7a549f9507c73cddd6ee9eb1749f37a04'
           fi
-          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -v -Fx -e 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' -e 'supabase/functions/crm-support-worker-v1/domain.mjs' -e 'supabase/functions/crm-support-worker-v1/index.ts' -e 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql')
+          if grep -qxF 'supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql' /tmp/ui-only-files; then
+            test "$(git hash-object supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql)" = 'e49164c8215ccd215a525672f7f9d380af27a8bf'
+          fi
+          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -v -Fx -e 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' -e 'supabase/functions/crm-support-worker-v1/domain.mjs' -e 'supabase/functions/crm-support-worker-v1/index.ts' -e 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql' -e 'supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql')

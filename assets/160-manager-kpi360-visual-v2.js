@@ -5,7 +5,8 @@
 'use strict';
 if(w.RESANTA_KPI360_VISUAL_V2)return;
 const ID='kpi360-visual-v2', months=['','Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
-let generation=0,flight=null,shown=null,shownKey='',comparison=null,profileKey='';
+let generation=0,flight=null,shown=null,shownKey='',shownAt=0,comparison=null,profileKey='';
+const dashboardRefreshMs=60_000;
 const comparisonMonths=new Map();
 let selectedManager='',clientFilter='bonus';
 const n=x=>Number.isFinite(Number(x))?Number(x):0;
@@ -698,9 +699,9 @@ function render(data){
  const header='<div class="kv-top"><div class="kv-heading"><strong class="kv-subhead">KPI 360° · '+esc(nameMonth(data.month))+'</strong>'+
  help('period','Как читать показатели периода','Показатели открытого месяца предварительные. Данные за 2025 год сгруппированы по текущему закреплению клиентов за менеджерами.')+'</div>'+
  '<div class="kv-actions" style="margin:0"><button data-refresh>↻ Обновить</button><button data-export>Excel</button></div></div>';
- const salesCompletion=percent(t.sales,t.sales_plan);
+ const salesCompletion=t.sales_plan>0?t.sales/t.sales_plan*100:null;
  const cards='<div class="kv-grid">'+card({
-  title:'Выполнение плана продаж',value:salesCompletion===null?'План не задан':salesCompletion+'%',sub:byn(t.sales),
+  title:'Выполнение плана продаж',value:salesCompletion===null?'План не задан':salesCompletion.toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+'%',sub:byn(t.sales),
   foot:'К прошлому году '+growth(t.sales,t.prev_sales),kind:'sales',completion:salesCompletion,
   explanation:planText(t.sales_plan,byn)+' Факт продаж берётся из отгрузок 1С.',
   tone:comparisonTone(t.sales,t.prev_sales)
@@ -777,7 +778,7 @@ function load(force=false,restart=false){
  profileKey=actor;
  const key=requestKey();
  if(flight?.key===key&&!restart)return flight.promise;
- if(!force&&shownKey===key)return;
+ if(!force&&shownKey===key&&Date.now()-shownAt<dashboardRefreshMs)return;
  styles();
  const el=root();if(!el)return;
  const sameView=shownKey===key;
@@ -795,7 +796,7 @@ function load(force=false,restart=false){
    const snapshot=await fetchDashboard(client,m);
    if(!isCurrent())return;
    const data={...snapshot};
-   shown=data;shownKey=key;
+   shown=data;shownKey=key;shownAt=Date.now();
    render(data);
   }catch(error){
    if(!isCurrent())return;
@@ -841,6 +842,7 @@ function boot(){
  page.querySelector('[data-kv-lera]')?.addEventListener('click',launchLera);
  // The page uses this stable legacy entry point. Hide the older dashboard only after this module loads.
  w.renderManagers=()=>load();try{renderManagers=w.renderManagers}catch(_){}
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active())load();});
  if(active())load();
 }
 w.RESANTA_KPI360_VISUAL_V2={load:()=>load(true),planSaved:()=>load(true,true),mapped,totals,planSnapshot,salesRanking,akbRanking,summarizePeriod,monthsInRange,version:'2.1'};
