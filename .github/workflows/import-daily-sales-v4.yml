@@ -1,5 +1,8 @@
 name: Дневные реализации 1С — проверка задач
 on:
+  workflow_run:
+    workflows: ["Продажи 1С — единый импорт каждый час 09-18"]
+    types: [completed]
   push:
     branches: [main]
     paths: ['daily_sales_report_v4.py', 'sync_daily_sales_v4.py', '.github/workflows/import-daily-sales-v4.yml']
@@ -14,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

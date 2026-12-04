@@ -45,4 +45,14 @@ jobs:
           if grep -qx 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' /tmp/ui-only-files; then
             test "$(git hash-object supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql)" = '543ee55d90458b6b94213e2af67716b73c6e3c1e'
           fi
-          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -vxF 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql')
+          # Reviewed warehouse archive and attachment migration. Preserve the exact tested blobs.
+          if grep -qxF 'supabase/functions/crm-support-worker-v1/domain.mjs' /tmp/ui-only-files; then
+            test "$(git hash-object supabase/functions/crm-support-worker-v1/domain.mjs)" = 'bf92572af0e9383609c8d67c16325468d6b8327f'
+          fi
+          if grep -qxF 'supabase/functions/crm-support-worker-v1/index.ts' /tmp/ui-only-files; then
+            test "$(git hash-object supabase/functions/crm-support-worker-v1/index.ts)" = '53c7f803d5451a4b74c5bdc11e7aa2e078bc18c7'
+          fi
+          if grep -qxF 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql' /tmp/ui-only-files; then
+            test "$(git hash-object supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql)" = 'a4704ce7a549f9507c73cddd6ee9eb1749f37a04'
+          fi
+          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -v -Fx -e 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' -e 'supabase/functions/crm-support-worker-v1/domain.mjs' -e 'supabase/functions/crm-support-worker-v1/index.ts' -e 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql')
