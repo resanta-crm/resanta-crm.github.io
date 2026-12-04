@@ -226,6 +226,11 @@
 #wc-v23620 .wc-demand .wd-entry { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
 #wc-v23620 .wc-demand .wd-entry { width: min(100%, 560px); margin-bottom: 10px; }
 #wc-v23620 .wc-demand .wd-manual { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 145px); gap: 8px; max-width: 560px; }
+#wc-v23620 .wc-demand .wd-client { align-items: end; }
+#wc-v23620 .wc-demand .wd-client label { flex: 1 1 235px; min-width: 0; }
+#wc-v23620 .wc-demand .wd-client select,
+#wc-v23620 .wc-demand .wd-client input { width: 100%; }
+#wc-v23620 .wc-demand [data-wd-archive] form { margin-top: 8px; }
 #wc-v23620 .wc-demand .wd-manual input {
   width: 100%; min-height: 44px; box-sizing: border-box; padding: 8px 10px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit;

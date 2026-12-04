@@ -122,7 +122,7 @@ function loadSlot(key,job,force=false){
 async function rpc(name,args,signal){const client=dbc();if(!client?.rpc)throw Error('Соединение с CRM недоступно');let query=client.rpc(name,args);if(signal&&typeof query.abortSignal==='function')query=query.abortSignal(signal);const r=await query;if(r.error)throw r.error;if(!r.data)throw Error('Источник не вернул данные');return r.data;}
 function load(force=false){
  if(!active())return;resetActor();const month=state.month,owner=actor();
- const sales=loadSlot('sales',async signal=>{const x=await rpc('crm_control_sales_summary_v1',{p_month:month},signal);if(x.version!=='kpi360-sales-v1'||x.month!==month||!Array.isArray(x.sales))throw Error('Ответ плана продаж не подтверждён');return {version:x.version,month:x.month,latest_sales_month:x.latest_sales_month,sales:x.sales.filter(r=>FIELD.includes(r.manager_name)&&(boss()||r.manager_name===profile().name))};},force);
+ const sales=loadSlot('sales',async signal=>{const x=await rpc('crm_control_sales_summary_v2',{p_month:month},signal);if(x.version!=='kpi360-sales-v1'||x.month!==month||!Array.isArray(x.sales))throw Error('Ответ плана продаж не подтверждён');return {version:x.version,month:x.month,latest_sales_month:x.latest_sales_month,import_fact:x.import_fact||null,sales:x.sales.filter(r=>FIELD.includes(r.manager_name)&&(boss()||r.manager_name===profile().name))};},force);
  if(triAllowed())void loadSlot('triovist',async signal=>{
   const x=await rpc('crm_control_triovist_month_v1',{p_month:month+'-01'},signal);
   if(x.version!=='control.triovist.month.1'||x.month!==month)throw Error('Ответ Триовиста не подтверждён');
@@ -249,6 +249,10 @@ function render(){
  const coverage=boss()?'Витебский филиал':'Мои результаты · '+profile().name;
  const dates=Array.from({length:12},(_,i)=>{const dt=new Date(monthNow()+'-01T12:00:00');dt.setMonth(dt.getMonth()-i);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');});
  const metrics=planCard(amount,plan,allSalesReady);
+ const fact=kpi?.import_fact;
+ const sourceTime=fact?.sent_at||fact?.imported_at;
+ const salesCut=sourceTime?'<p class="cc-muted">Срез 1С · '+esc(stamp(sourceTime))+
+   (fact.status==='error'?' · последний импорт завершился ошибкой':'')+'</p>':'';
  const triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
  const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Рабочие задачи на '+dateLabel(day()):taskError||coreMessage(['tasks','absences']),'tasks')+
   card('Просроченная задолженность',compact(pdz?.report_date?pdz.metrics?.amount:null),pdz?.report_date?'BYN · отчёт '+dateLabel(pdz.report_date):pdz?.no_data?'Отчётов ПДЗ пока нет':slotMessage('pdz'),'debt');
@@ -257,7 +261,7 @@ function render(){
 
  const issuesHTML=issues.length?issues.map((x,i)=>'<div class="cc-issue"><span class="cc-rank">'+String(i+1).padStart(2,'0')+'</span><div><h4>'+esc(x.title)+'</h4><p class="cc-muted">'+esc(x.note)+'</p></div><div><strong>'+esc(x.amount)+'</strong>'+action('Разобрать →',x.page,x)+'</div></div>').join(''):'<p class="cc-muted">Подтверждённых вопросов пока нет. Полнота источников — в справке «?».</p>';
  const html='<header class="cc-head"><div><h2>Центр управления</h2><p class="cc-muted">'+esc(coverage)+'</p></div><div class="cc-controls"><label for="cc-month">Продажи<select id="cc-month" data-cc-month>'+dates.map(m=>'<option value="'+m+'"'+(m===state.month?' selected':'')+'>'+esc(monthLabel(m))+'</option>').join('')+'</select></label><button class="cc-btn" type="button" data-cc-refresh>Обновить</button></div></header>'+
- '<section aria-label="План и факт продаж"><div class="cc-sales-caption"><h3>План и факт продаж</h3><span class="cc-muted">BYN</span></div><div class="cc-metrics">'+metrics+'</div></section>'+
+ '<section aria-label="План и факт продаж"><div class="cc-sales-caption"><h3>План и факт продаж</h3><span class="cc-muted">BYN</span></div>'+salesCut+'<div class="cc-metrics">'+metrics+'</div></section>'+
  '<div class="cc-metrics cc-work-metrics">'+workMetrics+'</div>'+
  '<section class="cc-panel" id="cc-issues"><div class="cc-panel-head"><h3>Требует решения</h3><span class="cc-muted">'+issues.length+' подтверждённых вопросов</span></div>'+issuesHTML+'</section>'+
  '<details class="cc-panel cc-sales-plan"><summary>Выполнение плана по менеджерам</summary>'+planChart(rows)+tierDetails+action('Открыть продажи','sales')+'</details>'+

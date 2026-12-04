@@ -1,5 +1,5 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.56.0';
-import {DIRECTOR,MIME,MAX_FILE,analysisValue,digestText,INSTRUCTIONS} from './domain.mjs';
+import {DIRECTOR,MAX_FILE,attachmentMime,analysisValue,digestText,INSTRUCTIONS} from './domain.mjs';
 import {leraTelegramEnabled} from '../_shared/lera-telegram-policy.mjs';
 const origins=new Set(['https://resanta-crm.by','https://www.resanta-crm.by']);
 const url=Deno.env.get('SUPABASE_URL')!,svc=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
@@ -43,8 +43,11 @@ Deno.serve(async(req:Request)=>{
  if(!scheduled){const authorization=req.headers.get('Authorization')||'';caller=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,{global:{headers:{Authorization:authorization}},auth:{persistSession:false}});const session=await caller.auth.getUser();user=session.data?.user;if(!user)return json(req,{error:'UNAUTHORIZED'},401);const rights=await caller.rpc('crm_support_action_v1',{p_action:'access'});if(rights.error||!rights.data?.allowed)return json(req,{error:'FORBIDDEN'},403);access=rights.data;}
  if(req.headers.get('Content-Type')?.includes('multipart/form-data')){
   if(!user)return json(req,{error:'FORBIDDEN'},403);if(Number(req.headers.get('Content-Length'))>MAX_FILE+10000)return json(req,{error:'FILE_TOO_LARGE'},413);
-  const f=await req.formData(),id=String(f.get('ticket_id')||''),file=f.get('file');if(!(file instanceof File)||!MIME.has(file.type)||file.size>MAX_FILE||!file.size)return json(req,{error:'FILE_FORMAT_OR_SIZE'},422);
-  const ticket=check(await caller.from('crm_support_tickets_v1').select('id').eq('id',id).single());const path=ticket.id+'/'+crypto.randomUUID();check(await svc.storage.from('crm-support-v1').upload(path,file,{contentType:file.type,upsert:false}));try{check(await svc.from('crm_support_events_v1').insert({ticket_id:id,actor_id:user.id,kind:'attachment',body:JSON.stringify({path,name:file.name.slice(0,180),type:file.type,size:file.size})}));}catch(e){await svc.storage.from('crm-support-v1').remove([path]);throw e}return json(req,{ok:true});
+  const f=await req.formData(),id=String(f.get('ticket_id')||''),file=f.get('file');
+  if(!(file instanceof File)||file.size>MAX_FILE||!file.size)return json(req,{error:'FILE_FORMAT_OR_SIZE'},422);
+  const mime=await attachmentMime(file);
+  if(!mime)return json(req,{error:'FILE_FORMAT_OR_SIZE'},422);
+  const ticket=check(await caller.from('crm_support_tickets_v1').select('id').eq('id',id).single());const path=ticket.id+'/'+crypto.randomUUID();check(await svc.storage.from('crm-support-v1').upload(path,file,{contentType:mime,upsert:false}));try{check(await svc.from('crm_support_events_v1').insert({ticket_id:id,actor_id:user.id,kind:'attachment',body:JSON.stringify({path,name:file.name.slice(0,180),type:mime,size:file.size})}));}catch(e){await svc.storage.from('crm-support-v1').remove([path]);throw e}return json(req,{ok:true});
  }
  const raw=await req.text();if(raw.length>15000)return json(req,{error:'TOO_LARGE'},413);const b=JSON.parse(raw||'{}');
  if(b.action==='download'){

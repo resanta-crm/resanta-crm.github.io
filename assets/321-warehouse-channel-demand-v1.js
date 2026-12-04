@@ -104,13 +104,17 @@ async function readFile(file){
   const workbook=xlsx.read(await file.arrayBuffer(),{type:'array',sheetRows:3040,cellFormula:false,cellHTML:false});
   return rowsFromWorkbook(workbook,xlsx);
 }
-async function saveExcel(name,sheets){
+async function workbook(sheets){
   const xlsx=await xlsxLibrary();
   const book=xlsx.utils.book_new();
   for(const [label,rows] of sheets){
     const sheet=xlsx.utils.aoa_to_sheet(rows);
     xlsx.utils.book_append_sheet(book,sheet,label);
   }
+  return {xlsx,book};
+}
+async function saveExcel(name,sheets){
+  const {xlsx,book}=await workbook(sheets);
   xlsx.writeFile(book,name+'.xlsx');
 }
 
@@ -265,12 +269,58 @@ async function stock(ui){
   await refresh();
 }
 
+function archive(ui,channel){
+  const {main,tell,action}=ui;
+  const panel=main.querySelector('[data-wd-archive]');
+  const result=panel.querySelector('[data-wd-archive-results]');
+  const filter=panel.querySelector('form');
+  const more=panel.querySelector('[data-wd-archive-more]');
+  let shown=[],loading=false,loaded=false;
+  async function load(append){
+    if(loading)return;
+    loading=true;
+    const buttons=filter.querySelectorAll('input,button');
+    for(const button of buttons)button.disabled=true;
+    more.disabled=true;
+    try{
+      const rows=await rpc('warehouse_demand_archive_v1',{
+        p_channel:channel,
+        p_manager:clean(filter.querySelector('[name="manager"]')?.value),
+        p_client:clean(filter.querySelector('[name="client"]')?.value),
+        p_query:clean(filter.querySelector('[name="query"]').value),
+        p_offset:append?shown.length:0,
+      });
+      shown=(append?shown:[]).concat(rows.slice(0,50));
+      loaded=true;
+      more.hidden=rows.length<=50;
+      const headers=['Артикул','Товар','Количество','Менеджер'];
+      if(channel==='field')headers.push('Клиент');
+      headers.push('Выгружен','Заказ');
+      result.innerHTML=table(headers,shown,row=>[
+        row.sku,row.product,row.qty,row.actor_name,
+        ...(channel==='field'?[row.client_label||'Клиент не указан']:[]),
+        dateFormat.format(new Date(row.exported_at)),row.order_id.slice(0,8),
+      ]);
+    }catch(error){tell(error?.message||String(error),true)}
+    finally{
+      loading=false;
+      more.disabled=false;
+      for(const button of buttons)button.disabled=false;
+    }
+  }
+  panel.addEventListener('toggle',()=>{if(panel.open&&!loaded)void load(false)});
+  filter.addEventListener('submit',event=>{event.preventDefault();void load(false)});
+  action(more,()=>load(true));
+}
+
 async function demand(ui,channel){
   const {main,tell,action}=ui;
   main.classList.add('wd-demand-list');
   main.innerHTML='<form data-wd-form novalidate><div class="wc-tools wd-manual">'+
     '<label>Артикул <input type="text" data-wd-sku maxlength="80" autocomplete="off" placeholder="70/8/17"></label>'+
     '<label>Количество, шт. <input type="number" data-wd-qty inputmode="numeric" min="1" max="100000" step="1" placeholder="10"></label></div>'+
+    (channel==='field'?'<div class="wc-tools wd-client"><label>Найти клиента <input type="search" data-wd-client-search autocomplete="off" placeholder="Название, город или адрес"></label>'+
+      '<label>Клиент <select data-wd-client required><option value="">Загружаю клиентов…</option></select></label></div>':'')+
     '<details data-wd-import><summary>Excel или список артикулов</summary>'+
     '<div class="wc-tools"><label>Загрузить Excel <input type="file" accept=".xlsx,.xls,.xlsm,.xlsb" data-wd-file></label>'+
     '<button type="button" data-wd-template>Скачать шаблон</button></div>'+
@@ -280,7 +330,13 @@ async function demand(ui,channel){
     help('Как считается потребность','<p>Новые заявки на один артикул складываются. Например, 10 штук сегодня и 10 на следующей неделе дают 20 штук в сводке.</p>')+
     '</div><div class="wc-tools">'+reportFilter+
     '<button type="button" data-wd-export>Выгрузить Excel</button></div><div data-wd-table></div>'+
-    '<details><summary>Последние записи</summary><div data-wd-history></div></details>';
+    '<details><summary>Последние записи</summary><div data-wd-history></div></details>'+
+    '<details data-wd-archive><summary>Архив заказов</summary><form class="wc-tools">'+
+    (profile()?.role==='boss'?'<input type="search" name="manager" aria-label="Менеджер" placeholder="Менеджер" maxlength="150">':'')+
+    (channel==='field'?'<input type="search" name="client" aria-label="Клиент" placeholder="Клиент" maxlength="150">':'')+
+    '<input type="search" name="query" aria-label="Артикул или номер заказа" placeholder="Артикул или номер заказа" maxlength="100">'+
+    '<button type="submit">Найти</button></form><div data-wd-archive-results></div>'+
+    '<button type="button" data-wd-archive-more hidden>Показать ещё</button></details>';
   const entry=main.querySelector('[data-wd-entry]');
   const file=main.querySelector('[data-wd-file]');
   const skuInput=main.querySelector('[data-wd-sku]');
@@ -288,9 +344,27 @@ async function demand(ui,channel){
   const add=main.querySelector('[data-wd-add]');
   const form=main.querySelector('[data-wd-form]');
   form.append(main.parentElement.querySelector('[data-wd-status]'));
-  const inputs=[entry,file,skuInput,qtyInput];
+  const customer=main.querySelector('[data-wd-client]');
+  const customerSearch=main.querySelector('[data-wd-client-search]');
+  const inputs=[entry,file,skuInput,qtyInput,...(customer?[customer,customerSearch]:[])];
   let request=null;
   let data;
+  archive(ui,channel);
+  if(customer){
+    add.disabled=true;
+    const clients=await rpc('warehouse_demand_clients_v1');
+    const showClients=()=>{
+      const search=clean(customerSearch.value).toLowerCase();
+      const selected=customer.value;
+      const matches=clients.filter(client=>client.id===selected||client.label.toLowerCase().includes(search));
+      customer.innerHTML='<option value="">'+(matches.length?'Выберите клиента':'Клиенты не найдены')+'</option>'+
+        matches.map(client=>'<option value="'+e(client.id)+'">'+e(client.label)+'</option>').join('');
+      customer.value=selected;
+    };
+    customerSearch.addEventListener('input',showClients);
+    showClients();
+    add.disabled=false;
+  }
   action(main.querySelector('[data-wd-template]'),()=>saveExcel('Шаблон потребности',[['Потребность',[demandTemplate]]]));
   file.addEventListener('change',async()=>{
     if(!file.files[0])return;
@@ -308,9 +382,16 @@ async function demand(ui,channel){
     listing(main,demandHeaders,data.rows,demandRow);
     const history=main.querySelector('[data-wd-history]');
     history.innerHTML=data.batches.map(batch=>
-      '<p>'+e(dateFormat.format(new Date(batch.created_at)))+' · '+e(batch.actor_name)+' · '+qty(batch.sku_count)+' артикулов, '+
-      qty(batch.qty)+' шт. '+(batch.cancelled_at?'· Отменена':
-      '<button type="button" data-wd-cancel="'+e(batch.id)+'">Отменить запись</button>')+'</p>').join('')||'<p>Записей пока нет.</p>';
+      '<p>'+e(dateFormat.format(new Date(batch.created_at)))+' · '+e(batch.actor_name)+
+      (channel==='field'?' · '+e(batch.client_label||'Клиент не указан'):'')+
+      ' · '+qty(batch.sku_count)+' артикулов, '+qty(batch.qty)+' шт.'+
+      (batch.archived_qty>0?' · В заказах '+qty(batch.archived_qty)+' шт.':'')+
+      (batch.cancelled_at?' · Остаток отменён':batch.remaining_qty>0?
+      ' <button type="button" data-wd-cancel="'+e(batch.id)+'">'+(batch.archived_qty>0?'Отменить остаток':'Отменить запись')+'</button>':'')+
+      '</p>'+
+      (channel==='field'&&batch.remaining_items?.length?'<details><summary>Артикулы к заказу</summary>'+
+        table(['Артикул','Осталось, шт.'],batch.remaining_items,row=>[row.sku,row.qty])+'</details>':'')
+    ).join('')||'<p>Записей пока нет.</p>';
     history.querySelectorAll('[data-wd-cancel]').forEach(button=>action(button,async()=>{
       if(!w.confirm('Убрать эту запись из сводной потребности?'))return;
       await rpc('warehouse_demand_cancel_v1',{p_channel:channel,p_batch_id:button.dataset.wdCancel});
@@ -323,6 +404,8 @@ async function demand(ui,channel){
     if(add.disabled)return;
     const sku=clean(skuInput.value),quantity=clean(qtyInput.value),list=entry.value.trim();
     try{
+      const clientId=customer?.value||null;
+      if(customer&&!clientId){customer.focus();throw Error('Выберите клиента для этой потребности.');}
       if(sku||quantity||!list){
         if(!sku){skuInput.focus();throw Error('Введите артикул.');}
         if(!quantity){qtyInput.focus();throw Error('Укажите количество для артикула '+sku+'.');}
@@ -330,10 +413,10 @@ async function demand(ui,channel){
       const manual=sku?parseRows([[sku,quantity]]):[];
       const rows=manual.concat(list?parseText(list):[]);
       if(rows.length>3000)throw Error('Добавьте не более 3 000 строк за один раз.');
-      const source=JSON.stringify(rows);
+      const source=JSON.stringify({rows,clientId});
       if(request?.source!==source)request={source,id:crypto.randomUUID()};
       for(const input of [add,...inputs])input.disabled=true;
-      await rpc('warehouse_demand_add_v1',{p_channel:channel,p_request_id:request.id,p_rows:rows});
+      await rpc('warehouse_demand_add_v2',{p_channel:channel,p_request_id:request.id,p_rows:rows,p_client_id:clientId});
       entry.value=skuInput.value=qtyInput.value='';
       request=null;
       try{
@@ -357,7 +440,7 @@ async function order(ui){
   main.innerHTML='<div class="wc-tools"><button type="button" class="primary" data-wd-generate>Сформировать автозаказ</button>'+
     '<button type="button" data-wd-order-export disabled>Выгрузить расчёт в Excel</button>'+
     '<button type="button" data-wd-approve disabled>Согласовать проект</button>'+
-    '<button type="button" data-wd-approved-export>Последний согласованный · Excel</button></div>'+
+    '<button type="button" data-wd-approved-export>Выгрузить заказ и перенести заявки в архив</button></div>'+
     '<div data-wd-overview hidden><div class="wd-section-title"><h3>Итого по заказу</h3>'+
     help('Как считается автозаказ','<p>Потребность всего — сумма потребностей 21 века и торговых представителей по артикулу.</p>'+
       '<p>CRM вычитает свободный остаток Витебска. В автозаказ попадают целые упаковки в пределах остатка Чехова.</p>'+
@@ -370,7 +453,7 @@ async function order(ui){
   let result;
   const approve=main.querySelector('[data-wd-approve]');
   const download=main.querySelector('[data-wd-order-export]');
-  async function exportResult(data,name){
+  function orderSheets(data){
     const ready=data.rows.filter(row=>row.autoorder>0);
     const sheets=[
       ['К заказу',sheetRows(orderHeaders,ready,orderRow)],
@@ -384,7 +467,7 @@ async function order(ui){
       ['Артикулов к заказу',data.totals.order_skus]
     ]]);
     if(data.excluded_demand?.length)sheets.push(['Исключённые группы',sheetRows(pendingHeaders,data.excluded_demand,pendingRow)]);
-    await saveExcel(name,sheets);
+    return sheets;
   }
   function pending(title,rows){
     return rows?.length?'<details><summary>'+e(title)+' · '+rows.length+'</summary>'+
@@ -412,16 +495,30 @@ async function order(ui){
     download.disabled=!fresh.rows.length;
     tell(fresh.sources_fresh?'Расчёт готов.':'Расчёт готов по последним доступным данным. Для согласования обновите остатки: Витебск через «Склад → Обзор», Чехов во вкладке «Остатки Чехова».',!fresh.sources_fresh);
   });
-  action(download,()=>exportResult(result,'Расчёт автозаказа '+today()));
+  action(download,()=>saveExcel('Расчёт автозаказа '+today(),orderSheets(result)));
   action(approve,async()=>{
     if(!w.confirm('Сохранить этот автозаказ как согласованный проект в CRM?'))return;
     const approval=await rpc('warehouse_demand_approve_v1',{p_fingerprint:result.fingerprint});
-    tell('Проект согласован '+dateFormat.format(new Date(approval.approved_at))+'.');
+    tell('Проект согласован '+dateFormat.format(new Date(approval.approved_at))+'. Выгрузите заказ, чтобы учесть его в архиве.');
   });
   action(main.querySelector('[data-wd-approved-export]'),async()=>{
     const approval=await rpc('warehouse_demand_last_order_v1');
     if(!approval)throw Error('Согласованных проектов по потребности пока нет.');
-    await exportResult(approval.snapshot,'Согласованный автозаказ '+String(approval.approved_at).slice(0,10));
+    const {xlsx,book}=await workbook(orderSheets(approval.snapshot));
+    const blob=new Blob([xlsx.write(book,{type:'array',bookType:'xlsx'})],{
+      type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const receipt=await rpc('warehouse_demand_export_order_v1',{p_order_id:approval.id});
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='Согласованный автозаказ '+String(approval.approved_at).slice(0,10)+' '+approval.id.slice(0,8)+'.xlsx';
+    document.body.append(link);
+    try{link.click()}finally{
+      link.remove();
+      w.setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }
+    tell('Заказ '+approval.id.slice(0,8)+' выгружен. В архиве '+qty(receipt.archived_qty)+' шт. из заявок.');
   });
 }
 
