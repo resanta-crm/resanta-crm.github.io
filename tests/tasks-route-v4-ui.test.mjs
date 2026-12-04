@@ -569,6 +569,70 @@ test('shelf Excel accepts variable headers and multi-sheet files without guessin
  ]);
 });
 
+test('a visit saves all resolved Excel rows with manual rows, including after reopening a partial scan',async()=>{
+ const storage=new Map(),calls=[];
+ const filename='Сверка.xlsx';
+ const fileRows=Array.from({length:340},(_,i)=>['67/4/'+(i+1),i,999]);
+ const manual={sku:'63/6/37',product:'Стабилизатор'};
+ const source=fs.readFileSync(new URL('../assets/306-shelf-route-count-v1.js',import.meta.url),'utf8');
+ const excel=fs.readFileSync(new URL('../assets/307-shelf-excel-v1.js',import.meta.url),'utf8');
+ const previous={id:'partial-scan',at:'2026-12-03T12:50:36Z',items:[manual]};
+ const open=async()=>{
+  const {window:dom,document}=parseHTML('<html><body><div id="shelf"></div></body></html>');
+  const window={navigator:{onLine:true},crypto:{randomUUID:()=> '5ff2aeb9-8bbc-42a0-966c-943def5dfb83'},
+   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},addEventListener(){}};
+  const db={async rpc(name,args){
+   if(name==='crm_shelf_visit_context_v6')return {data:{eligible:true,shelf_due:false,excel_enabled:true,
+    saved:previous,review_scan_id:previous.id,items:[manual],last_scan_at:previous.at,next_due_on:'2027-02-03'}};
+   if(name==='crm_shelf_price_catalog_v2')return {data:args.p_skus.map(sku=>({sku,product:'Товар '+sku}))};
+   calls.push({name,args});
+   return {data:{id:'saved-scan',at:'2026-12-04T06:16:00Z',items:args.p_items}};
+  }};
+  const vmContext=vm.createContext({window,document,db,sessionStorage:window.localStorage,
+   currentProfile:{id:'manager'},Intl,Date,console});
+  vm.runInContext(excel,vmContext);
+  window.crmShelfExcel.open=async()=>[{name:'Точка',grid:[['Артикул','Остаток Мозырь','Остаток Калинковичи'],...fileRows]}];
+  vm.runInContext(source,vmContext);
+  const settle=async()=>{for(let i=0;i<60;i++)await Promise.resolve();};
+  const host=document.getElementById('shelf');
+  window.crmShelfCount.mount(host,{client:{id:cid},route:{id:rid,city:'Мозырь',address:'Гагарина 83'},inVisit:true});
+  await settle();
+  const find=name=>host.querySelector(name);
+  const click=async name=>{find('[data-shelf-action="'+name+'"]').click();await settle();};
+  const change=async element=>{element.dispatchEvent(new dom.Event('change',{bubbles:true}));await settle();};
+  return {find,click,change,settle};
+ };
+ const before=await open();
+ await before.click('review');
+ assert.equal(before.find('[data-shelf-body]').hidden,false);
+ const input=before.find('[data-shelf-excel]');
+ Object.defineProperty(input,'files',{value:[{name:filename}]});
+ await before.change(input);
+ assert.match(before.find('[data-shelf-excel-info]').textContent,/остаток требует уточнения: 340/);
+ await before.click('save');
+ assert.equal(calls.length,0);
+ const quantity=before.find('[data-shelf-excel-quantity]');
+ quantity.querySelector('option[value="1"]').selected=true;
+ await before.change(quantity);
+ assert.match(before.find('[data-shelf-excel-info]').textContent,/Готово: 340/);
+
+ const restored=await open();
+ assert.match(restored.find('[data-shelf-excel-info]').textContent,/Готово: 340/);
+ const status=restored.find('[data-shelf-line="status"]');
+ status.querySelector('option[value="in_stock"]').selected=true;
+ await restored.change(status);
+ await restored.click('save');
+ assert.equal(calls.length,1);
+ const [{name,args}]=calls;
+ assert.equal(name,'crm_shelf_visit_save_v9');
+ assert.equal(args.p_revises,'partial-scan');
+ assert.equal(args.p_route,rid);
+ assert.equal(args.p_items.length,341);
+ assert.equal(args.p_items.find(row=>row.sku==='67/4/1').shelf_qty,0);
+ assert.equal(args.p_items.find(row=>row.sku==='67/4/340').shelf_qty,339);
+ assert.equal(args.p_items.find(row=>row.sku===manual.sku).status,'in_stock');
+});
+
 test('visit SKU draft restores only for the same account, date and route and clears after save',()=>{
  const {window:domWindow,document}=parseHTML('<html></html>');
  const window={},storage=new Map();

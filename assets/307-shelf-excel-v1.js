@@ -37,7 +37,7 @@
  function qtyRank(h){
   if(reserveHead(h)||/цена|сумма|стоимость|начальный|на начало|поступление|расход|продано|заказано/u.test(h))return 0;
   if(/на полке|на витрине|фактическ.*(?:остаток|количество|кол во)|конечный остаток|остаток на конец/u.test(h))return 4;
-  if(/остаток|наличие|свободно|доступно|on hand|stock/u.test(h))return 3;
+  if(/остаток|остатки|остатков|наличие|свободно|доступно|on hand|stock|^(?:ост|баланс)(?:\s|$)/u.test(h))return 3;
   return /^(?:количество|кол во|кол|шт|qty|quantity|факт)(?:\s|$)/u.test(h)?2:0;
  }
  function sku(value,explicit){
@@ -85,12 +85,12 @@
  function quantityColumns(grid){
   const index=grid.findIndex(row=>row.some(value=>skuHead(heading(value))&&!sku(value,false)));
   const header=grid[index]||[];
-  const sample=grid.slice(index+1,index+41);
-  const width=Math.max(header.length,...sample.map(row=>row.length));
+  const data=grid.slice(index+1);
+  const width=data.reduce((max,row)=>Math.max(max,row.length),header.length);
   return Array.from({length:width},(_,column)=>{
    let letter='', n=column+1;
    while(n>0){n--;letter=String.fromCharCode(65+n%26)+letter;n=Math.floor(n/26);}
-   const first=sample.find(row=>qty(row[column])!==null);
+   const first=data.find(row=>qty(row[column])!==null);
    const title=clean(header[column]);
    return {column,label:letter+(title?' · '+title:'')+(first?' · напр. '+clean(first[column]):''),usable:!skuHead(heading(title))&&Boolean(first)};
   }).filter(item=>item.usable);

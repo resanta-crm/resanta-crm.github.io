@@ -1184,8 +1184,14 @@ function render(){
  if(w.RESANTA_BRANCH_SALES_PERIODS_V1){
   const first=state.branchPeriods?.[0],rows=first?.field_months||[];
   const eligible=rows.filter(row=>row.complete);
-  const kpi=$('s360-field-details')?.open&&state.branchView==='overview'
+  let kpi=$('s360-field-details')?.open&&state.branchView==='overview'
    ?periodKpis({one:{complete:eligible.length>0,rows:eligible,selectedCount:rows.length}}):null;
+  if(kpi?.plan){
+   // The plan service supplies the approved targets. Actuals follow the same 1C slice as the client report.
+   const approved=new Set(kpi.plan.months);
+   const actual=eligible.filter(row=>approved.has(row.month)).reduce((sum,row)=>sum+num(row.field),0);
+   kpi={...kpi,plan:{...kpi.plan,actual}};
+  }
   const clients=first?clientsPanel(null,periodCaption(first)):'';
   renderSalesBody(root,'<div class="s360-kpis">'+akbKpiCard(kpi)+planKpiCard(kpi)+'</div>'+clients);
   if(state.clientsOpen&&$('s360-client-left'))$('s360-client-left').scrollTop=state.clientListScroll;
