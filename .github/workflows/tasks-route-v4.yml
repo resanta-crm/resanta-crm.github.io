@@ -1,9 +1,9 @@
 name: Задачи по маршруту — проверка V4
 on:
   push:
-    paths: ['assets/287-*', '*daily_sales*v4.py', 'tests/*tasks*v4*', 'tests/*tasks*v5*', 'supabase/migrations/*tasks*v5.sql', 'tests/test_daily_sales_v4.py', 'supabase/functions/crm-tasks-assistant-v4/**', 'supabase/functions/crm-ai360-agent-v1/**', 'supabase/migrations/*tasks*route*v4.sql', 'supabase/migrations/*visit*sku*.sql', 'tests/visit-grouped-task-sku-results.*', '.github/workflows/tasks-route-v4.yml']
+    paths: ['assets/287-*', 'assets/306-shelf-*', 'assets/307-shelf-*', '*daily_sales*v4.py', 'tests/*tasks*v4*', 'tests/*tasks*v5*', 'supabase/migrations/*tasks*v5.sql', 'tests/test_daily_sales_v4.py', 'supabase/functions/crm-tasks-assistant-v4/**', 'supabase/functions/crm-ai360-agent-v1/**', 'supabase/migrations/*tasks*route*v4.sql', 'supabase/migrations/*visit*sku*.sql', 'tests/visit-grouped-task-sku-results.*', 'tests/shelf-point-excel-recovery.test.mjs', 'supabase/migrations/*shelf_point_excel_recovery.sql', '.github/workflows/tasks-route-v4.yml']
   pull_request:
-    paths: ['assets/287-*', '*daily_sales*v4.py', 'tests/*tasks*v4*', 'tests/*tasks*v5*', 'supabase/migrations/*tasks*v5.sql', 'tests/test_daily_sales_v4.py', 'supabase/functions/crm-tasks-assistant-v4/**', 'supabase/functions/crm-ai360-agent-v1/**', 'supabase/migrations/*tasks*route*v4.sql', 'supabase/migrations/*visit*sku*.sql', 'tests/visit-grouped-task-sku-results.*', '.github/workflows/tasks-route-v4.yml']
+    paths: ['assets/287-*', 'assets/306-shelf-*', 'assets/307-shelf-*', '*daily_sales*v4.py', 'tests/*tasks*v4*', 'tests/*tasks*v5*', 'supabase/migrations/*tasks*v5.sql', 'tests/test_daily_sales_v4.py', 'supabase/functions/crm-tasks-assistant-v4/**', 'supabase/functions/crm-ai360-agent-v1/**', 'supabase/migrations/*tasks*route*v4.sql', 'supabase/migrations/*visit*sku*.sql', 'tests/visit-grouped-task-sku-results.*', 'tests/shelf-point-excel-recovery.test.mjs', 'supabase/migrations/*shelf_point_excel_recovery.sql', '.github/workflows/tasks-route-v4.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,8 +20,8 @@ jobs:
           python-version: '3.11'
       - run: pip install --disable-pip-version-check pytest==8.4.2 xlrd==2.0.1 openpyxl==3.1.5 requests==2.32.5
       - run: npm install --prefix "$RUNNER_TEMP/task-v4-dom" --ignore-scripts --no-audit --no-fund linkedom@0.18.12 @electric-sql/pglite@0.3.14
-      - name: Approved articles match the visit validator for grouped tasks
-        run: CRM_PGLITE_MODULE="$RUNNER_TEMP/task-v4-dom/node_modules/@electric-sql/pglite/dist/index.js" node --test tests/visit-grouped-task-sku-results.test.mjs
+      - name: Validate visit articles and outlet shelf saves
+        run: CRM_PGLITE_MODULE="$RUNNER_TEMP/task-v4-dom/node_modules/@electric-sql/pglite/dist/index.js" node --test tests/visit-grouped-task-sku-results.test.mjs tests/shelf-point-excel-recovery.test.mjs
       - run: python -m pytest tests/test_daily_sales_v4.py -q
       - run: node --check assets/287-tasks-route-v4.js
       - run: node --check assets/289-route-task-products-v1.js
