@@ -7,11 +7,12 @@ const cid='11111111-1111-4111-8111-111111111111',rid='22222222-2222-4222-8222-22
 function harness(role='boss',extra={}){
  const {window:domWindow,document}=parseHTML('<html><body><div id="page-tasks" class="active"><div>Legacy</div></div><div id="aiweek-result"></div></body></html>');
  const window={document,Event:domWindow.Event,addEventListener(){}};
- class FixedDate extends Date{constructor(...args){super(...(args.length?args:['2026-11-15T12:00:00Z']))}static now(){return Date.parse('2026-11-15T12:00:00Z')}}
+ const start=Date.parse(role==='manager'?'2026-11-18T12:00:00Z':'2026-11-15T12:00:00Z');
+ class FixedDate extends Date{constructor(...args){super(...(args.length?args:[start]))}static now(){return start}}
  const calls=[],timers=[];
  const tasks=[{id:tid,client_id:cid,manager_name:'Руднев',title:'Отгрузить SKU',source:'must_list',review_status:'approved',due_date:'2026-11-18',done:false,ai_stock_items:[{sku:'75/6/1',product:'Шлифмашина',qty:2}]}];
  const routes=[{id:rid,client_id:cid,client_name:'Тест Клиент',manager_name:'Руднев',visit_date:'2026-11-18',approved:true,address:'ТТ 1'},{id:'other',client_id:'other',client_name:'ЧУЖОЙ КЛИЕНТ',manager_name:'Шкуран',visit_date:'2026-11-18',approved:true}];
- const contract={task_id:tid,client_id:cid,manager_name:'Руднев',week_start:'2026-11-16',route_id:rid,control_at:'2026-11-20T12:00:00Z',state:'in_progress',progress:[{sku:'75/6/1',product:'Шлифмашина',target:2,actual:1,remaining:1}]};
+ const contract={task_id:tid,client_id:cid,manager_name:'Руднев',week_start:'2026-11-16',route_id:rid,route_day:'2026-11-18',control_at:'2026-11-20T12:00:00Z',state:'in_progress',progress:[{sku:'75/6/1',product:'Шлифмашина',target:2,actual:1,remaining:1}]};
  const data={tasks,route_plans:routes,users:[{name:'Руднев'},{name:'Шкуран'}],crm_task_assignments_v5:[{task_id:tid,client_id:cid,route_id:rid,manager_name:'Руднев',kind:'work',week_start:'2026-11-16',route_day:'2026-11-18'}],crm_task_contracts_v4:[contract],crm_shelf_scans_v4:[],price_list:[{sku:'75/6/1',product:'Шлифмашина'}]};
  const db={from(name){let offset=0,end=499,visitJoin=false;const filters=[];
   const b={select(columns){visitJoin=columns?.includes('task:tasks!')||false;return b},range(a,z){offset=a;end=z;return b},in(){return b},gte(){return b},lte(){return b},eq(key,value){filters.push([key,value]);return b},order(k){if(name==='crm_task_contracts_v4')assert.ok(['approved_at','task_id'].includes(k));return b},limit(){return b},then(resolve){
@@ -40,6 +41,42 @@ function harness(role='boss',extra={}){
 }
 test('route client shows explicit SKU plan/fact and has no manual fulfillment',async()=>{const h=harness();await h.settle();assert.match(h.document.getElementById('tasks-route-v4').textContent,/75\/6\/1/);assert.match(h.document.getElementById('tasks-route-v4').textContent,/Факт: 1/);assert.ok(!h.document.querySelector('[data-tr="done"]'));});
 test('assigned manager sees own route, not another manager',async()=>{const h=harness('manager');await h.settle();assert.doesNotMatch(h.document.getElementById('tasks-route-v4').textContent,/ЧУЖОЙ КЛИЕНТ/);});
+test('approved assignments open on the visit day in Minsk while weekly targets and 1C results are retained',async()=>{
+ let now=Date.parse('2026-11-17T20:59:59Z');
+ class ClockDate extends Date{
+  constructor(...args){super(...(args.length?args:[now]));}
+  static now(){return now;}
+ }
+ const h=harness('manager',{Date:ClockDate});
+ const [shipment]=h.data.tasks;
+ h.data.tasks.push(
+  {...shipment,id:'lead',title:'Задача по визиту к потенциальному клиенту',due_date:'2026-11-19'},
+  {...shipment,id:'manual',source:'manual',title:'Обычное поручение',due_date:'2026-11-20'}
+ );
+ h.data.crm_task_assignments_v5.push({...h.data.crm_task_assignments_v5[0],task_id:'lead',kind:'potential',route_day:'2026-11-19'});
+ await h.settle();
+ assert.ok(h.document.querySelector('[data-tr="select"][data-value="t:manual"]'));
+ assert.equal(h.document.querySelector('[data-value="t:'+tid+'"]'),null);
+ assert.equal(h.api.visitSkuPlan(shipment,'2026-11-18',h.data.crm_task_contracts_v4[0]),null);
+ h.openSummary();await h.settle();
+ assert.match(h.document.querySelector('.tr-summary').textContent,/Задачи по потенциальным клиентам0%0 из 1/);
+ now=Date.parse('2026-11-17T21:00:00Z');
+ h.api.paint();
+ await h.click('deadline','today');
+ assert.ok(h.document.querySelector('[data-tr="select"][data-value="t:'+tid+'"]'));
+ assert.equal(h.document.querySelector('[data-value="t:lead"]'),null);
+ assert.ok(h.api.visitSkuPlan(shipment,'2026-11-18',h.data.crm_task_contracts_v4[0]));
+ assert.equal(h.api.visitSkuPlan(shipment,'2026-11-17',h.data.crm_task_contracts_v4[0]),null);
+ shipment.done=true;shipment.closed_by='Проверка 1С';
+ h.data.crm_task_contracts_v4[0].state='verified';
+ await h.api.refresh();await h.settle();
+ await h.click('view','history');
+ assert.match(h.document.querySelector('[data-value="t:'+tid+'"]').textContent,/подтверждено 1С/);
+ const director=harness('boss',{Date:ClockDate});
+ now=Date.parse('2026-11-17T20:59:59Z');
+ await director.settle();
+ assert.ok(director.document.querySelector('[data-tr="select"][data-value="t:'+tid+'"]'));
+});
 test('deadline filters distinguish planned work, todays control and overdue obligations',async()=>{
  class Wednesday extends Date {
   constructor(...args){super(...(args.length?args:['2026-11-18T12:00:00Z']));}
