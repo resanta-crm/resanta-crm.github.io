@@ -37,7 +37,7 @@ test('month and small response are explicit; the UI has no automatic full-dashbo
   assert.match(sql,/'version','kpi360-sales-v1'/);
   assert.match(sql,/'month',p_month/);
   assert.match(sql,/'latest_sales_month',last_available_month/);
-  assert.match(ui,/rpc\('crm_control_sales_summary_v1',\{p_month:month\},signal\)/);
+  assert.match(ui,/rpc\('crm_control_sales_summary_v2',\{p_month:month\},signal\)/);
   assert.match(ui,/x\.version!=='kpi360-sales-v1'/);
   assert.doesNotMatch(ui,/crm_manager_kpi360_dashboard_v2|kpi360-visual-v2/);
   assert.match(ui,/query\.abortSignal\(signal\)/);

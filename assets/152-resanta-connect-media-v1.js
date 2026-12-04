@@ -32,7 +32,11 @@
  function errorMsg(e){return String(e?.message||e||'Неизвестная ошибка');}
  function verifiedFile(file,voice){
   if(!file)throw Error('Файл не выбран.');
-  const mime=String(file.type||'').split(';')[0].trim().toLowerCase();
+  let mime=String(file.type||'').split(';')[0].trim().toLowerCase();
+  if(!voice&&(!mime||mime==='application/octet-stream'||mime==='application/zip')){
+   if(/\.xlsx$/i.test(file.name))mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+   if(/\.xls$/i.test(file.name))mime='application/vnd.ms-excel';
+  }
   if(!ALLOWED[mime])throw Error('Этот формат пока не поддерживается. Разрешены фото, PDF, документы и голосовые записи.');
   if(file.size<1||file.size>MAX_BYTES)throw Error('Максимальный размер одного вложения — 10 МБ.');
   if(voice&&!mime.startsWith('audio/'))throw Error('Неподдерживаемый формат голосовой записи.');
