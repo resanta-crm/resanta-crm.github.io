@@ -27,12 +27,19 @@
   if (!client?.id || !route?.id || route.is_network_point || route.network_point_id || route.removed || route.is_office_day) return false;
   return true;
  }
- function read(key) {
-  try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+ function read(key,point) {
+  try {
+   const stored=JSON.parse(w.localStorage?.getItem(key)||sessionStorage.getItem(key));
+   return stored&&(!stored.point||stored.point===point)?stored.draft:null;
+  } catch { return null; }
  }
  function persist(state) {
+  const record=JSON.stringify({point:state.point,draft:state.draft});
   try {
-   sessionStorage.setItem(state.key, JSON.stringify({draft:state.draft,context:state.context}));
+   sessionStorage.setItem(state.key,record);
+  } catch {}
+  try {
+   w.localStorage?.setItem(state.key,record);
   } catch {}
  }
  function draftChanged(state) {
@@ -45,7 +52,8 @@
   return ({
    SHELF_SCOPE:'Откройте своего клиента из утверждённого маршрута.',
    SHELF_EXCLUDED:'Клиент исключён из пересчёта полки.',
-   SHELF_MONTH_DONE:'Срок следующего пересчёта ещё не наступил. Обновите карточку.',
+   SHELF_MONTH_DONE:'Есть свежая сверка этой точки. Откройте её, чтобы продолжить.',
+   SHELF_REVIEW_STALE:'Сверка уже изменилась. Откройте её снова, чтобы сохранить свой черновик.',
    SHELF_INVALID:'Проверьте список артикулов, количества и длину заметки.',
    SHELF_UNKNOWN_SKU:'Один из артикулов отсутствует в прайсе и истории клиента.',
    SHELF_QUANTITY:'Проверьте фактическое количество по отмеченным товарам.',
@@ -114,10 +122,10 @@
   }
   const {client,route,onSaved} = context;
   const key = ['crm-shelf-v6',actor.id,route.id,client.id].join(':');
+  const point=JSON.stringify([route.physical_point_id||'',norm(route.city),norm(route.address||client.address)]);
   let state=sessions.get(key);
-  if (!state) {
-   const cached=read(key);
-   state={key,revision:0,context:cached?.context,draft:cached?.draft || {items:{},note:'',transcript:'',photos:[]}};
+  if (!state || state.point!==point) {
+   state={key,point,revision:0,draft:read(key,point)||{items:{},note:'',transcript:'',photos:[]}};
    sessions.set(key,state);
   }
   const mounted=hostElements.get(host);
@@ -132,13 +140,14 @@
   const hasDraft=Object.keys(state.draft.items).length>0||state.draft.note||state.draft.transcript||state.draft.photos.length;
   panel.open=Boolean(hasDraft||inWorkspace||(!context.inVisit&&!state.context?.saved?.at));
   panel.innerHTML='<summary><strong>'+(context.inVisit?'Пересчёт полки':'Сверка полки · SKU')+'</strong><span data-shelf-badge></span></summary><div data-shelf-month hidden></div>'+
+   '<p data-shelf-save role="status"></p><button type="button" class="btn-secondary" data-shelf-action="review" hidden></button>'+
    '<details data-shelf-rotation hidden><summary>Товары для ротации</summary><div data-shelf-rotation-items></div></details>'+
    '<div data-shelf-body><p data-shelf-source>История отгрузок из 1С.</p>'+
    '<p data-shelf-address></p><p data-shelf-load role="status"></p>'+
    '<div class="shelf-catalog-filters"><label class="shelf-field">Группа прайса<select data-shelf-category></select></label>'+
    '<label class="shelf-field">Подгруппа<select data-shelf-subgroup></select></label>'+
    '<label class="shelf-field">Артикул или наименование<input type="search" data-shelf-search autocomplete="off" placeholder="Например, 67/4/10 или конвектор"></label></div>'+
-   '<p data-shelf-count role="status"></p>'+
+   '<p data-shelf-count role="status"></p><button type="button" class="btn-secondary" data-shelf-action="add-sku" hidden>Добавить артикул из прайса</button>'+
    (w.crmShelfExcel?'<details data-shelf-excel-box hidden><summary>Загрузить остатки из Excel</summary>'+
    '<label class="shelf-field">Файл Excel<input type="file" data-shelf-excel accept=".xlsx,.xls,.xlsm,.xlsb"></label>'+
    '<p data-shelf-excel-info role="status"></p>'+
@@ -157,7 +166,7 @@
    '<label class="shelf-field">Фото по желанию<input type="file" accept="image/jpeg,image/png,image/webp" data-shelf-photos multiple></label><p data-shelf-photo-status></p></details>'+
    '<details data-shelf-previous hidden><summary>Предыдущая сверка этой точки</summary><div data-shelf-history></div></details>'+
    '<p>«Отгрузили» сохраняется как отметка менеджера. Факт продажи подтверждает 1С.</p>'+
-   '<p data-shelf-save role="status"></p><div class="shelf-buttons"><button type="button" class="btn-primary" data-shelf-action="save">Подтвердить и сохранить сверку</button>'+
+   '<div class="shelf-buttons"><button type="button" class="btn-primary" data-shelf-action="save">Подтвердить и сохранить сверку</button>'+
    '<button type="button" class="btn-secondary" data-shelf-action="empty">Наших товаров на полке нет</button></div></div>';
   host.replaceChildren(panel);
   host.hidden=false;
@@ -167,7 +176,7 @@
   const current = () => profile()?.id===actor.id && hostElements.get(host)?.panel===panel;
   const search = get('search'), category = get('category'), subgroup = get('subgroup'), rows = get('rows'), message = get('save'), parsed = get('parse'), text = get('text');
   const pageSize=context.inVisit?6:12;
-  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, excelItems=[], statusKnown=false, loading=false;
+  let limit=pageSize, matches=null, busy=false, parsing=false, segment=null, statusKnown=false, loading=false;
   let excelBook=[],excelName='';
   text.value=state.draft.transcript;
   get('note').value=state.draft.note;
@@ -196,6 +205,7 @@
    const sub=subgroup.value;
    const source=available.filter(item=>(!sub||subgroupOf(item)===sub)&&
     (!query||norm(item.sku+' '+item.product).includes(query))&&(!matches||matches.has(item.sku)));
+   button('add-sku').hidden=!statusKnown||!query||!/^\d+(?:\s*\/\s*\d+)+$/u.test(query)||items.some(item=>norm(item.sku)===query);
    get('count').textContent=state.context&&items.length?'Найдено · '+source.length+' из '+items.length+' SKU':'';
    const opened=new Set([...rows.querySelectorAll('details[data-shelf-group][open]')].map(node=>node.dataset.shelfGroup));
    const groups=new Map();
@@ -231,20 +241,48 @@
    const codes=[...new Set(items.map(item=>item.sku))],result=[];
    for(let i=0;i<codes.length;i+=200){
     const page=await rpc('crm_shelf_price_catalog_v2',{...args,p_skus:codes.slice(i,i+200)});
-    if(!Array.isArray(page))return result;
+    if(!Array.isArray(page))throw Error('Не удалось сверить артикулы с прайсом. Повторите загрузку.');
     result.push(...page);
    }
    return result;
   }
+  async function addSku(){
+   if(busy||state.saving)return;
+   const sku=search.value.trim().replace(/\s*\/\s*/gu,'/');
+   busy=true;
+   try {
+    const [item]=await catalogue([{sku}]);
+    if(!current())return;
+    if(!item)throw Error('Артикул '+sku+' не найден в прайсе.');
+    state.draft.items[sku]||=item;draftChanged(state);
+    search.value=sku;category.selectedIndex=0;subgroup.selectedIndex=0;matches=null;showRows();
+    message.textContent='Выберите итог по артикулу '+sku+'.';
+   } catch(error) {if(current())message.textContent=error.message||reviewMessage(error);}
+   finally {busy=false;}
+  }
   const excelSheet=get('excel-sheet'),excelQuantity=get('excel-quantity');
-  const selectedSheet=()=>excelSheet.value===''?(excelBook.length===1?excelBook[0]:null):excelBook[Number(excelSheet.value)];
+  const selectedSheet=()=>!excelSheet.value?(excelBook.length===1?excelBook[0]:null):excelBook[Number(excelSheet.value)];
   function clearExcel(message=''){
-   excelBook=[];excelItems=[];excelName='';
+   excelBook=[];excelName='';
+   state.draft.excel=null;draftChanged(state);
    get('excel-columns').hidden=true;
    get('excel-preview').replaceChildren();
    button('apply-excel').hidden=true;
    button('clear-excel').hidden=true;
    get('excel-info').textContent=message;
+  }
+  function showExcelPreview(batch){
+   if(!batch)return;
+   const {name,items,unknown,unresolved,error}=batch;
+   get('excel-info').textContent=name+' · Готово: '+items.length+' · вне нашего прайса: '+unknown.length+
+    ' · остаток требует уточнения: '+unresolved.length+'. '+(error||(
+     unresolved.length?(excelBook.length?'Выберите лист и столбец с остатком.':'Выберите файл заново, чтобы уточнить столбец с остатком.'):
+     items.length?'Эти позиции сохранятся вместе с ручным вводом.':'Выберите другой лист, столбец или файл.'));
+   get('excel-preview').innerHTML=items.slice(0,12).map(row=>'<p>'+esc(row.sku)+' · '+esc(row.product)+' · '+row.shelf_qty+' шт.</p>').join('')+
+    (unresolved.length?'<p>Уточнить остаток: '+esc(unresolved.slice(0,8).join(', '))+'</p>':'')+
+    (unknown.length?'<p>Вне прайса: '+esc(unknown.slice(0,8).join(', '))+'</p>':'');
+   button('apply-excel').hidden=!items.length||Boolean(unresolved.length||error);
+   button('clear-excel').hidden=false;
   }
   function showExcelColumns(){
    const sheet=selectedSheet();
@@ -252,16 +290,18 @@
     (sheet?w.crmShelfExcel.quantityColumns(sheet.grid).map(({column,label})=>'<option value="'+column+'">'+esc(label)+'</option>').join(''):'');
   }
   async function reviewExcel(file) {
-   if(busy)return;
+   if(busy||state.saving||state.excelLoading)return;
    const info=get('excel-info'),preview=get('excel-preview'),apply=button('apply-excel');
-   busy=true;excelItems=[];apply.hidden=true;preview.replaceChildren();
+   busy=true;state.excelLoading=true;apply.hidden=true;preview.replaceChildren();
    const inputs=[get('excel'),excelSheet,excelQuantity];
    inputs.forEach(input=>{input.disabled=true;});
    info.textContent='Распознаю артикулы и остатки…';
    try {
     if(file){
-     clearExcel('Распознаю артикулы и остатки…');
+     excelBook=[];
      excelName=file.name;
+     state.draft.excel={name:excelName,items:[],unknown:[],unresolved:[],error:'Выберите файл заново, чтобы закончить загрузку.'};
+     draftChanged(state);
      const workbook=await w.crmShelfExcel.open(file);
      if(!current())return;
      excelBook=workbook;
@@ -272,12 +312,13 @@
      showExcelColumns();
     }
     const sheet=selectedSheet();
-    const quantityColumn=sheet&&excelQuantity.value!==''?Number(excelQuantity.value):undefined;
+    const quantityColumn=sheet&&excelQuantity.value?Number(excelQuantity.value):undefined;
     const rows=w.crmShelfExcel.inspectSheets((sheet?[sheet]:excelBook).map(item=>item.grid),{quantityColumn});
-    get('excel-columns').hidden=excelBook.length<2;
+    get('excel-columns').hidden=false;
     if(!rows.length)throw Error('В выбранном листе не найдены артикулы. Проверьте столбец «Артикул».');
     if(new Set(rows.map(row=>row.sku)).size>3000)throw Error('Разделите файл на части до 3000 артикулов.');
-    const matched=new Map((await catalogue(rows)).map(item=>[item.sku,item]));
+    const matched=new Map(candidates().map(item=>[item.sku,item]));
+    for(const item of await catalogue(rows))matched.set(item.sku,item);
     if(!current())return;
     const accepted=new Map(),invalid=new Set();
     for(const row of rows){
@@ -286,20 +327,22 @@
      if(row.qty==null||prior&&(prior.qty!==row.qty||prior.reserve!==row.reserve)){invalid.add(row.sku);continue;}
      accepted.set(row.sku,row);
     }
-    excelItems=[...accepted.values()].filter(row=>!invalid.has(row.sku)).map(row=>({
+    const items=[...accepted.values()].filter(row=>!invalid.has(row.sku)).map(row=>({
      ...matched.get(row.sku),status:row.qty>0?'in_stock':'not_in_stock',shelf_qty:row.qty,reserve_qty:row.reserve
     }));
-    const unknown=new Set(rows.filter(row=>!matched.has(row.sku)).map(row=>row.sku)).size;
-    const clarify=invalid.size>0;
-    get('excel-columns').hidden=!clarify&&excelBook.length<2&&quantityColumn===undefined;
-    info.textContent=excelName+' · Готово к переносу: '+excelItems.length+
-     ' · вне нашего прайса: '+unknown+' · остаток требует уточнения: '+invalid.size+'.'+
-     (clarify?(sheet?' При необходимости выберите столбец с остатком.':' Выберите лист и столбец с остатком.'):'');
-    preview.innerHTML=excelItems.slice(0,12).map(row=>'<p>'+esc(row.sku)+' · '+esc(row.product)+' · '+row.shelf_qty+' шт.</p>').join('');
-    apply.hidden=!excelItems.length;
-   } catch(error) { if(current())info.textContent=error.message||reviewMessage(error); }
+    const unknown=[...new Set(rows.filter(row=>!matched.has(row.sku)).map(row=>row.sku))];
+    state.draft.excel={name:excelName,items,unknown,unresolved:[...invalid]};
+    draftChanged(state);
+    showExcelPreview(state.draft.excel);
+   } catch(error) {
+    if(current()){
+     state.draft.excel={name:excelName,items:[],unknown:[],unresolved:[],error:error.message||reviewMessage(error)};
+     draftChanged(state);
+     showExcelPreview(state.draft.excel);
+    }
+   }
    finally {
-    busy=false;
+    busy=false;state.excelLoading=false;
     inputs.forEach(input=>{input.disabled=false;});
     excelQuantity.disabled=!selectedSheet();
    }
@@ -311,7 +354,10 @@
    const data=state.context;
    const due=data?.shelf_due??data?.month_due;
    const completed=due===false;
-   get('body').hidden=completed;
+   get('body').hidden=completed&&!state.draft.revises;
+   const review=button('review');
+   review.hidden=!statusKnown||!completed||!data?.review_scan_id||state.draft.revises===data.review_scan_id;
+   review.textContent=data?.saved?.id===data?.review_scan_id?'Дополнить сверку этого визита':'Сверить полку за этот визит';
    const rotation=Array.isArray(data?.rotation)?data.rotation:[];
    get('rotation').hidden=!rotation.length;
    get('rotation-items').innerHTML=rotation.map(item=>'<p><strong>'+esc(item.sku)+' · '+esc(item.product||'')+'</strong><br>'+
@@ -340,7 +386,9 @@
    badge.toggleAttribute('data-shelf-due',showReminder);
    badge.title=showReminder&&data.next_due_on?'Срок с '+labelDate(data.next_due_on):'';
    if(get('excel-box'))get('excel-box').hidden=!(data?.excel_enabled??(Number(client.sku_count)>=100));
-   get('source').textContent=data?.legal_history
+   get('source').textContent=data?.history_shared&&!data?.items?.length
+    ?'Остатки указываются для выбранной точки. Добавьте артикул из прайса или загрузите Excel.'
+    :data?.legal_history
     ?'Отгрузки 1С по юрлицу. Остатки для этой ТТ указывает менеджер.'
     :'Ранее отгруженные товары из 1С. Остатки для этой ТТ указывает менеджер.';
    const address=data?.address||route.address||client.address||'';
@@ -364,7 +412,7 @@
     if (!current()) return;
     const saved=state.context?.saved;
     const latest=data.last_scan_at||data.monthly_at||data.saved?.at;
-    state.context=saved?.at&&data.eligible&&(!latest||Date.parse(latest)<Date.parse(saved.at))
+    state.context=saved?.at&&data.eligible&&latest&&Date.parse(latest)<Date.parse(saved.at)
      ?{...data,saved,shelf_due:false,month_due:false,last_scan_at:saved.at,monthly_items:saved.items,next_due_on:saved.next_due_on}
      :data;
     statusKnown=true;
@@ -512,7 +560,7 @@
    }
   }
   function saveItems() {
-   const selected=[];
+   const selected=new Map((state.draft.excel?.items||[]).map(item=>[item.sku,item]));
    for (const item of Object.values(state.draft.items)) {
     if (item.fromDictation && state.draft.parsedTranscript!==text.value.trim()) {
      throw Error('Диктовка изменена. Разберите её заново или уточните количество вручную по артикулу '+item.sku+'.');
@@ -530,15 +578,20 @@
     };
     const qty=number(item.shelf_qty);
     if (item.status==='in_stock' && qty===0) throw Error('Укажите положительное количество на полке по артикулу '+item.sku+' или оставьте поле пустым.');
-    selected.push({sku:item.sku,status:item.status,shelf_qty:qty,reserve_qty:number(item.reserve_qty)});
+    selected.set(item.sku,{sku:item.sku,status:item.status,shelf_qty:qty,reserve_qty:number(item.reserve_qty)});
    }
-   if (!selected.length) throw Error('Отметьте хотя бы один артикул.');
-   if (selected.length>3000) throw Error('За одну сверку можно сохранить до 3000 артикулов.');
-   return selected;
+   if (!selected.size) throw Error('Отметьте хотя бы один артикул.');
+   if (selected.size>3000) throw Error('За одну сверку можно сохранить до 3000 артикулов.');
+   return [...selected.values()].map(({sku,status,shelf_qty,reserve_qty})=>({sku,status,shelf_qty,reserve_qty}));
   }
   async function save(empty) {
-   if (busy || parsing || activeRecording || segment) { message.textContent='Дождитесь завершения записи или разбора.'; return; }
-   if (excelItems.length) { message.textContent='Перенесите распознанные строки Excel в сверку перед сохранением.';return; }
+   if (busy || state.saving || state.excelLoading || parsing || activeRecording || segment) { message.textContent='Дождитесь завершения загрузки или сохранения.'; return; }
+   const imported=state.draft.excel;
+   if(imported&&(empty||imported.error||!imported.items.length||imported.unresolved.length)){
+    get('excel-box').open=true;
+    message.textContent='Проверьте остатки в Excel или сбросьте импорт, чтобы сохранить ручные строки.';
+    return;
+   }
    let items;
    try {
     if (empty && Object.values(state.draft.items).some(row=>row.status)) {
@@ -546,31 +599,40 @@
     }
     items=empty?[]:saveItems();
    } catch(error) { message.textContent=error.message; return; }
-   busy=true;
+   busy=true;state.saving=true;
    const controls=[...panel.querySelectorAll('button,input,select,textarea')].filter(el=>!el.disabled);
    controls.forEach(el=>{el.disabled=true;});
    message.textContent='Сохраняю сверку…';
    try {
     state.draft.request ||= w.crypto.randomUUID();
     persist(state);
-    const saved=await rpc('crm_shelf_visit_save_v6',{...args,p_request:state.draft.request,p_items:items,
-     p_transcript:empty?emptyTranscript:text.value.trim(),p_note:state.draft.note,p_photos:state.draft.photos});
-    if (!current()) return;
+    const revises=state.draft.revises;
+    const saved=await rpc(revises?'crm_shelf_visit_save_v9':'crm_shelf_visit_save_v6',{...args,p_request:state.draft.request,p_items:items,
+     p_transcript:empty?emptyTranscript:text.value.trim(),p_note:state.draft.note,p_photos:state.draft.photos,
+     ...(revises?{p_revises:revises}:{})});
     state.context={...(state.context||{eligible:true,items:[]}),saved,shelf_due:false,month_due:false,last_scan_at:saved.at,monthly_items:saved.items,next_due_on:saved.next_due_on};
+    state.context.review_scan_id=saved.review_scan_id||saved.id;
     statusKnown=true;
-    hostElements.get(host).revision=++state.revision;
+    state.revision++;
     state.draft={items:{},note:'',transcript:'',photos:[]};
+    persist(state);
+    if (!current()) return;
+    hostElements.get(host).revision=state.revision;
     text.value=''; get('note').value=''; get('photos').value='';
     search.value=''; matches=null; parsed.textContent='';
     persist(state);
     showContext();
-    message.textContent='Сверка сохранена.';
+    message.textContent='Сверка сохранена · '+saved.items.length+' SKU.';
     panel.open=false;
     panel.querySelector('summary').focus?.();
     onSaved?.(saved);
     if(client.client_status==='Рабочий')void load();
-   } catch(error) { message.textContent=reviewMessage(error); if(error?.message==='SHELF_MONTH_DONE')void load(); }
-   finally {busy=false; controls.forEach(el=>{el.disabled=false;});}
+   } catch(error) {
+    message.textContent=reviewMessage(error);
+    if(error?.message==='SHELF_REVIEW_STALE'){state.draft.revises=null;draftChanged(state);}
+    if(['SHELF_MONTH_DONE','SHELF_REVIEW_STALE'].includes(error?.message))void load();
+   }
+   finally {busy=false;state.saving=false;controls.forEach(el=>{el.disabled=false;});}
   }
 
   panel.addEventListener('input',e=>{
@@ -611,12 +673,18 @@
    const action=e.target.closest('[data-shelf-action]')?.dataset.shelfAction;
    if (action==='more') {limit+=24;showRows();}
    if (action==='apply-excel'&&!busy){
-    for(const item of excelItems)state.draft.items[item.sku]=item;
-    draftChanged(state);search.value='';category.selectedIndex=0;subgroup.selectedIndex=0;matches=new Set(excelItems.map(item=>item.sku));showRows();
+    const imported=state.draft.excel;
+    if(!imported?.items.length||imported.unresolved.length||imported.error)return;
+    for(const item of imported.items)if(!state.draft.items[item.sku]?.status)state.draft.items[item.sku]=item;
+    search.value='';category.selectedIndex=0;subgroup.selectedIndex=0;matches=new Set(imported.items.map(item=>item.sku));showRows();
     clearExcel('Остатки в черновике. Проверьте список и подтвердите сверку.');
     message.textContent='';
    }
    if (action==='clear-excel'&&!busy){clearExcel();message.textContent='';}
+   if (action==='add-sku')void addSku();
+   if (action==='review'&&!busy&&state.context?.review_scan_id){
+    state.draft.revises=state.context.review_scan_id;draftChanged(state);showContext();
+   }
    if (action==='retry') void load();
    if (action==='parse') void parse();
    if (action==='record') void record();
@@ -625,6 +693,7 @@
    if (action==='empty') void save(true);
   });
   panel.addEventListener('toggle',()=>{if (!panel.open && activeRecording?.panel===panel)stopRecording();});
+  if(w.crmShelfExcel&&state.draft.excel){get('excel-box').open=true;showExcelPreview(state.draft.excel);}
   void load();
  }
 

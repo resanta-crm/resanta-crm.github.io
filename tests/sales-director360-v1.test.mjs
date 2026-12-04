@@ -309,6 +309,36 @@ test('plan/fact comes from same KPI leaderboard; unlabeled sales remain included
  assert.match(html,/Сравнение продаж/);
  assert.match(html,/Сравнение продаж/);
 });
+test('branch plan compares approved targets with the sale slice shown in the client report',async()=>{
+ const f=fixture('manager');
+ const details={open:true,addEventListener(){}};
+ f.nodes['s360-field-details']=details;
+ f.nodes['s360-branch-manager']={dataset:{}};
+ f.nodes['s360-field-body']={innerHTML:''};
+ f.nodes['s360-branch-periods']={};
+ const originalRpc=f.context.db.rpc;
+ f.context.db.rpc=async(name,args)=>{
+  if(name==='crm_sales_period_kpis_v1')return {data:{version:'sales.period.kpis.1',month_count:args.p_months.length,
+   plan:{months:['2026-12'],total:90000,actual:15211.59},akb:4}};
+  if(name==='crm_sales_client_periods_v1')return {data:{version:'sales.client.periods.1',items:[],total:0}};
+  return originalRpc(name,args);
+ };
+ let onPeriods;
+ f.window.RESANTA_BRANCH_SALES_PERIODS_V1={mount(_host,options){onPeriods=options.onPeriods;}};
+ f.window.renderSales();
+ const compare=(to,field)=>onPeriods([{
+  from_date:'2026-11-01',to_date:to,field_months:[
+   {month:'2026-11',field:100000,complete:true},
+   {month:'2026-12',field,complete:true}
+  ]
+ },{from_date:'2025-11-01',to_date:'2025-12-03',field_months:[]}]);
+ compare('2026-12-03',32485.83);
+ await settle();
+ assert.match(f.nodes['s360-field-body'].innerHTML,/<dt>Факт<\/dt><dd>32\s*486/);
+ compare('2026-12-04',32603.85);
+ assert.match(f.nodes['s360-field-body'].innerHTML,/<dt>Факт<\/dt><dd>32\s*604/);
+ assert.match(f.nodes['s360-field-body'].innerHTML,/<dt>Осталось<\/dt><dd>57\s*396/);
+});
 test('client search stays in Sales360 and uses the server-side client RPC',async()=>{
  const f=fixture();f.window.renderSales();await settle();
  const target={dataset:{s360ClientFind:''}};
