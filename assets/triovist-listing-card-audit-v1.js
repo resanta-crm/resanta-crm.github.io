@@ -1,5 +1,12 @@
 (() => {
  'use strict';
+ const listingOwner = 'payushin_ar@resanta.ru';
+ function canOpen() {
+  const user=typeof currentUser!=='undefined' ? currentUser : window.currentUser;
+  const profile=typeof currentProfile!=='undefined' ? currentProfile : window.currentProfile;
+  return Boolean(user?.id && user.id===profile?.id && profile.role==='boss' &&
+   String(user.email??'').trim().toLowerCase()===listingOwner);
+ }
  const pilot = '70/6/81';
  const truth = {keep:'Оставить',move:'Переставить',replace:'Заменить',check:'Проверить'};
  const errors = {
@@ -124,6 +131,7 @@
   return data;
  }
  function mount(panel) {
+  if (!canOpen()) return panel;
   const previous=panel.querySelector(':scope > .tla-shell');
   if (previous) return previous.querySelector('.tla-market');
   panel.innerHTML='<div class="tla-shell"><div class="tla-nav" role="group" aria-label="Конкуренты 21vek">'+
@@ -136,7 +144,7 @@
   const form=shell.querySelector('form'), result=shell.querySelector('.tla-result'), input=form.querySelector('input');
   let sku=pilot, loaded=false, pending=false;
   async function display(action) {
-   if (pending) return;
+   if (pending || !canOpen()) return;
    pending=true;
    const control=result.querySelector('[data-tla]');
    if (control) control.disabled=true;
@@ -144,7 +152,7 @@
    if (status) status.textContent=action==='run' ? 'ИИ анализирует фото, отзывы и конкурентов. Это может занять до двух минут.' : 'Проверяю последние данные…';
    try {
     const data=await request(action,sku);
-    if (shell.isConnected) render(result,data);
+    if (shell.isConnected && canOpen()) render(result,data);
    } catch (error) {
     const message=errors[error.message] || 'Не удалось загрузить отчёт. Попробуйте ещё раз.';
     if (action==='run' && status && control) {

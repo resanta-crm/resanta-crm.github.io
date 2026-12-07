@@ -11,6 +11,7 @@ const ORIGINS=new Set([
  "https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site"
 ]);
 const LEADERS=new Set(["payushin_ar@resanta.ru","sidarovich_kn@resanta.ru"]);
+const LISTING_OWNER="payushin_ar@resanta.ru";
 const MANAGERS=new Set(["aleksandrenko_av@resanta.ru","krishtal_na@resanta.ru"]);
 const ALL=new Set([...LEADERS,...MANAGERS]);
 const U="triovist_market_ai_investigations_v1";
@@ -576,6 +577,7 @@ Deno.serve(async req=>{
   let result;
   switch(body.action){
    case "card_audit_load":case "card_audit_run":
+    if(!actor.leader||actor.email!==LISTING_OWNER)throw fail("listing_owner_only",403);
     result=await cardAudit(svc,actor,body,Deno.env.get("OPENAI_API_KEY")||"");break;
    case "feed":result=await feed(svc,actor.leader?body.kind:"own",actor.leader?"":actor.email);break;
    case "investigate":result=await investigate(svc,actor,body);break;
