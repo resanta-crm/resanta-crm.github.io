@@ -10,7 +10,7 @@ const migrations=[
 ];
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 
-test('approved export archives only allocated units and retains customer and actor history',async()=>{
+test('warehouse export preserves old archive history and archives a complete new calculation once',async()=>{
   const db=new PGlite();
   try{
     await db.exec(`
@@ -110,5 +110,50 @@ test('approved export archives only allocated units and retains customer and act
     await db.exec('reset role');
     assert.equal(await value("select has_function_privilege('anon','public.warehouse_demand_export_order_v1(uuid)','EXECUTE') as value"),false);
     assert.equal(await value("select count(*)::int as value from crm_private.warehouse_demand_order_lines_v1"),2);
+
+    await db.exec(`
+      alter table public.triovist_chekhov_stock add column qty_nearby numeric,add column qty_total numeric,
+        add column source_file text,add column imported_at timestamptz;
+      alter table public.stock_balances add column qty_onhand numeric;
+      create table public.crm_daily_sales_runs_v4(id uuid default gen_random_uuid(),branch text,report_day date,source_message_at timestamptz);
+      create table public.crm_daily_sales_rows_v4(run_id uuid,sku text,product text,qty numeric);
+      create function public.warehouse_control_get_excess_smart_v23642(text,integer,integer) returns jsonb language sql stable as $$
+        select jsonb_build_object('total',1,'stock_date',timezone('Europe/Minsk',now())::date,
+           'rows','[{"sku":"72/19/6","excess_qty":2}]'::jsonb)
+      $$;
+      insert into public.triovist_chekhov_stock
+        (snapshot_date,sku,product,qty_stock,box_qty,qty_nearby,qty_total,source_file)
+      select timezone('Europe/Minsk',now())::date,sku,sku,2,5,20,22,'[Организация ТЕХНОМИР] Остатки.xlsx'
+      from unnest(array['72/19/5','72/19/6','73/9/4/1']) s(sku);
+      insert into public.stock_balances (report_date,warehouse,sku,product,qty_avail,qty_onhand)
+      select timezone('Europe/Minsk',now())::date,'Витебск',sku,sku,1,1
+      from unnest(array['72/19/5','72/19/6','73/9/4/1']) s(sku);
+      insert into public.crm_daily_sales_runs_v4(branch,report_day,source_message_at)
+      select 'Витебск',timezone('Europe/Minsk',now())::date-n,now() from generate_series(1,7) n;
+      insert into public.crm_daily_sales_rows_v4
+      select id,sku,sku,2 from public.crm_daily_sales_runs_v4
+      cross join unnest(array['72/19/5','72/19/6','73/9/4/1']) s(sku);
+      insert into public.purchase_history values (date_trunc('month',now())::date,'72/19/5',200);
+    `);
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261207133011_warehouse_chekhov_autoorder_v2.sql',import.meta.url),'utf8'));
+    await db.exec('set role authenticated');
+    await actor(2);
+    await add('field',30,[{sku:'72/19/6',qty:4},{sku:'73/9/4/1',qty:7}],id(10));
+    await actor(1);
+    const updated=await loadOrder();
+    assert.equal(updated.week_days,7);
+    const weekly=updated.rows.find(r=>r.sku==='72/19/5');
+    assert.deepEqual([weekly.source_stock,weekly.chekhov,weekly.sales_week,weekly.abc,weekly.autoorder],[2,20,14,'A',15]);
+    assert.equal(updated.rows.find(r=>r.sku==='72/19/6').autoorder,0);
+    assert.equal(updated.rows.find(r=>r.sku==='73/9/4/1').autoorder,0);
+    const newApproval=await approve(updated);
+    assert.equal((await exportOrder(newApproval)).archived_qty,14);
+    assert.equal((await exportOrder(newApproval)).archived_qty,14);
+    const excluded=await value("select public.warehouse_demand_archive_v2('field',p_from:=current_date,p_to:=current_date,p_outcome:='excluded') as value");
+    assert.deepEqual(excluded.map(r=>[r.sku,r.qty,r.ordered_qty]),[['73/9/4/1',7,0]]);
+    await actor(2);
+    await add('field',31,[{sku:'72/19/5',qty:1}],id(10));
+    const newRequest=await value("select public.warehouse_demand_read_v1('field') as value");
+    assert.deepEqual(newRequest.rows.map(r=>[r.sku,r.qty]),[['72/19/5',1]]);
   }finally{await db.close()}
 });
