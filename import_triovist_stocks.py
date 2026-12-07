@@ -234,6 +234,7 @@ def rpc(name, payload, timeout=90, attempts=3):
 
 def upload_staged(source, rows, filename, batch_size=300):
     import_id = uuid.uuid4().hex
+    stage = "warehouse_chekhov_stock_stage_batch_v1" if source == "chekhov" else "triovist_stock_stage_batch"
     rpc("triovist_stock_stage_begin", {
         "p_source": source,
         "p_import_id": import_id,
@@ -242,7 +243,7 @@ def upload_staged(source, rows, filename, batch_size=300):
         total = len(rows)
         for offset in range(0, total, batch_size):
             batch = rows[offset:offset + batch_size]
-            result = rpc("triovist_stock_stage_batch", {
+            result = rpc(stage, {
                 "p_source": source,
                 "p_import_id": import_id,
                 "p_rows": batch,

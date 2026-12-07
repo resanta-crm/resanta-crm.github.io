@@ -107,7 +107,8 @@ window.triovistUploadStock=async function(source,event,options={}){
       const done=Math.min(offset+batch.length,rows.length);
       busy(true,source,done,rows.length);
       tell(label+': '+done+' / '+rows.length+' строк…');
-      await rpc('triovist_stock_stage_batch',{p_source:source,p_import_id:id,p_rows:batch},45000,'Пакет загрузки');
+      const stage=source==='chekhov'?'warehouse_chekhov_stock_stage_batch_v1':'triovist_stock_stage_batch';
+      await rpc(stage,{p_source:source,p_import_id:id,p_rows:batch},45000,'Пакет загрузки');
     }
     const technomir=source==='chekhov'&&data.slice(0,8).some(row=>row.some(cell=>
       /организация\s*[:：]\s*техномир(?:\s|$)/iu.test(String(cell??''))));
