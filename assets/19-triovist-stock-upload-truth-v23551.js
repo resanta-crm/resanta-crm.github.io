@@ -5,7 +5,7 @@
  */
 (function(){
 'use strict';
-const VERSION='v23.6.249-warehouse-chekhov3';
+const VERSION='v23.6.249-warehouse-chekhov4';
 if(window.RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551?.version===VERSION)return;
 const TRUTH_VERSION='v23.5.5';
 const SOURCE_MARK='[truth-v23.5.5]';
@@ -51,7 +51,7 @@ function parsePartner(aoa){
   }
   if(rows.length<100)throw new Error('Файл 21vek распознан, но корректных SKU слишком мало: '+rows.length);Object.defineProperty(rows,'_truthDiag',{value:diag,enumerable:false});Object.defineProperty(rows,'_rawBySku',{value:rawBySku,enumerable:false});return rows;
 }
-function parseChekhov(aoa){const hr=findHeader(aoa,false);if(hr<0)throw new Error('Не найдена шапка Чехова');const raw=aoa[hr]||[],c=cols(raw),p=c.find('Номенклатура'),skuCol=c.find('Артикул'),box=c.find('Количество в коробке'),stock=c.h.indexOf('остаток'),near=c.find('Остаток рядом'),total=c.find('Сумма'),rows=[],seen=new Set();if(stock<0)throw new Error('В отчёте Чехова нужна колонка «Остаток».');for(let i=hr+1;i<aoa.length;i++){const r=aoa[i]||[],sku=String(r[skuCol]||'').trim().replace(/^'/,'');if(!/^\d+(?:\/\d+){1,6}$/.test(sku)||/^900(?:\/|$)/i.test(sku))continue;if(seen.has(sku))throw new Error('Дубль Чехова: '+sku);seen.add(sku);rows.push({sku,product:String(r[p]||''),box_qty:String(cellNum(r[box])),qty_stock:String(cellNum(r[stock])),qty_nearby:String(cellNum(r[near])),qty_total:String(cellNum(r[total]))});}if(rows.length<100)throw new Error('Слишком мало строк Чехова: '+rows.length);return rows;}
+function parseChekhov(aoa){const hr=findHeader(aoa,false);if(hr<0)throw new Error('Не найдена шапка Чехова');const raw=aoa[hr]||[],c=cols(raw),p=c.find('Номенклатура'),skuCol=c.find('Артикул'),box=c.find('Количество в коробке'),stock=c.h.indexOf('остаток'),near=c.find('Остаток рядом'),total=c.find('Сумма'),rows=[],seen=new Set();if(stock<0)throw new Error('В отчёте Чехова нужна колонка «Остаток».');for(let i=hr+1;i<aoa.length;i++){const r=aoa[i]||[],sku=String(r[skuCol]||'').trim().replace(/^'/,'');if(!/^\d+(?:\/\d+){1,6}$/.test(sku))continue;if(seen.has(sku))throw new Error('Дубль Чехова: '+sku);seen.add(sku);rows.push({sku,product:String(r[p]||''),box_qty:String(cellNum(r[box])),qty_stock:String(cellNum(r[stock])),qty_nearby:String(cellNum(r[near])),qty_total:String(cellNum(r[total]))});}if(rows.length<100)throw new Error('Слишком мало строк Чехова: '+rows.length);return rows;}
 async function ensureXlsx(){if(window.XLSX)return window.XLSX;await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=res;s.onerror=()=>rej(new Error('Не удалось загрузить модуль Excel'));document.head.appendChild(s);});if(!window.XLSX)throw new Error('Модуль Excel не загрузился');return window.XLSX;}
 function status(s){const e=document.getElementById('tri-stock-upload-status');if(e){e.style.display='block';e.style.whiteSpace='pre-wrap';e.textContent=s;}}
 function busy(v,source,done=0,total=0){document.querySelectorAll('.tri-stock-upload').forEach(b=>{b.disabled=v;if(!b.dataset.truthGuardText)b.dataset.truthGuardText=b.textContent;if(!v)b.textContent=b.dataset.truthGuardText;else if(b.dataset.source===source)b.textContent=total?'Загрузка '+done+' из '+total+'…':'Проверка файла…';});}
@@ -112,7 +112,8 @@ window.triovistUploadStock=async function(source,event,options={}){
     const technomir=source==='chekhov'&&data.slice(0,8).some(row=>row.some(cell=>
       /организация\s*[:：]\s*техномир(?:\s|$)/iu.test(String(cell??''))));
     const sourceFile=(source==='partner'?SOURCE_MARK+' ':technomir?'[Организация ТЕХНОМИР] ':'')+file.name;
-    const result=await rpc('triovist_stock_stage_commit',{
+    const commit=source==='chekhov'?'warehouse_chekhov_stock_commit_v1':'triovist_stock_stage_commit';
+    const result=await rpc(commit,{
       p_source:source,p_import_id:id,p_expected_rows:rows.length,p_source_file:sourceFile,
       p_snapshot_date:options.snapshotDate||new Date().toISOString().slice(0,10)
     },90000,'Финальная проверка');

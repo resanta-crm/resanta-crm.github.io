@@ -126,7 +126,7 @@ const help=(title,body)=>w.crmWorkspaceHelp?.(title,body,{floating:true})||'';
 const taxonomyHeaders=['Группа','Подгруппа'];
 const taxonomy=row=>[row.category??'',row.subgroup??''];
 const totalDemand=row=>Number(row.demand_total??(Number(row.triovist||0)+Number(row.field||0)));
-function table(headers,rows,mapper,grouped=false){
+function table(headers,rows,mapper,grouped=false,editable=false){
   if(!rows.length)return '<p class="wc-muted">По выбранному фильтру строк нет.</p>';
   const header='<div class="wc-table-wrap" tabindex="0"><table><thead><tr>'+
     headers.map(title=>'<th scope="col">'+e(title)+'</th>').join('')+'</tr></thead>';
@@ -145,6 +145,12 @@ function table(headers,rows,mapper,grouped=false){
     }
     if(!grouped&&!content)content='<tbody>';
     content+='<tr>'+mapper(row).map((value,index)=>{
+      if(editable && headers[index]==='К заказу'){
+        const max=Math.floor(Math.max(0,Number(row.chekhov)||0));
+        return '<td class="wd-number"><input type="number" inputmode="numeric" min="0" max="'+max+
+          '" step="1" value="'+e(value)+'" data-wd-quantity="'+e(row.sku)+'" aria-label="К заказу '+e(row.sku)+
+          '" '+(max===0?'disabled':'')+'></td>';
+      }
       const number=typeof value==='number';
       const cls=number?' class="wd-number"':index===0?' class="wd-sku"':'';
       return '<td'+cls+'>'+e(number?qty(value):value??'—')+'</td>';
@@ -155,27 +161,18 @@ function table(headers,rows,mapper,grouped=false){
 const stockHeaders=['Артикул','Товар','Чехов · остаток','Кратность'];
 const demandHeaders=['Артикул','Товар','Количество'];
 const demandTemplate=['Артикул','Количество'];
-const orderHeaders=['Артикул','Номенклатура','Остаток','Остаток рядом','Сумма','Чехов · остаток','Витебск · свободно',
-  'Продажи за 7 дней','Потребность 21 век','Потребность ТП','Потребность всего','Рекомендовано CRM','Автозаказ','ABC','Кратность','Основание'];
+const orderHeaders=['Артикул','Номенклатура','Остаток','Остаток рядом','Сумма','Витебск · свободно',
+  'Продажи за 7 дней','Потребность 21 век','Потребность ТП','Потребность всего','Рекомендовано CRM','Автозаказ','ABC','Кратность','К заказу'];
 const pendingHeaders=['Артикул','Товар','Потребность 21 век','Потребность ТП','Потребность всего'];
 const stockRow=row=>[row.sku,row.product,row.qty,row.box_qty||null];
 const demandRow=row=>[row.sku,row.product,row.qty];
 const pendingRow=row=>[row.sku,row.product,row.triovist,row.field,totalDemand(row)];
 const groupsFilter='<select data-wd-group aria-label="Группа товара"><option value="">Все группы</option></select>';
 const reportFilter='<input type="search" data-wd-search aria-label="Найти артикул или товар" placeholder="Артикул или товар">'+groupsFilter;
-function orderWarning(row){
-  if(row.excluded)return 'Группа исключена из автозаказа';
-  if(row.excess)return 'Перелимит';
-  if(!(row.demand_base??totalDemand(row)))return '';
-  if(row.vitebsk==null)return 'Нет данных по остатку Витебска';
-  if(row.chekhov==null)return 'Нет в отчёте Чехова';
-  if(row.recommended>0&&row.chekhov<=0)return 'Нет свободного остатка в Чехове';
-  if(row.recommended>0&&row.autoorder==null)return 'Уточните кратность';
-  if(row.autoorder<row.recommended)return 'Не хватает остатка в Чехове для заказа по кратности';
-  return '';
-}
-const orderRow=row=>[row.sku,row.product,row.source_stock,row.source_nearby,row.source_total,row.chekhov,row.vitebsk,row.sales_week,
-  row.triovist,row.field,totalDemand(row),row.recommended,row.autoorder,row.abc||'Без продаж',row.box||null,orderWarning(row)];
+const orderQty=row=>row.order_qty??row.autoorder??0;
+const supplierRow=row=>row.in_supplier??row.chekhov!=null;
+const orderRow=row=>[row.sku,row.product,row.source_stock,row.source_nearby,row.source_total,row.vitebsk,row.sales_week,
+  row.triovist,row.field,totalDemand(row),row.recommended,row.autoorder,row.abc||'Без продаж',row.box||null,orderQty(row)];
 const archivedOutcomes={ordered:'Включено в заказ',covered:'Покрыто остатком',excluded:'Исключённая группа',
   excess:'Перелимит',shortfall:'Осталось без покрытия',historic:'По сохранённому расчёту'};
 function downloadBytes(bytes,name){
@@ -208,7 +205,7 @@ function panel(host,mode){
   return {main,tell,action};
 }
 
-function listing(root,headers,rows,mapper){
+function listing(root,headers,rows,mapper,editable=false){
   const search=root.querySelector('[data-wd-search]');
   const group=root.querySelector('[data-wd-group]');
   const onlyOrder=root.querySelector('[data-wd-only-order]');
@@ -223,11 +220,11 @@ function listing(root,headers,rows,mapper){
   function update(){
     const filter=clean(search.value).toLowerCase();
     const matches=ordered.filter(row=>(!group.value||groupName(row)===group.value)&&
-      (!onlyOrder?.checked||row.autoorder>0)&&
+      (!onlyOrder?.checked||orderQty(row)>0)&&
       [row.sku,row.product,row.category,row.subgroup].some(value=>clean(value).toLowerCase().includes(filter)));
     const pages=Math.max(1,Math.ceil(matches.length/75));
     page=Math.min(page,pages-1);
-    region.innerHTML=table(headers,matches.slice(page*75,(page+1)*75),mapper,true)+
+    region.innerHTML=table(headers,matches.slice(page*75,(page+1)*75),mapper,true,editable)+
       (pages>1?'<div class="wc-page"><span class="wc-muted">Показано '+Math.min((page+1)*75,matches.length)+' из '+matches.length+'</span>'+
       '<span><button type="button" data-prev '+(page===0?'disabled':'')+'>Назад</button> '+
       '<button type="button" data-next '+(page+1>=pages?'disabled':'')+'>Дальше</button></span></div>':'');
@@ -241,6 +238,7 @@ function listing(root,headers,rows,mapper){
   group.onchange=filterChanged;
   if(onlyOrder)onlyOrder.onchange=filterChanged;
   update();
+  return update;
 }
 function sheetRows(headers,rows,mapper){
   return [[...taxonomyHeaders,...headers],...[...rows].sort(compareRows).map(row=>[...taxonomy(row),...mapper(row)])];
@@ -483,71 +481,163 @@ async function order(ui){
   main.classList.add('wd-order');
   main.innerHTML='<div class="wc-tools"><button type="button" class="primary" data-wd-generate>Сформировать автозаказ</button>'+
     '<button type="button" data-wd-order-export disabled>Выгрузить расчёт в Excel</button>'+
-    '<button type="button" data-wd-approve disabled>Согласовать проект</button>'+
-    '<button type="button" data-wd-approved-export>Выгрузить заказ и перенести заявки в архив</button></div>'+
+    '<button type="button" data-wd-approve disabled>Сохранить заказ</button>'+
+    '<button type="button" data-wd-approved-export disabled>Выгрузить сохранённый заказ</button>'+
+    '<button type="button" data-wd-archive-order disabled>Перенести заказ в архив</button></div>'+
+    '<p class="wc-muted" data-wd-saved></p>'+
     '<div data-wd-overview hidden><div class="wd-section-title"><h3>Итого по заказу</h3>'+
-    help('Как считается автозаказ','<p>CRM берёт большее из двух чисел: сумму заявок 21 века и ТП или продажи за последние 7 завершённых дней. Из него вычитает свободный остаток Витебска.</p>'+
-      '<p>Остатки из Excel показаны отдельно. Чехов указан справочно и ограничивает количество целых упаковок, которое можно заказать.</p>'+
-      '<p>ABC по выручке внутри подгруппы прайс-листа за выбранный расчётом период. A — первые 80%, B — следующие 15%, C — оставшиеся 5%.</p>'+
-      '<p>Группы 71, 73, 76, 900, 901 и позиции из перелимита видны в расчёте. Их количество к заказу равно нулю.</p>')+
+    help('Как считается автозаказ','<p>CRM берёт большее из двух чисел — сумму заявок 21 века и ТП или продажи за семь завершённых дней — и вычитает свободный остаток Витебска. Подбор упаковок ограничен остатком Чехова.</p>'+
+      '<p>Группы 71, 73, 76, 900 и 901 и позиции из перелимита получают ноль в колонке «Автозаказ». Руководитель может указать свою цифру в колонке «К заказу» по всему ассортименту из файла Чехова.</p>')+
     '</div><div class="wd-totals" data-wd-totals></div><div data-wd-dates></div>'+
     '<div class="wc-tools">'+reportFilter+
-    '<label class="wd-only-order"><input type="checkbox" data-wd-only-order>Только к заказу</label></div>'+
+    '<label class="wd-only-order"><input type="checkbox" data-wd-only-order>Только к заказу</label>'+
+    '<label>Загрузить количества из Excel <input type="file" accept=".xlsx" data-wd-import-quantities></label></div>'+
     '<div data-wd-table></div><div data-wd-missing></div></div>';
-  let result;
   const approve=main.querySelector('[data-wd-approve]');
   const download=main.querySelector('[data-wd-order-export]');
+  const approvedExport=main.querySelector('[data-wd-approved-export]');
+  const archiveOrder=main.querySelector('[data-wd-archive-order]');
+  const tableRegion=main.querySelector('[data-wd-table]');
+  const file=main.querySelector('[data-wd-import-quantities]');
+  const getSaved=()=>rpc('warehouse_demand_last_order_v1');
+  let result,saved,refreshTable,supplier=new Map();
   async function orderBytes(data){
     if(!w.crmWarehouseChekhovOrderXlsx)throw Error('Модуль оформления Excel недоступен. Обновите CRM.');
-    return w.crmWarehouseChekhovOrderXlsx.build(await xlsxLibrary(),data,orderWarning);
+    return w.crmWarehouseChekhovOrderXlsx.build(await xlsxLibrary(),data);
+  }
+  function showSaved(approval){
+    saved=approval;
+    approvedExport.disabled=!approval;
+    archiveOrder.disabled=!Array.isArray(approval?.snapshot?.request_lines);
+    main.querySelector('[data-wd-saved]').textContent=approval
+      ? 'Сохранён заказ '+approval.id.slice(0,8)+' от '+dateFormat.format(new Date(approval.approved_at))+
+        '. Перенесите его в архив, когда заказ оформлен.'
+      : '';
   }
   function pending(title,rows){
     return rows?.length?'<details><summary>'+e(title)+' · '+rows.length+'</summary>'+
       table(pendingHeaders,[...rows].sort(compareRows),pendingRow,true)+'</details>':'';
   }
+  function showTotals(){
+    const rows=[...supplier.values()];
+    const orderUnits=rows.reduce((sum,row)=>sum+orderQty(row),0);
+    const orderSkus=rows.filter(row=>orderQty(row)>0).length;
+    const totals=result.totals;
+    main.querySelector('[data-wd-totals]').innerHTML=
+      '<div><span>Потребность двух каналов</span><strong>'+qty(totals.demand_total)+' шт.</strong></div>'+
+      '<div><span>Продажи за неделю</span><strong>'+qty(totals.sales_week)+' шт.</strong></div>'+
+      '<div><span>Автозаказ</span><strong>'+qty(totals.autoorder)+' шт.</strong></div>'+
+      '<div><span>К заказу</span><strong>'+qty(orderUnits)+' шт. · '+qty(orderSkus)+' арт.</strong></div>';
+    approve.disabled=!result.sources_fresh||orderSkus===0;
+  }
+  function validateQty(row,value){
+    const quantity=Number(value??0);
+    if(!row||!Number.isSafeInteger(quantity)||quantity<0||quantity>Math.floor(Math.max(0,Number(row.chekhov)||0))){
+      throw Error('Проверьте количество для '+(row?.sku||'артикула')+' по остатку Чехова.');
+    }
+    return quantity;
+  }
+  tableRegion.addEventListener('change',event=>{
+    const input=event.target.closest('[data-wd-quantity]');
+    if(!input||!result)return;
+    const row=supplier.get(input.dataset.wdQuantity);
+    try{
+      row.order_qty=validateQty(row,input.value);
+      input.value=orderQty(row);
+      showTotals();
+      if(main.querySelector('[data-wd-only-order]').checked && orderQty(row)===0)refreshTable();
+    }catch(error){input.value=orderQty(row);tell(error.message,true);}
+  });
+  file.addEventListener('change',async()=>{
+    const input=file.files?.[0];
+    if(!input||!result)return;
+    file.disabled=true;
+    const preview=result;
+    try{
+      if(input.size>12*1024*1024||! /\.xlsx$/iu.test(input.name))throw Error('Выберите файл .xlsx размером до 12 МБ.');
+      const xlsx=await xlsxLibrary(input.name);
+      const book=xlsx.read(await input.arrayBuffer(),{type:'array',sheetRows:12000,cellFormula:false,cellHTML:false});
+      const sheet=book.Sheets['К заказу'];
+      if(!sheet)throw Error('В файле нужен лист «К заказу».');
+      const grid=xlsx.utils.sheet_to_json(sheet,{header:1,defval:null,raw:true});
+      const head=grid.findIndex(row=>row.includes('Артикул')&&row.includes('К заказу'));
+      if(head<0)throw Error('На листе нужны колонки «Артикул» и «К заказу».');
+      const [skuCol,qtyCol]=['Артикул','К заказу'].map(title=>grid[head].indexOf(title));
+      const edits=new Map();
+      for(const row of grid.slice(head+1)){
+        const sku=skuKey(row[skuCol]);
+        if(!sku)continue;
+        if(!supplier.has(sku)||edits.has(sku))throw Error('Проверьте артикул '+sku+' в текущем ассортименте.');
+        edits.set(sku,validateQty(supplier.get(sku),row[qtyCol]));
+      }
+      if(!edits.size)throw Error('В файле нет артикулов для обновления.');
+      if(result!==preview)throw Error('Расчёт обновился. Загрузите файл ещё раз.');
+      for(const [sku,quantity] of edits)supplier.get(sku).order_qty=quantity;
+      refreshTable();
+      showTotals();
+      tell('Количество загружено из Excel. Сохраните заказ.');
+    }catch(error){tell(error?.message||String(error),true);}
+    finally{file.value='';file.disabled=false;}
+  });
   action(main.querySelector('[data-wd-generate]'),async()=>{
     tell('Сверяю остатки, продажи за неделю, перелимит и ABC…');
     approve.disabled=true;
     download.disabled=true;
     const fresh=await rpc('warehouse_demand_order_v1');
     result=fresh;
-    const totals=fresh.totals;
+    supplier=new Map(fresh.rows.filter(supplierRow).map(row=>[row.sku,row]));
     main.querySelector('[data-wd-overview]').hidden=false;
-    main.querySelector('[data-wd-totals]').innerHTML=
-      '<div><span>Потребность двух каналов</span><strong>'+qty(totals.demand_total)+' шт.</strong></div>'+
-      '<div><span>Продажи за неделю</span><strong>'+qty(totals.sales_week)+' шт.</strong></div>'+
-      '<div><span>Автозаказ</span><strong>'+qty(totals.autoorder)+' шт.</strong></div>'+
-      '<div><span>Артикулов к заказу</span><strong>'+qty(totals.order_skus)+'</strong></div>';
     main.querySelector('[data-wd-dates]').textContent='Чехов · '+date(fresh.chekhov_date)+
-      ' · Витебск · '+date(fresh.vitebsk_date)+' · Продажи '+date(fresh.week_from)+' — '+date(fresh.week_to)+
-      ' ('+qty(fresh.week_days)+' из 7 дней) · ABC за '+fresh.abc_start+' — '+fresh.abc_month;
-    listing(main,orderHeaders,fresh.rows,orderRow);
+      ' · Ассортимент · '+qty(supplier.size)+' арт. · Витебск · '+date(fresh.vitebsk_date)+
+      ' · Продажи '+date(fresh.week_from)+' — '+date(fresh.week_to)+' ('+qty(fresh.week_days)+' из 7 дней)'+
+      ' · ABC за '+fresh.abc_start+' — '+fresh.abc_month;
+    refreshTable=listing(main,orderHeaders,[...supplier.values()],orderRow,true);
     main.querySelector('[data-wd-missing]').innerHTML=
       pending('Потребность по артикулам вне отчёта Чехова',fresh.missing_chekhov)+
-      pending('Позиции, исключённые из заказа',fresh.excluded_demand);
-    approve.disabled=!fresh.sources_fresh||!fresh.rows.some(row=>row.autoorder>0);
-    download.disabled=!fresh.rows.length;
+      pending('Позиции, исключённые из автозаказа',fresh.excluded_demand);
+    download.disabled=!supplier.size;
+    showTotals();
     const incomplete=[];
     if(fresh.week_days!==7)incomplete.push('продажи за 7 полных дней');
     if(!fresh.excess_ready)incomplete.push('перелимит по текущему остатку');
-    tell(fresh.sources_fresh?'Расчёт готов.':incomplete.length
-      ? 'Для согласования нужны '+incomplete.join(' и ')+'.'
-      : 'Для согласования обновите остатки Чехова и Витебска.',!fresh.sources_fresh);
+    tell(fresh.sources_fresh?'Расчёт готов. Количество можно уточнить в колонке «К заказу».':incomplete.length
+      ? 'Для сохранения заказа нужны '+incomplete.join(' и ')+'.'
+      : 'Для сохранения заказа обновите остатки Чехова и Витебска.',!fresh.sources_fresh);
   });
   action(download,async()=>downloadBytes(await orderBytes(result),'Расчёт автозаказа '+today()));
   action(approve,async()=>{
-    if(!w.confirm('Сохранить этот автозаказ как согласованный проект в CRM?'))return;
-    const approval=await rpc('warehouse_demand_approve_v1',{p_fingerprint:result.fingerprint});
-    tell('Проект согласован '+dateFormat.format(new Date(approval.approved_at))+'. Выгрузите заказ, чтобы учесть его в архиве.');
+    const previous=saved?.id||null;
+    if(previous&&!w.confirm('Заменить сохранённый заказ '+previous.slice(0,8)+' новым расчётом?'))return;
+    const overrides=[...supplier.values()].filter(row=>orderQty(row)!==(row.autoorder??0))
+      .map(row=>({sku:row.sku,qty:orderQty(row)}));
+    const approval=await rpc('warehouse_demand_approve_v2',{
+      p_fingerprint:result.fingerprint,p_quantities:overrides,p_replace_order_id:previous,
+    });
+    showSaved(approval);
+    tell('Заказ сохранён. Его можно выгрузить в Excel.');
   });
-  action(main.querySelector('[data-wd-approved-export]'),async()=>{
-    const approval=await rpc('warehouse_demand_last_order_v1');
-    if(!approval)throw Error('Согласованных проектов по потребности пока нет.');
-    const bytes=await orderBytes(approval.snapshot);
-    const receipt=await rpc('warehouse_demand_export_order_v1',{p_order_id:approval.id});
-    downloadBytes(bytes,'Согласованный автозаказ '+String(approval.approved_at).slice(0,10)+' '+approval.id.slice(0,8));
-    tell('Заказ '+approval.id.slice(0,8)+' выгружен. В архиве '+qty(receipt.archived_qty)+' шт. из заявок.');
+  action(approvedExport,async()=>{
+    const approval=await getSaved();
+    if(!approval){showSaved(null);throw Error('Сохранённый заказ не найден.');}
+    showSaved(approval);
+    downloadBytes(await orderBytes(approval.snapshot),
+      'Автозаказ на Чехов '+String(approval.approved_at).slice(0,10)+' '+approval.id.slice(0,8));
+    tell('Заказ выгружен. Кнопка «Перенести заказ в архив» доступна отдельно.');
   });
+  archiveOrder.addEventListener('click',async()=>{
+    const approval=saved;
+    if(!approval||!w.confirm('Заказ '+approval.id.slice(0,8)+' уже оформлен? Перенести его заявки в архив?'))return;
+    archiveOrder.disabled=true;
+    try{
+      const receipt=await rpc('warehouse_demand_archive_order_v3',{p_order_id:approval.id});
+      if(saved?.id===approval.id)showSaved(null);
+      main.querySelector('[data-wd-overview]').hidden=true;
+      result=null;
+      download.disabled=approve.disabled=true;
+      tell('Заказ '+approval.id.slice(0,8)+' в архиве. Перенесено '+qty(receipt.archived_qty)+' шт. из заявок.');
+    }catch(error){archiveOrder.disabled=false;tell(error?.message||String(error),true);}
+  });
+  showSaved(await getSaved());
 }
 
 async function open(mode,host){

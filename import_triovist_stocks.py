@@ -167,10 +167,14 @@ def parse_chekhov(path):
     ws = wb.active
     all_rows = ws.iter_rows(values_only=True)
     headers = None
+    technomir = False
     data_rows = []
     for idx, values in enumerate(all_rows, start=1):
         vals = list(values)
         if headers is None:
+            technomir = technomir or any(
+                re.search(r"организация\s*[:：]\s*техномир(?:\s|$)", str(value or ""), re.I) for value in vals
+            )
             normalized = [norm(v) for v in vals]
             if "номенклатура" in normalized and "артикул" in normalized:
                 headers = [str(v or "").strip() for v in vals]
@@ -187,16 +191,9 @@ def parse_chekhov(path):
     c_product, c_sku, c_box = find_col("Номенклатура"), find_col("Артикул"), find_col("Количество в коробке")
     c_stock, c_near, c_total = find_col("Остаток"), find_col("Остаток рядом"), find_col("Сумма")
     rows, seen = [], set()
-    excluded_900 = 0
     for values in data_rows:
         sku = str(values[c_sku] or "").strip().lstrip("'")
         if not re.fullmatch(r"\d+(?:/\d+){1,6}", sku):
-            continue
-        # В файле Чехова группа «Распродажа» имеет артикулы 900/... .
-        # Не ищем число 900 в названии товара: модели П-900, ТЭП-9000 и т.п.
-        # являются обычным ассортиментом и должны остаться.
-        if is_group900_sku(sku):
-            excluded_900 += 1
             continue
         if sku in seen:
             raise RuntimeError(f"Дубль артикула Чехова: {sku}")
@@ -209,8 +206,7 @@ def parse_chekhov(path):
         })
     if len(rows) < 100:
         raise RuntimeError(f"Слишком мало строк Чехова: {len(rows)}")
-    log(f"Чехов: группа 900 исключена до загрузки — {excluded_900} SKU")
-    return rows
+    return rows, technomir
 
 
 def rpc(name, payload, timeout=90, attempts=3):
@@ -253,7 +249,8 @@ def upload_staged(source, rows, filename, batch_size=300):
             })
             loaded = min(offset + len(batch), total)
             log(f"{source}: загружено {loaded}/{total} строк; staging={result.get('staged_rows')}")
-        return rpc("triovist_stock_stage_commit", {
+        commit = "warehouse_chekhov_stock_commit_v1" if source == "chekhov" else "triovist_stock_stage_commit"
+        return rpc(commit, {
             "p_source": source,
             "p_import_id": import_id,
             "p_expected_rows": total,
@@ -277,11 +274,12 @@ def main():
     if not partner.exists() or not chekhov.exists():
         raise RuntimeError(f"Не найдены файлы: {partner}, {chekhov}")
     partner_rows = parse_partner(partner)
-    chekhov_rows = parse_chekhov(chekhov)
+    chekhov_rows, technomir = parse_chekhov(chekhov)
     log(f"21vek: {len(partner_rows)} строк, исключено комплектов: {sum(1 for r in partner_rows if r['excluded'])}")
     log(f"Чехов: {len(chekhov_rows)} уникальных артикулов")
     log(f"21vek RPC: {upload_staged('partner', partner_rows, partner.name)}")
-    log(f"Чехов RPC: {upload_staged('chekhov', chekhov_rows, chekhov.name)}")
+    chekhov_source = f"[Организация ТЕХНОМИР] {chekhov.name}" if technomir else chekhov.name
+    log(f"Чехов RPC: {upload_staged('chekhov', chekhov_rows, chekhov_source)}")
     log("✅ Остатки 21vek и Чехова загружены")
 
 
