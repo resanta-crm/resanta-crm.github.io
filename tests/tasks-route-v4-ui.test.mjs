@@ -6,7 +6,9 @@ const skuFieldsSource=fs.readFileSync(new URL('../assets/offline/crm-visit-sku-f
 const cid='11111111-1111-4111-8111-111111111111',rid='22222222-2222-4222-8222-222222222222',tid='33333333-3333-4333-8333-333333333333';
 function harness(role='boss',extra={}){
  const {window:domWindow,document}=parseHTML('<html><body><div id="page-tasks" class="active"><div>Legacy</div></div><div id="aiweek-result"></div></body></html>');
- const window={document,Event:domWindow.Event,addEventListener(){}};
+ const events=new domWindow.EventTarget();
+ const window={document,Event:domWindow.Event,CustomEvent:domWindow.CustomEvent,
+  addEventListener:events.addEventListener.bind(events),dispatchEvent:events.dispatchEvent.bind(events)};
  const start=Date.parse(role==='manager'?'2026-11-18T12:00:00Z':'2026-11-15T12:00:00Z');
  class FixedDate extends Date{constructor(...args){super(...(args.length?args:[start]))}static now(){return start}}
  const calls=[],timers=[];
@@ -24,10 +26,18 @@ function harness(role='boss',extra={}){
   if(name==='crm_task_workspace_snapshot_v1'){
    await Promise.resolve();
    const managers=(data.users||[]).map(row=>row.name).filter(name=>role==='boss'||name==='Руднев');
-   const assignments=data.crm_task_assignments_v5.filter(a=>!args.p_week||a.week_start===args.p_week);
    const weekEnd=args.p_week?new Date(Date.parse(args.p_week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):null;
-   const tasks=data.tasks.filter(t=>managers.includes(t.manager_name)&&(!args.p_week||t.due_date>=args.p_week&&t.due_date<=weekEnd||assignments.some(a=>a.task_id===t.id)));
-   return {data:{version:'tasks.workspace.snapshot.1',managers,tasks,assignments,contracts:data.crm_task_contracts_v4},error:null};
+   const tasks=data.tasks.filter(t=>{
+    if(!managers.includes(t.manager_name))return false;
+    if(!args.p_week)return true;
+    const week=data.crm_task_assignments_v5.find(a=>a.task_id===t.id)?.week_start||
+      data.crm_task_contracts_v4.find(c=>c.task_id===t.id)?.week_start;
+    return week?week===args.p_week:t.due_date>=args.p_week&&t.due_date<=weekEnd;
+   });
+   const taskIds=new Set(tasks.map(t=>t.id));
+   const assignments=data.crm_task_assignments_v5.filter(a=>taskIds.has(a.task_id));
+   const contracts=data.crm_task_contracts_v4.filter(c=>taskIds.has(c.task_id));
+   return {data:{version:'tasks.workspace.snapshot.1',managers,tasks,assignments,contracts},error:null};
   }
   return {data:name==='crm_task_route_coverage_v1'?(data.route_plans||[]).filter(r=>r.manager_name===args.p_manager&&!r.removed&&!r.is_network_point&&r.visit_date>=args.p_week&&r.visit_date<=new Date(Date.parse(args.p_week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10)).flatMap(r=>[...new Set([r.client_id,...(r.linked_client_ids||[])].filter(Boolean))].map(client_id=>{const a=(data.crm_task_assignments_v5||[]).find(x=>x.route_id===r.id&&x.client_id===client_id&&!x.cancelled);return {route_id:r.id,client_id,legal_key:'client:'+client_id,existing:a?{reason:'route_assignment',task_id:a.task_id,route_id:r.id,route_day:r.visit_date}:null,draft_ref:null}})):name==='crm_tasks_feed_status_v4'?{report_day:'2026-11-15',source_message_at:'2026-11-15T11:51:06Z',row_count:0}:{saved:true},error:null}},functions:{async invoke(name,args){calls.push({name,args});return {data:{items:[{sku:'75/6/1',product:'Шлифмашина',shelf_qty:2,reserve_qty:null}],answer:'Подтверждено 1 из 2; осталось отгрузить 1.'},error:null}}}};
  const store=new Map();const storage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
@@ -712,4 +722,85 @@ test('visit SKU draft restores only for the same account, date and route and cle
  assert.match(other.element.textContent,/Сохранённые итоги по артикулам/);
  restored.clearDraft();
  assert.equal(fields.create(items,date,{draftKey}).values().length,0);
+});
+
+test('assigned week and overdue filter survive reload without reopening recorded work',async()=>{
+ class Monday extends Date {
+  constructor(...args){super(...(args.length?args:['2026-12-07T10:53:00Z']));}
+  static now(){return Date.parse('2026-12-07T10:53:00Z');}
+ }
+ const first=harness('boss',{Date:Monday});
+ const initialize=h=>{
+  const task=h.data.tasks[0], assignment=h.data.crm_task_assignments_v5[0], contract=h.data.crm_task_contracts_v4[0];
+  Object.assign(task,{due_date:'2026-12-10',done:true,closed_by:'Руднев'});
+  Object.assign(assignment,{week_start:'2026-11-30',route_day:'2026-12-04'});
+  Object.assign(contract,{week_start:assignment.week_start,control_at:'2026-12-04T12:00:00Z',state:'partial'});
+  h.data.tasks.push(
+   {...task,id:'historical-lead',done:true},
+   {...task,id:'unconfirmed-lead',done:false},
+   {...task,id:'replacement',done:true,closed_by:'CRM',done_comment:'Системно закрыта как заменённая'},
+   {...task,id:'shipment-confirmed',done:false});
+  h.data.crm_task_assignments_v5.push(
+   {...assignment,task_id:'historical-lead',kind:'potential'},
+   {...assignment,task_id:'unconfirmed-lead',kind:'potential'},
+   {...assignment,task_id:'replacement'},
+   {...assignment,task_id:'shipment-confirmed'});
+  h.data.crm_task_contracts_v4.push({...contract,task_id:'replacement'},{...contract,task_id:'shipment-confirmed',state:'verified'});
+ };
+ initialize(first);
+ await first.settle();
+ filter(first,'data-tr-week','2026-11-30');
+ await first.settle();
+ const manager=first.document.querySelector('[data-tr-manager]');
+ const option=[...manager.options].find(item=>item.textContent==='Руднев');
+ option.setAttribute('value','Руднев');
+ filter(first,'data-tr-manager','Руднев');
+ await first.click('deadline','overdue');
+ const ids=h=>[...h.document.querySelectorAll('.tr-client')].map(element=>element.dataset.value);
+ assert.deepEqual(ids(first),['t:unconfirmed-lead']);
+ await first.click('refresh');
+ assert.deepEqual(ids(first),['t:unconfirmed-lead']);
+ const reloaded=harness('boss',{Date:Monday,sessionStorage:first.ctx.sessionStorage});
+ initialize(reloaded);
+ await reloaded.settle();
+ assert.equal(reloaded.document.querySelector('[data-tr-week]').value,'2026-11-30');
+ assert.match(reloaded.document.querySelector('[data-tr-manager] option[selected]').textContent,/Руднев/);
+ assert.equal(reloaded.document.querySelector('[data-tr-range] option[selected]').value,'week');
+ assert.equal(reloaded.document.querySelector('[data-tr-status] option[selected]').value,'overdue');
+ assert.deepEqual(ids(reloaded),['t:unconfirmed-lead']);
+ filter(reloaded,'data-tr-status','done');
+ assert.match(reloaded.document.querySelector('[data-value="t:historical-lead"]').textContent,/сохранённая отметка/);
+ assert.match(reloaded.document.querySelector('[data-value="t:'+tid+'"]').textContent,/сохранённая отметка/);
+ assert.match(reloaded.document.querySelector('[data-value="t:shipment-confirmed"]').textContent,/подтверждено 1С/);
+});
+
+test('a visit completion wins over a task snapshot already in flight',async()=>{
+ const h=harness();
+ const task=h.data.tasks[0], assignment=h.data.crm_task_assignments_v5[0];
+ assignment.kind='potential';
+ h.data.crm_task_contracts_v4=[];
+ await h.settle();
+ const rpc=h.db.rpc;
+ let release;
+ h.db.rpc=async(name,args)=>{
+  const reply=await rpc(name,args);
+  if(name==='crm_task_workspace_snapshot_v1'&&!release){
+   const old=JSON.parse(JSON.stringify(reply));
+   return new Promise(resolve=>{release=()=>resolve(old);});
+  }
+  return reply;
+ };
+ const pending=h.api.refresh();
+ await h.settle();
+ assert.ok(release);
+ const completed={...task,done:true,done_at:'2026-11-15T12:00:00Z',closed_by:'Руководитель'};
+ Object.assign(task,completed);
+ assignment.completed_at=completed.done_at;
+ h.window.dispatchEvent(new h.window.CustomEvent('crm-visit-review-saved',{detail:{potential_closed:true,task:completed}}));
+ release();
+ await pending;
+ await h.settle();
+ assert.ok(!h.document.querySelector('[data-value="t:'+tid+'"]'));
+ filter(h,'data-tr-status','done');
+ assert.match(h.document.querySelector('[data-value="t:'+tid+'"]').textContent,/итог разбора/);
 });
