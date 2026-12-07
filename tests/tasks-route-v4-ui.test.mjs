@@ -41,6 +41,26 @@ function harness(role='boss',extra={}){
 }
 test('route client shows explicit SKU plan/fact and has no manual fulfillment',async()=>{const h=harness();await h.settle();assert.match(h.document.getElementById('tasks-route-v4').textContent,/75\/6\/1/);assert.match(h.document.getElementById('tasks-route-v4').textContent,/Факт: 1/);assert.ok(!h.document.querySelector('[data-tr="done"]'));});
 test('assigned manager sees own route, not another manager',async()=>{const h=harness('manager');await h.settle();assert.doesNotMatch(h.document.getElementById('tasks-route-v4').textContent,/ЧУЖОЙ КЛИЕНТ/);});
+test('a stalled request ends with a retry even when the adapter ignores cancellation',async()=>{
+ const h=harness();
+ await h.settle();
+ const rpc=h.db.rpc,setTimer=h.ctx.setTimeout;
+ let expire;
+ h.ctx.setTimeout=(fn,delay)=>{
+  if(delay===12000)expire=fn;
+  return setTimer(fn,delay);
+ };
+ h.db.rpc=(name,args)=>name==='crm_task_workspace_snapshot_v1'?new Promise(()=>{}):rpc(name,args);
+ const pending=h.api.refresh();
+ assert.ok(expire);
+ expire();
+ await pending;
+ assert.match(h.document.querySelector('[role="alert"]').textContent,/Загрузка задач заняла слишком много времени/);
+ assert.ok(h.document.querySelector('[data-tr="select"][data-value="t:'+tid+'"]'));
+ h.db.rpc=rpc;
+ await h.api.refresh();
+ assert.equal(h.document.querySelector('[role="alert"]'),null);
+});
 test('approved assignments open on the visit day in Minsk while weekly targets and 1C results are retained',async()=>{
  let now=Date.parse('2026-11-17T20:59:59Z');
  class ClockDate extends Date{

@@ -98,7 +98,14 @@ function localData(){
  if(routesReady){try{routes=routeTruthMetrics(visibleVisitsForCurrentUser(),routePlansForCurrentUser());}catch(_){routes=null;}}
  const data={tasks,tasksReady,routesReady:routesReady&&Boolean(routes),routes};operationCache={version,data};return data;
 }
-function overdueTasks(data){return data.tasksReady?data.tasks.filter(t=>{try{return w.RESANTA_TASKS_ROUTE_V4?.preserveHistory?.()?w.RESANTA_TASKS_ROUTE_V4.overdue(t):isTaskOverdue(t)}catch(_){return false}}):[];}
+function overdueTasks(data){
+ if(!data.tasksReady)return [];
+ const api=w.RESANTA_TASKS_ROUTE_V4;
+ const overdue=api?.preserveHistory?.()?api.overdue:isTaskOverdue;
+ const filter=()=>data.tasks.filter(task=>{try{return overdue(task)}catch(_){return false}});
+ const deadlineIndex=w.RESANTA_ROUTE_TASK_DEADLINE_TRUTH_V2273215?.withIndex;
+ return deadlineIndex?deadlineIndex(filter):filter();
+}
 function salesRows(kpi,tri,month,manager=''){
  const list=arr(kpi?.sales).filter(x=>FIELD.includes(x.manager_name)&&(!manager||x.manager_name===manager)).map(x=>({name:x.manager_name,actual:kpi.latest_sales_month&&month<=kpi.latest_sales_month?n(x.shipment):null,plan:n(x.shipment_plan)>0?n(x.shipment_plan):null,kind:'field'}));
  if(tri)list.push({name:'Триовист',actual:n(tri.actual),plan:n(tri.plan),kind:'triovist'});
