@@ -1,0 +1,27 @@
+.tla-shell{--tla-border:#dfe4eb;--tla-muted:#52627a;--tla-blue:#155899;--tla-inner:#f4f7fa;color:#172135}
+.tla-shell [hidden]{display:none!important}
+.tla-nav,.tla-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+:is(.tla-nav,.tla-pane) button{border:1px solid var(--tla-border);border-radius:8px;padding:8px 13px;background:#fff;color:var(--tla-blue);font:inherit;font-weight:650;cursor:pointer}
+:is(.tla-nav,.tla-pane) button[aria-pressed=true]{background:#e5f0fa;border-color:#acc9e5}
+:is(.tla-nav,.tla-pane) button:disabled{opacity:.55;cursor:wait}
+.tla-form input{display:block;width:170px;max-width:100%;margin-top:4px;padding:8px 10px;border:1px solid var(--tla-border);border-radius:8px;font:inherit}
+.tla-pane,.tla-result{min-width:0}
+.tla-card{margin:0 0 12px;padding:16px;border:1px solid var(--tla-border);border-radius:12px;background:#fff}
+.tla-card h3,.tla-card h4{margin:0 0 8px}
+.tla-card p{margin:6px 0;overflow-wrap:anywhere}
+.tla-card a{color:var(--tla-blue)}
+.tla-header{display:flex;align-items:start;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.tla-header .tla-status{width:100%;color:var(--tla-muted)}
+.tla-muted,.tla-pending{color:var(--tla-muted)}
+.tla-metrics,.tla-guide,.tla-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+.tla-metrics>div,.tla-trial,.tla-gallery>article{background:var(--tla-inner);border-radius:8px;padding:10px}
+.tla-metrics span,.tla-metrics strong{display:block}
+.tla-metrics strong{font-size:1.12em;margin-top:3px}
+.tla-card summary{cursor:pointer;font-weight:650;color:var(--tla-blue)}
+.tla-card details,.tla-gallery,.tla-scroll{margin-top:10px}
+.tla-scroll{overflow:auto}
+.tla-scroll table{border-collapse:collapse;width:100%;text-align:left}
+.tla-scroll td,.tla-scroll th{padding:8px;border-bottom:1px solid var(--tla-border)}
+.tla-gallery img{object-fit:contain;display:block;width:100%;height:130px;background:#fff;border-radius:4px;margin-bottom:8px}
+.tla-review{border-bottom:1px solid var(--tla-border);padding:10px 0}
+.tla-trial{margin-bottom:10px}
