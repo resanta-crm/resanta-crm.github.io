@@ -12,7 +12,7 @@ function harness(svc=draftStore()){
  h.rows={clients:{id:'c',name:'Клиент',client_status:'Рабочий',manager_name:'Руднев'},users:{role:'boss',region:'Витебск'},route_plans:{id:'r',client_id:'c',linked_client_ids:[],manager_name:'Руднев',approved:true,visit_date:'2026-11-18'},visits:[],tasks:[],crm_shelf_scans_v4:[],purchase_history:[{sku:'75/6/1',product:'Шуруповёрт',qty:3,revenue:300,month:'2026-10'}],stock_balances:[{report_date:new Date().toISOString().slice(0,10),sku:'75/6/1',qty_avail:5}],price_list:[{sku:'75/6/1',product:'Шуруповёрт Ресанта',subgroup:'Инструмент'}]};
  h.caller={from(table){const q={select(){return q},eq(){return q},single(){return q},order(){return q},limit(){return q},gt(){return q},range(){return q},then(resolve){return Promise.resolve({data:h.rows[table]||[],error:null}).then(resolve)}};return q},async rpc(name,args){
   if(name==='crm_task_route_existing_v1')return {data:{scope:{...fixtureScope(h.rows.route_plans,h.rows.clients),...(h.scope||{})},existing:h.existing,draft_ref:h.draftRef||null}};
-  if(name==='crm_visit_review_context_v2')return {data:{reviews:[]}};if(name==='crm_task_outlet_rules_v6')return {data:{on_shelf:[],history:[],markdown:[]}};h.calls.push({name,args});return {data:{task:{id:'created-task'}}};
+  if(name==='crm_visit_review_context_v2')return {data:{reviews:[]}};if(name==='crm_task_planning_feedback_v1')return {data:{negotiations:[],outcomes:[]}};if(name==='crm_task_outlet_rules_v6')return {data:{on_shelf:[],history:[],markdown:[]}};h.calls.push({name,args});return {data:{task:{id:'created-task'}}};
  }};
  h.model=async(instructions,facts)=>{h.modelCalls.push({instructions,facts});return facts.candidates?structuredClone(plan):{subgroups:['Инструмент']};};
  return h;

@@ -38,7 +38,7 @@ const APP_VERSION = '2026-11-13-lera-approved-rollout-v4-lpr-birthdays-20261114-
 })();
 </script>
 <title>Ресанта CRM</title>
-<link rel="preload" href="./assets/01-crm-core.js?v=20261106-gps360-geoonce1&fix=manager-feedback-gps360-safe1&meetingRelease=20261115&networkRelease=20261116-4&routeNamesRelease=20261117-1&negotiationsRelease=20261124-live1&supportFix=20261125-1&visitHistory=20261130&standsMoney=20261201&warehouseDemand=20261203-1&visitShelfSave=20261203-1" as="script">
+<link rel="preload" href="./assets/01-crm-core.js?v=20261106-gps360-geoonce1&fix=manager-feedback-gps360-safe1&meetingRelease=20261115&networkRelease=20261116-4&routeNamesRelease=20261117-1&negotiationsRelease=20261124-live1&supportFix=20261125-1&visitHistory=20261130&standsMoney=20261201&warehouseDemand=20261203-1&visitShelfSave=20261203-1&clientArchive=20261207-1" as="script">
 <link rel="preload" href="./assets/03-triovist-routes.js?v=20261116-route-atomic-2&supportFix=20261125-1&crmReview=20261201&followup=20261201-1&standsMoney=20261201&warehouseDemand=20261203-1" as="script">
 <script defer src="./assets/00-native-auth-deadline-v1.js?v=20261116-1"></script>
 <script defer src="./assets/00-air3-control-http-v1.js?v=20261117-1"></script>
@@ -84,7 +84,8 @@ const APP_VERSION = '2026-11-13-lera-approved-rollout-v4-lpr-birthdays-20261114-
 <script defer src="./assets/crm-workspace-help.js?v=20261201-2&standsMoney=20261201"></script>
 <script defer src="./assets/stands-route-photo-v1.js?v=20261201"></script>
 <script defer src="./assets/38-payment-registry-v23623.js?v=20261111-history360-1&executor=20261130&standsMoney=20261201&videoAudit=20261202-4"></script>
-<script defer src="./assets/01-crm-core.js?v=20261106-gps360-geoonce1&fix=manager-feedback-gps360-safe1&meetingRelease=20261115&networkRelease=20261116-4&routeNamesRelease=20261117-1&negotiationsRelease=20261124-live1&supportFix=20261125-1&visitHistory=20261130&standsMoney=20261201&warehouseDemand=20261203-1&visitShelfSave=20261203-1"></script>
+<script defer src="./assets/01-crm-core.js?v=20261106-gps360-geoonce1&fix=manager-feedback-gps360-safe1&meetingRelease=20261115&networkRelease=20261116-4&routeNamesRelease=20261117-1&negotiationsRelease=20261124-live1&supportFix=20261125-1&visitHistory=20261130&standsMoney=20261201&warehouseDemand=20261203-1&visitShelfSave=20261203-1&clientArchive=20261207-1"></script>
+<script defer src="./assets/client-archive-v1.js?v=20261207-1"></script>
 <script defer src="./assets/76-payment-executor-only-v23692.js?v=20261130-queue&warehouseDemand=20261203-1"></script>
 <script defer src="./assets/02-mobile-gps-base.js?negotiationsRelease=20261124-live1&v=23.6.258&controlRelease=20261113-v2"></script>
 <script defer src="./assets/123-gps-home-zones-v236419.js?v=23.6.419&compact=1"></script>
@@ -648,6 +649,8 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
           <button class="chip" onclick="setStatusFilter('Рабочий',this)">🟢 Рабочие</button>
           <button class="chip" onclick="setStatusFilter('Потенциальный',this)">🔵 Потенциальные</button>
           <button class="chip" id="chip-new1c" onclick="setStatusFilter('new1c',this)" style="display:none">🆕 Новые из 1С <span id="new1c-count"></span></button>
+          <button type="button" class="chip" id="chip-client-archive-pending" onclick="setStatusFilter('pending',this)" hidden>На согласовании</button>
+          <button type="button" class="chip" id="chip-client-archive" onclick="setStatusFilter('archived',this)" hidden>Архив</button>
         </div>
         <div id="clients-count" style="font-size:12px;color:var(--sub);margin-bottom:10px"></div>
         <div class="client-grid" id="clients-grid"></div>
@@ -1994,7 +1997,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/283-control-center-v1.js?v=20261117-sales1&pilotRollout=20261124-home1&crmReview=20261201&followup=20261201-1&videoAudit=20261202-1&salesCut=20261204-1&taskLoad=20261207-1"></script>
 <link rel="stylesheet" href="./assets/290-crm-desktop-nav-v1.css?v=20261124-1">
 <link rel="stylesheet" href="./assets/291-sales-pilot-screens.css?v=20261124-3&crmReview=20261201&videoAudit=20261202-3&review=20261202-sales-ops">
-<link rel="stylesheet" href="./assets/299-client-workspace-v1.css?v=20261125-2">
+<link rel="stylesheet" href="./assets/299-client-workspace-v1.css?v=20261125-2&clientArchive=20261207-1">
 <script defer src="./assets/299-client-workspace-v1.js?v=20261125-2&calendarUi=20261125"></script>
 <link rel="stylesheet" href="./assets/298-crm-negotiations-v1.css?v=20261125-mic2">
 <dialog id="neg-training-dialog" aria-label="Записать разговор"></dialog>
@@ -2012,7 +2015,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/offline/crm-visit-sku-fields-v1.js?v=20261130"></script>
 <script defer src="./assets/307-shelf-excel-v1.js?v=20261204-shelf-excel1"></script>
 <script defer src="./assets/306-shelf-route-count-v1.js?v=20261130-two-months&price=1&rotation=1&shelfFilters=20261201&videoAudit=20261202-1&visitShelfSave=20261204-1"></script>
-<script defer src="./assets/287-tasks-route-v4.js?v=20261116-economy-dedup-2&header=20261125&taskProof=20261125&visitSku=20261125&shelf=20261130-two-months&visitDraft=20261130&taskSpeed=20261130&taskRules=20261130&visitReview=20261130-v2&feedback=20261130&crmReview=20261201&followup=20261201-1&shelfFilters=20261201&branchReview=20261201&videoAudit=20261202-1&visitShelfSave=20261203-1&taskStart=20261204-1&taskLoad=20261207-1&taskEvidence=20261207-1"></script>
+<script defer src="./assets/287-tasks-route-v4.js?v=20261116-economy-dedup-2&header=20261125&taskProof=20261125&visitSku=20261125&shelf=20261130-two-months&visitDraft=20261130&taskSpeed=20261130&taskRules=20261130&visitReview=20261130-v2&feedback=20261130&crmReview=20261201&followup=20261201-1&shelfFilters=20261201&branchReview=20261201&videoAudit=20261202-1&visitShelfSave=20261203-1&taskStart=20261204-1&taskLoad=20261207-1&taskEvidence=20261207-1&directorClose=20261207-1"></script>
 <script defer src="./assets/289-route-task-products-v1.js?v=20261116-1"></script>
 <link rel="stylesheet" href="./assets/288-support-v1.css?v=20261116-responsive-1">
 <script defer src="./assets/288-support-v1.js?v=20261130-queue&leraCommands=20261201-1&excel=20261204-1"></script>

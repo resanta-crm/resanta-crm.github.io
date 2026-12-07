@@ -804,3 +804,50 @@ test('a visit completion wins over a task snapshot already in flight',async()=>{
  filter(h,'data-tr-status','done');
  assert.match(h.document.querySelector('[data-value="t:'+tid+'"]').textContent,/итог разбора/);
 });
+
+test('director can close overdue shipment with a comment, with no change to 1C evidence',async()=>{
+ class Saturday extends Date {
+  constructor(...args){super(...(args.length?args:['2026-11-21T12:00:00Z']));}
+  static now(){return Date.parse('2026-11-21T12:00:00Z');}
+ }
+ const manager=harness('manager',{Date:Saturday});
+ await manager.settle();
+ assert.equal(manager.document.querySelector('[data-tr="director-close"]'),null);
+ const h=harness('boss',{Date:Saturday});
+ await h.settle();
+ const rpc=h.db.rpc;
+ h.db.rpc=async(name,args)=>{
+  if(name!=='crm_task_director_close_v1')return rpc(name,args);
+  h.calls.push({name,args});
+  const task=h.data.tasks[0];
+  Object.assign(task,{done:true,done_at:'2026-11-21',closed_by:'Руководитель · без 1С',done_comment:args.p_comment});
+  return {data:{task},error:null};
+ };
+ await h.click('deadline','overdue');
+ assert.ok(h.document.querySelector('[data-value="t:'+tid+'"]'));
+ h.input('directorCloseComment','Согласовано продолжить после сверки полки');
+ await h.click('director-close');
+ assert.equal(h.document.querySelector('[data-value="t:'+tid+'"]'),null);
+ assert.equal(h.data.crm_task_contracts_v4[0].state,'in_progress');
+ assert.equal(h.calls.find(x=>x.name==='crm_task_director_close_v1').args.p_task,tid);
+ filter(h,'data-tr-status','done');
+ assert.match(h.document.getElementById('tasks-route-v4').textContent,/Закрыта руководителем/);
+ assert.match(h.document.getElementById('tasks-route-v4').textContent,/Согласовано продолжить после сверки полки/);
+ assert.doesNotMatch(h.document.getElementById('tasks-route-v4').textContent,/Выполнено · подтверждено 1С/);
+});
+
+test('archive removes open work from Tasks and retains it in History',async()=>{
+ const h=harness();
+ await h.settle();
+ h.ctx.allClients[0].is_archived=true;
+ h.data.route_plans[0].removed=true;
+ h.data.crm_task_assignments_v5[0].cancelled=true;
+ h.window.dispatchEvent(new h.window.CustomEvent('crm-client-archived',{
+  detail:{client_id:cid,client:h.ctx.allClients[0],task_ids:[tid]}
+ }));
+ await h.settle();
+ filter(h,'data-tr-status','');
+ assert.equal(h.document.querySelector('[data-value="t:'+tid+'"]'),null);
+ await h.click('view','history');
+ assert.match(h.document.querySelector('[data-value="t:'+tid+'"]').textContent,/Отменено/);
+});

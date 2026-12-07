@@ -214,6 +214,7 @@ async function openAIAnalysis(clientId){
   const cName = c.name.trim().toLowerCase();
   const cMgr = (c.manager_name||'').trim().toLowerCase();
   const neg = allNegotiations.filter(n=>{
+    if(n.client_id)return n.client_id===id;
     if(!n.client_name) return false;
     const nName = n.client_name.trim().toLowerCase();
     const nMgr = (n.manager_name||'').trim().toLowerCase();
@@ -3242,6 +3243,21 @@ function renderClients(){
   const isBossC=currentProfile?.role==='boss';
   const new1c=allClients.filter(c=>c.auto_created&&!c.reviewed
     &&(isBossC||c.manager_name===currentProfile?.name));
+  const archiveEnabled=window.crmClientArchive?.allowed();
+  const archiveChip=document.getElementById('chip-client-archive');
+  const reviewChip=document.getElementById('chip-client-archive-pending');
+  if(archiveChip)archiveChip.hidden=!archiveEnabled;
+  if(reviewChip)reviewChip.hidden=!archiveEnabled||!isBossC;
+  if(archiveEnabled&&(statusFilter==='archived'||(isBossC&&statusFilter==='pending'))){
+    const query=String(window.__crmClientSearchQuery||'');
+    window.crmClientArchive.list(statusFilter,c=>{
+      const manager=managerFilter==='mine'?currentProfile?.name:managerFilter;
+      return (regionFilter==='all'||c.region===regionFilter)&&
+        (manager==='all'||(manager==='unassigned'?(!c.manager_name||c.manager_name==='Не разобрано'):c.manager_name===manager))&&
+        clientSearchMatches(c,query);
+    });
+    return;
+  }
   const chipNew=document.getElementById('chip-new1c');
   if(chipNew){
     chipNew.style.display=new1c.length?'inline-block':'none';
@@ -3452,24 +3468,6 @@ async function saveClientName(){
   _clientNameMatchCache=null;_phClientMatchCache=null;_phNameSet=null;
   closeModal('modal-edit-client-name');
   if(document.getElementById('modal-client').classList.contains('open'))openClient(id);
-  renderClients();
-}
-
-// ===== УДАЛЕНИЕ КЛИЕНТА (руководитель) =====
-// Безопасное удаление: карточка скрывается из CRM и маршрутов, но связанные задачи,
-// визиты, продажи и фото сохраняются в Supabase для истории и отчётности.
-async function deleteClientFully(clientId){
-  const c=allClients.find(x=>x.id===clientId);
-  if(!c)return;
-  if(!confirm('Удалить клиента «'+c.name+'» из рабочего списка?\n\nКарточка будет архивирована. История, задачи, визиты, продажи и фото сохранятся.'))return;
-  const archivedAt=new Date().toISOString();
-  const {error}=await db.from('clients').update({is_archived:true,archived_at:archivedAt,archive_reason:'Удалён руководителем',client_status:'Закрыт'}).eq('id',clientId);
-  if(error){alert('Не удалось архивировать клиента: '+(error.message||error));return;}
-  try{await db.from('client_route_profiles').upsert({client_id:clientId,route_mode:'exclude',manager_note:'Удалён руководителем',updated_at:archivedAt},{onConflict:'client_id'});}catch(e){console.warn(e);}
-  allTasks=allTasks.filter(t=>String(t.client_id)!==String(clientId));
-  allClients=allClients.filter(x=>String(x.id)!==String(clientId));
-  _clientNameMatchCache=null;_phClientMatchCache=null;_phNameSet=null;
-  closeModal('modal-client');
   renderClients();
 }
 
@@ -3884,7 +3882,7 @@ async function saveEditAssortment(){
 }
 
 async function openClient(id){
-  const c=allClients.find(x=>x.id===id);if(!c)return;
+  const c=allClients.find(x=>x.id===id);if(!c)return window.crmClientArchive?.openArchived(id);
   const isBoss = currentProfile?.role==='boss';
   // Маст-лист ВСЕГДА грузим точечно по этому клиенту — один короткий запрос.
   // Раньше он строился из общей истории (39 000+ строк, 40 запросов подряд).
@@ -4074,6 +4072,7 @@ async function openClient(id){
       +'</div></div>'
       +'<button class="modal-close" onclick="closeModal(\'modal-client\')">×</button></div>'
     +claimBtn
+    +(window.crmClientArchive?.allowed()&&(isBoss||c.manager_name===currentProfile?.name)?'<section id="client-archive-card" class="ca-panel"></section>':'')
     +((c.auto_created&&!c.reviewed)?'<div style="background:var(--amb);color:var(--am);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5">'
       +'🆕 Карточка создана автоматически: клиент начал покупать в 1С. Заполните регион, категорию и ассортимент.'
       +(isBoss?'<div style="margin-top:8px"><div style="font-size:11px;margin-bottom:4px">Закрепить / переместить к менеджеру</div><select onchange="assignClientToManager(\''+id+'\',this.value)" style="width:100%;padding:7px;border:1px solid var(--a);border-radius:7px;background:#fff"><option value="">Выберите менеджера…</option>'+managerOptionsHtml(c.manager_name||'')+'</select></div>':'')
@@ -4111,10 +4110,10 @@ async function openClient(id){
       +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
       +'<button onclick="openEditClientDetails(\''+id+'\')" style="padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:none;cursor:pointer;font-size:12px">📝 Изменить регион/адрес/категорию/статус</button>'
       +'<button onclick="openMergeClient(\''+id+'\')" style="padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:none;cursor:pointer;font-size:12px">🔗 Объединить с другим клиентом (дубль)</button>'
-      +'<button onclick="deleteClientFully(\''+id+'\')" style="padding:8px 14px;border:1px solid var(--r);color:var(--r);border-radius:8px;background:none;cursor:pointer;font-size:12px">🗑 Удалить клиента навсегда</button>'
       +'</div></div>':'');
   document.getElementById('modal-client').classList.add('open');
   window.crmNegotiations?.mountPoint(id);
+  void window.crmClientArchive?.mount(c,document.getElementById('client-archive-card'));
 }
 
 // ===== КАТЕГОРИИ ПО РЕГЛАМЕНТУ =====
@@ -7521,7 +7520,7 @@ async function saveNegotiation(){
   if(!notes){alert('Напишите заметку — пустую запись сохранять незачем.');return;}
   const c=allClients.find(x=>x.id===id);
   if(!c)return;
-  const row={client_name:c.name,manager_name:currentProfile?.name||null,notes};
+  const row={client_id:c.id,client_name:c.name,manager_name:currentProfile?.name||null,notes};
   const {data,error}=await db.from('negotiations').insert(row).select().single();
   if(error){alert('Не удалось сохранить: '+error.message);return;}
   if(data)allNegotiations.unshift(data);
