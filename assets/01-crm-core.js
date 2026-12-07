@@ -214,7 +214,7 @@ async function openAIAnalysis(clientId){
   const cName = c.name.trim().toLowerCase();
   const cMgr = (c.manager_name||'').trim().toLowerCase();
   const neg = allNegotiations.filter(n=>{
-    if(n.client_id)return n.client_id===id;
+    if(n.client_id)return n.client_id===clientId;
     if(!n.client_name) return false;
     const nName = n.client_name.trim().toLowerCase();
     const nMgr = (n.manager_name||'').trim().toLowerCase();
@@ -3905,6 +3905,7 @@ async function openClient(id){
   const cNames = clientNameVariants(c);
   const cMgr = (c.manager_name||'').trim().toLowerCase();
   const neg = allNegotiations.filter(n=>{
+    if(n.client_id)return n.client_id===id;
     if(!n.client_name) return false;
     const nMgr = (n.manager_name||'').trim().toLowerCase();
     const nameMatch = cNames.some(x=>nameLooseMatch(n.client_name,x));

@@ -60,6 +60,29 @@ test('core visit and route transactions remain byte-identical after display and 
    if(!before.includes(savedHook))normalized=normalized.replace(savedHook,
     `  if(!saveBundle.duplicate)window.dispatchEvent(new CustomEvent('resanta-negotiation-visit-saved',{detail:{form:'${form}',visit}}));`);
   }
+  // The client archive rollout only changes client-card hooks and the
+  // explicit client ID on negotiation notes. Compare all operational code.
+  const archiveList=/^  const archiveEnabled=window\.crmClientArchive\?\.allowed\(\);\n[\s\S]*?(?=^  const chipNew=)/m;
+  if(!archiveList.test(before))normalized=normalized.replace(archiveList,'');
+  const archiveReadHooks=normalized.split('\n').filter(line=>
+   line.startsWith("    +(window.crmClientArchive?.allowed()")||
+   line.startsWith("  void window.crmClientArchive?.mount(c,")||
+   line==="    if(n.client_id)return n.client_id===clientId;"||
+   line==="    if(n.client_id)return n.client_id===id;");
+  for(const hook of archiveReadHooks)if(!before.includes(hook))normalized=normalized.replace(hook+'\n','');
+  for(const [reviewed,original] of [
+   ['if(!c)return window.crmClientArchive?.openArchived(id);','if(!c)return;'],
+   ['  const row={client_id:c.id,client_name:c.name,manager_name:currentProfile?.name||null,notes};',
+    '  const row={client_name:c.name,manager_name:currentProfile?.name||null,notes};']
+  ])if(!before.includes(reviewed))normalized=normalized.replace(reviewed,original);
+  const oldArchive=before.match(/^\/\/ ===== УДАЛЕНИЕ КЛИЕНТА \(руководитель\) =====\n[\s\S]*?(?=^\/\/ ===== ОБЪЕДИНЕНИЕ ДУБЛЕЙ КЛИЕНТА)/m)?.[0];
+  if(oldArchive&&!normalized.includes(oldArchive)){
+   normalized=normalized.replace('// ===== ОБЪЕДИНЕНИЕ ДУБЛЕЙ КЛИЕНТА',oldArchive+'// ===== ОБЪЕДИНЕНИЕ ДУБЛЕЙ КЛИЕНТА');
+  }
+  const oldArchiveButton=before.match(/^.*onclick="deleteClientFully\(.*\n/m)?.[0];
+  if(oldArchiveButton&&!normalized.includes(oldArchiveButton)){
+   normalized=normalized.replace(/(^.*onclick="openMergeClient\(.*Объединить с другим клиентом.*\n)/m,'$1'+oldArchiveButton);
+  }
   const skippedSkuNotice="  if(saveBundle.skipped_sku_tasks?.length)alert('Визит сохранён. Итоги по устаревшей задаче остались в черновике.');\n";
   if(!before.includes(skippedSkuNotice))normalized=normalized.replaceAll(skippedSkuNotice,'');
   // Negotiation UI reads check-in context and listens after a successful save.
