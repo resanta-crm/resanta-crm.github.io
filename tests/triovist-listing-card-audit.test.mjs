@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {cardAudit,choosePeers,listingStats,normalizeGallery,normalizeReviews,validateAudit} from '../supabase/functions/triovist-market-investigate-v1/card-audit.mjs';
 
 const image='https://cdn21vek.by/imgproxy/preview_b/plain/img/galleries/10567/167/product.webp';
@@ -59,4 +61,55 @@ test('reading evidence does not reserve AI budget and checks the current manager
  assert.equal(result.evidence.reviews.length,1);
  assert.equal(result.status,'new');
  assert.equal(result.audit,null);
+});
+
+test('only the owner can load or run the listing audit through the Edge API',async()=>{
+ const entries=[
+  {id:'owner',email:'payushin_ar@resanta.ru',role:'boss'},
+  {id:'other-boss',email:'sidarovich_kn@resanta.ru',role:'boss'},
+  {id:'first-manager',email:'aleksandrenko_av@resanta.ru',role:'manager',access_scope:'triovist'},
+  {id:'second-manager',email:'krishtal_na@resanta.ru',role:'manager',access_scope:'triovist'}
+ ];
+ let handle;
+ let auditCalls=0;
+ const svc={
+  auth:{getUser:async token=>({data:{user:entries.find(entry=>entry.id===token)}})},
+  from(table){
+   assert.equal(table,'users');
+   return {select:()=>({eq:(_key,id)=>({maybeSingle:async()=>({data:entries.find(entry=>entry.id===id)})})})};
+  }
+ };
+ const edge=readFileSync(new URL('../supabase/functions/triovist-market-investigate-v1/index.ts',import.meta.url),'utf8');
+ runInNewContext(edge.replace(/^import .*;$/gm,''),{
+  Deno:{serve:fn=>{handle=fn},env:{get:()=> 'fixture'}},
+  Request,Response,createClient:()=>svc,console:{error(){}},
+  cardAudit:async()=>{auditCalls++;return {status:'ready'};}
+ });
+ for(const action of ['card_audit_load','card_audit_run']){
+  for(const entry of entries){
+   const response=await handle(new Request('https://fixture.example',{
+    method:'POST',headers:{Authorization:'Bearer '+entry.id,Origin:'https://resanta-crm.by'},
+    body:JSON.stringify({action,sku:'70/6/81',email:entries[0].email})
+   }));
+   assert.equal(response.status,entry.id==='owner'?200:403,entry.id+' '+action);
+   if(entry.id!=='owner')assert.equal((await response.json()).error,'listing_owner_only');
+  }
+ }
+ assert.equal(auditCalls,2);
+});
+
+test('the listing tab is mounted only for the signed-in owner profile',()=>{
+ const source=readFileSync(new URL('../assets/triovist-listing-card-audit-v1.js',import.meta.url),'utf8');
+ const owner={id:'owner',email:'payushin_ar@resanta.ru'};
+ const other={id:'other',email:'sidarovich_kn@resanta.ru'};
+ const panel={querySelector(){throw Error('unauthorized panel touched');}};
+ for(const [user,profile] of [[other,{id:other.id,role:'boss'}],[owner,{id:'wrong',role:'boss'}],[owner,null],[null,null]]){
+  const window={};
+  runInNewContext(source,{window,currentUser:user,currentProfile:profile});
+  assert.equal(window.crmTriovistListingAudit.mount(panel),panel);
+ }
+ const window={};
+ runInNewContext(source,{window,currentUser:owner,currentProfile:{id:owner.id,role:'boss'}});
+ const market={};
+ assert.equal(window.crmTriovistListingAudit.mount({querySelector:()=>({querySelector:()=>market})}),market);
 });
