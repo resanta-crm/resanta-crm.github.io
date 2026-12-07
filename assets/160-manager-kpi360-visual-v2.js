@@ -28,6 +28,7 @@ const rangeValue=range=>range?range.from+'|'+range.to:'';
 const rangeLabel=range=>range.from===range.to?nameMonth(range.from):nameMonth(range.from)+' — '+nameMonth(range.to);
 const currentRange=()=>dateRange(baseInput()?.value)||dateRange(month());
 const comparisonRange=()=>dateRange(compareInput()?.value);
+const chronologicalRanges=(a,b)=>w.crmSalesDisplay.laterFirst(a,b)?[b,a]:[a,b];
 const validMonth=value=>/^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 const active=()=>document.getElementById('page-managers')?.classList.contains('active');
 const role=()=>w.currentProfile?.role, isBoss=()=>role()==='boss';
@@ -401,7 +402,7 @@ function renderDetails(data,rows){
  host.querySelector('[data-allmgr]')?.addEventListener('click',()=>{selectedManager='';renderDetails(data,rows)});
 }
 function exportCsv(data,rows,t){
- const head=['Месяц','Менеджер','Продажи','План','2025 продажи','АКБ','АКБ год назад','Премиальные','Новые','Вернувшиеся','План премиальных'];
+ const head=['Месяц','Менеджер','Продажи','План','Продажи год назад','АКБ','АКБ год назад','Премиальные','Новые','Вернувшиеся','План премиальных'];
  const arr=[head,...rows.map(r=>[data.month,r.manager_name,r.shipment,r.shipment_plan,r.sales_2025,r.akb,r.akb_previous,r.bonus,r.first,r.returned,r.new_clients_plan]),
  [data.month,'ИТОГО',t.sales,t.sales_plan,t.prev_sales,t.akb,t.akb_previous,t.bonus,t.first,t.returned,t.bonus_plan],
  [],['Клиент','Менеджер','Категория','Отгрузка','Последняя прежняя отгрузка'],...(data.clients||[]).map(r=>[r.client_name,r.manager_name,r.type,r.shipment,r.last_sale]),
@@ -424,7 +425,7 @@ function launchLera(){
  const compared=comparison?.key===comparisonKey()?comparison:null;
  const scope=isBoss()?'моей команды':'моей работы';
  const question=data?
-   (compared?'Сравни показатели '+scope+' и предложи, что проверить в первую очередь. '+periodFacts(compared.main)+' '+periodFacts(compared.baseline):
+   (compared?'Сравни показатели '+scope+' и предложи, что проверить в первую очередь. Ранний период: '+periodFacts(compared.earlier)+' Поздний период: '+periodFacts(compared.later):
     'Разбери показатели '+scope+' и предложи до трёх рабочих действий. '+kpiFacts(data))+' Отдели факты от предположений.':
    'Помоги разобраться с KPI за '+nameMonth(month())+'.';
  const field=()=>document.querySelector('.rva-window:not([hidden]) .rva-input,.rsa-branch-panel:not([hidden]) input[aria-label="Вопрос Лере"]');
@@ -501,12 +502,14 @@ function summarizePeriod(range,snapshots){
  });
  const clientTotals=snapshots.length===1?totals(snapshots[0]):countPeriodClients(allClients);
  const teamPlan=rows.length&&rows.every(r=>r.shipment_plan!==null)?sum(rows,'shipment_plan'):null;
- return {label,monthCount,available:true,rows,totals:{...clientTotals,sales:sum(rows,'shipment'),sales_plan:teamPlan}};
+ const fieldSales=snapshots.every(s=>s.field_sales!=null)?sum(snapshots,'field_sales'):null;
+ return {label,monthCount,available:true,rows,totals:{...clientTotals,sales:sum(rows,'shipment'),sales_plan:teamPlan,fieldSales}};
 }
 function periodFacts(period){
  if(!period.available)return period.label+' — факт 1С за весь период недоступен.';
  const t=period.totals;
- return period.label+' — продажи '+byn(t.sales)+', выполнение плана '+pc(t.sales,t.sales_plan)+
+ return period.label+(t.fieldSales===null?'':' — полевые продажи по 1С '+amount.format(t.fieldSales))+
+  ' — продажи по менеджерам '+amount.format(t.sales)+', выполнение плана '+pc(t.sales,t.sales_plan)+
   ', АКБ '+(t.akb??'нет данных')+', новых '+(t.first??'нет данных')+', вернувшихся '+(t.returned??'нет данных')+'.';
 }
 function comparisonKey(){
@@ -518,24 +521,32 @@ function deltaText(a,b,format){
  const tone=delta>0?'kv-green':delta<0?'kv-red':'';
  return '<span class="'+tone+'">'+(delta>0?'+':'')+esc(format(delta))+'</span>';
 }
-function comparisonMarkup(main,baseline){
+function comparisonMarkup(earlier,later,director){
+ const net=period=>period.totals?.fieldSales??null;
+ const attributed=period=>period.totals?.sales??null;
+ const unassigned=period=>net(period)===null||attributed(period)===null?null:Math.round((net(period)-attributed(period))*100)/100||0;
+ const hasUnassigned=director&&[earlier,later].some(period=>Math.abs(unassigned(period)??0)>=0.005);
+ const currency=x=>amount.format(x);
  const fields=[
-  ['Продажи','sales',byn,byn],
-  ['Выполнение плана','completion',x=>x+'%',x=>x+' п. п.'],
-  ['АКБ','akb',money,money],['Новые клиенты','first',money,money],['Вернувшиеся клиенты','returned',money,money]
+  ...(director?[['Полевые продажи по 1С',net,currency,currency]]:[]),
+  [director?'Продажи по менеджерам':'Продажи',attributed,currency,currency],
+  ...(hasUnassigned?[['Продажи без привязки к полевому менеджеру',unassigned,currency,currency]]:[]),
+  ['Выполнение плана',p=>percent(p.totals?.sales,p.totals?.sales_plan),x=>x+'%',x=>x+' п. п.'],
+  ...[['АКБ','akb'],['Новые клиенты','first'],['Вернувшиеся клиенты','returned']].map(([label,key])=>
+   [label,p=>p.totals?.[key]??null,money,money])
  ];
- const value=(period,key)=>key==='completion'?percent(period.totals?.sales,period.totals?.sales_plan):period.totals?.[key]??null;
- const unavailable=[...new Set([main,baseline].filter(p=>!p.available).map(p=>p.label))];
- const incompleteClients=[main,baseline].some(p=>p.available&&p.totals.akb===null);
+ const unavailable=[...new Set([earlier,later].filter(p=>!p.available).map(p=>p.label))];
+ const incompleteClients=[earlier,later].some(p=>p.available&&p.totals.akb===null);
  return '<table class="kv-work-table kv-compare-table" aria-label="Сравнение периодов">'+
-  '<thead><tr><th scope="col">Показатель</th><th scope="col" class="kv-number">'+esc(main.label)+'</th>'+
-  '<th scope="col" class="kv-number">'+esc(baseline.label)+'</th><th scope="col" class="kv-number">Основной − сравнение</th></tr></thead><tbody>'+
-  fields.map(([label,key,format,deltaFormat])=>{
-   const a=value(main,key),b=value(baseline,key);
-   return '<tr><td>'+label+'</td><td class="kv-number">'+(a===null?'—':esc(format(a)))+'</td>'+
-    '<td class="kv-number">'+(b===null?'—':esc(format(b)))+'</td><td class="kv-number">'+deltaText(a,b,deltaFormat)+'</td></tr>';
+  '<thead><tr><th scope="col">Показатель</th><th scope="col" class="kv-number">'+esc(earlier.label)+'</th>'+
+  '<th scope="col" class="kv-number">'+esc(later.label)+'</th><th scope="col" class="kv-number" title="Поздний период минус ранний">Изменение</th></tr></thead><tbody>'+
+  fields.map(([label,value,format,deltaFormat])=>{
+   const before=value(earlier),after=value(later);
+   return '<tr><td>'+label+'</td><td class="kv-number">'+(before===null?'—':esc(format(before)))+'</td>'+
+    '<td class="kv-number">'+(after===null?'—':esc(format(after)))+'</td><td class="kv-number">'+deltaText(after,before,deltaFormat)+'</td></tr>';
   }).join('')+'</tbody></table>'+
-  (main.monthCount!==baseline.monthCount?'<div class="kv-note">Разная длительность периодов · '+main.monthCount+' и '+baseline.monthCount+' мес.</div>':'')+
+  (director?'<div class="kv-note">Выполнение плана и показатели клиентов рассчитаны по полевым менеджерам.</div>':'')+
+  (earlier.monthCount!==later.monthCount?'<div class="kv-note">Разная длительность периодов · '+earlier.monthCount+' и '+later.monthCount+' мес.</div>':'')+
   (unavailable.length?'<div class="kv-note">Факт 1С за весь период недоступен · '+esc(unavailable.join(', '))+'</div>':'')+
   (incompleteClients?'<div class="kv-note">Данные об уникальных клиентах за весь период недоступны.</div>':'');
 }
@@ -546,12 +557,13 @@ function periodManagersTable(main,baseline,kind){
  const metric=planTableMetrics[kind];
  const title=metric?.title||'Новые и вернувшиеся клиенты по менеджерам';
  const indexed=rows=>new Map(rows.map(row=>[norm(row.manager_name),row]));
+ const formatFact=kind==='sales'?x=>amount.format(x):metric?.format;
  const current=indexed(main.rows),previous=indexed(baseline.rows);
  const keys=[...new Set([...current.keys(),...previous.keys()])];
  keys.sort((a,b)=>(current.get(a)||previous.get(a)).manager_name.localeCompare((current.get(b)||previous.get(b)).manager_name,'ru'));
  const completion=row=>row&&metric?percent(row[kind==='akb'?'akb_for_plan':metric.fact],row[metric.plan]):null;
  const showCompletion=metric&&[...current.values(),...previous.values()].some(row=>completion(row)!==null);
- const fields=metric?[[metric.column,metric.fact,metric.format,metric.format],
+ const fields=metric?[[metric.column,metric.fact,formatFact,formatFact],
   ...(showCompletion?[['Выполнение','completion',x=>x+'%',x=>x+' п. п.']]:[])]
   :[['Новые','first',money,money],['Вернулись','returned',money,money],['Всего','bonus',money,money]];
  const explanation=kind==='akb'
@@ -560,7 +572,7 @@ function periodManagersTable(main,baseline,kind){
   :'Новые и вернувшиеся считаются по первой и повторной отгрузке из 1С. Каждый клиент учитывается один раз за период. Первая покупка имеет приоритет.';
  return '<div class="kv-card"><div class="kv-heading kv-chart-head"><h3>'+title+'</h3>'+
   help('range-'+kind,'Как читать сравнение «'+title+'»',explanation)+'</div>'+
-  '<p class="kv-note kv-period-note">'+esc(main.label)+' · сравнение с '+esc(baseline.label)+'</p>'+
+  '<p class="kv-note kv-period-note">'+esc(main.label)+' к '+esc(baseline.label)+'</p>'+
   '<table class="kv-work-table kv-work-table-personal" aria-label="'+title+'"><thead><tr><th scope="col">Менеджер</th>'+
   fields.map(([label])=>'<th scope="col" class="kv-number">'+label+'</th>').join('')+'</tr></thead><tbody>'+
   keys.map(key=>{
@@ -615,7 +627,8 @@ async function renderComparison(data,el){
   const client=dbc();
   if(!client)throw Error('Нет подключения к Supabase');
   const complete=period=>data.latest_sales_month&&period.to<=data.latest_sales_month?monthsInRange(period):[];
-  const first=complete(base),second=complete(baseline),needed=[...new Set([...first,...second])];
+  const [earlierRange,laterRange]=chronologicalRanges(base,baseline);
+  const first=complete(earlierRange),second=complete(laterRange),needed=[...new Set([...first,...second])];
   const loaded=new Map([[data.month,data]]);
   const remaining=needed.filter(m=>!loaded.has(m));
   for(let i=0;i<remaining.length;i+=2){
@@ -625,12 +638,12 @@ async function renderComparison(data,el){
    for(const snapshot of batch)loaded.set(snapshot.month,snapshot);
   }
   if(!isCurrent())return;
-  const main=summarizePeriod(base,first.map(m=>loaded.get(m)));
-  const previous=summarizePeriod(baseline,second.map(m=>loaded.get(m)));
-  comparison={key,main,baseline:previous};
-  result.innerHTML=comparisonMarkup(main,previous);
-  if(main.available||previous.available){
-   rankings.innerHTML=['sales','akb','clients'].map(kind=>periodManagersTable(main,previous,kind)).join('');
+  const earlier=summarizePeriod(earlierRange,first.map(m=>loaded.get(m)));
+  const later=summarizePeriod(laterRange,second.map(m=>loaded.get(m)));
+  comparison={key,earlier,later};
+  result.innerHTML=comparisonMarkup(earlier,later,data.scope==='director');
+  if(earlier.available||later.available){
+   rankings.innerHTML=['sales','akb','clients'].map(kind=>periodManagersTable(later,earlier,kind)).join('');
    monthly.hidden=true;
    rankings.hidden=false;
   }
@@ -697,7 +710,7 @@ function render(data){
  if(!latestData(data)){renderAwaitingImport(data,el);return}
  const rows=mapped(data),t=totals(data);
  const header='<div class="kv-top"><div class="kv-heading"><strong class="kv-subhead">KPI 360° · '+esc(nameMonth(data.month))+'</strong>'+
- help('period','Как читать показатели периода','Показатели открытого месяца предварительные. Данные за 2025 год сгруппированы по текущему закреплению клиентов за менеджерами.')+'</div>'+
+ help('period','Как читать показатели периода','Показатели открытого месяца предварительные. Отгрузки за оба года сгруппированы по текущему закреплению клиентов за менеджерами.')+'</div>'+
  '<div class="kv-actions" style="margin:0"><button data-refresh>↻ Обновить</button><button data-export>Excel</button></div></div>';
  const salesCompletion=t.sales_plan>0?t.sales/t.sales_plan*100:null;
  const cards='<div class="kv-grid">'+card({

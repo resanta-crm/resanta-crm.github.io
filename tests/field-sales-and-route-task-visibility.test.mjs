@@ -100,6 +100,47 @@ test('Sales and KPI share net facts and the task loaders keep future work out of
     await db.exec("set fixture.actor='3'");
     assert.deepEqual(ids((await queue()).tasks), [1,2,3,4,5,6,7]);
     assert.deepEqual(ids((await overview()).tasks), [1,5,7]);
+
+    const growthMigration=(await readdir(migrations)).find(name=>name.endsWith('_align_kpi_period_growth_and_closed_field_sales.sql'));
+    await db.exec(`
+      alter table public.users add column email text;
+      insert into public.users (id,name,role,region,access_scope) values
+        ('544fb1e2-ef70-44de-bc62-e0e1596a4bfc','Александр Паюшин','boss','Витебск','standard');
+      create or replace function auth.uid() returns uuid language sql stable as $$
+        select case when current_setting('fixture.actor')='cut' then '544fb1e2-ef70-44de-bc62-e0e1596a4bfc'::uuid
+          else ('00000000-0000-4000-8000-00000000000'||current_setting('fixture.actor'))::uuid end
+      $$;
+      create function public.crm_manager_kpi360_yoy_v1(text) returns jsonb language sql stable as $$
+        select jsonb_build_object('rows',jsonb_agg(jsonb_build_object('manager_name',u.name,'sales_2025',9999)))
+        from public.users u join public.users actor on actor.id=auth.uid()
+        where u.role='manager' and (u.id=actor.id or actor.role='boss')
+      $$;
+      insert into public.purchase_history values
+        ('2025-11-01',null,'Не распределён',null,40,1),
+        ('2024-11-01',null,'Точка','Руднев',-10,-1);
+      insert into public.crm_vitebsk_sales_cuts_v1 values
+        ('2025-11-30','2025-12-01 08:00:00+00',1200,100,467,600),
+        ('2025-11-15','2025-11-15 08:00:00+00',800,50,222,500);
+      set fixture.actor='cut';
+    `);
+    await db.exec(await readFile(new URL(growthMigration,migrations),'utf8'));
+    const {snapshot:director}=await first("select public.crm_manager_kpi360_dashboard_v2('2025-11') snapshot");
+    assert.equal(director.field_sales,520);
+    assert.equal(director.sales.reduce((sum,row)=>sum+row.shipment,0),480);
+    assert.deepEqual(Object.fromEntries(director.prior_sales.map(r=>[r.manager_name,r.sales_2025])),{'Руднев':0,'Шкуран':190});
+    const {periods:closing}=await first(`select public.crm_branch_sales_periods_v1(
+      '2025-11-01','2025-11-30','2025-11-01','2025-11-15')->'periods' periods`);
+    assert.equal(closing[0].field,520);
+    assert.equal(closing[0].total,1200);
+    assert.equal(closing[1].field,222);
+    await db.exec("set fixture.actor='1'");
+    const {snapshot:manager}=await first("select public.crm_manager_kpi360_dashboard_v2('2025-11') snapshot");
+    assert.equal(manager.field_sales,null);
+    assert.deepEqual(manager.sales.map(r=>r.manager_name),['Шкуран']);
+    assert.deepEqual(manager.prior_sales.map(r=>r.sales_2025),[190]);
+    const {snapshot:missing}=await first("select public.crm_manager_kpi360_dashboard_v2('2024-11') snapshot");
+    assert.equal(missing.prior_sales[0].sales_2025,null);
+
   } finally {
     await db.close();
   }
