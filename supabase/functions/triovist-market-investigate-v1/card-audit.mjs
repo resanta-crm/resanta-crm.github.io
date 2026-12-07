@@ -179,9 +179,10 @@ async function evidenceKey(evidence) {
 }
 
 function inputFor(evidence) {
- const {gallery,reviews,...rest} = evidence;
+ const {gallery,reviews,card,...rest} = evidence;
+ const {mrc,mrc_date,...publicCard} = card;
  const photos = gallery.filter(image => image.url).slice(0,PHOTO_MODEL_LIMIT);
- return {photos,payload:{...rest,reviews:reviews.slice(0,REVIEW_MODEL_LIMIT),photos:photos.map(photo => photo.number),
+ return {photos,payload:{...rest,card:publicCard,reviews:reviews.slice(0,REVIEW_MODEL_LIMIT),photos:photos.map(photo => photo.number),
   review_availability:{site:evidence.card.review_count,in_snapshot:reviews.length,passed:Math.min(reviews.length,REVIEW_MODEL_LIMIT)}}};
 }
 const str = {type:'string'};
