@@ -114,3 +114,14 @@
   .crm-workspace-tabs button { flex: 1 1 auto; }
   #page-lpr-birthdays #lpr-view-v1 .lpr-controls label { min-width: min(100%, 140px); }
 }
+
+.ca-panel{margin:0 0 12px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.ca-check,.ca-list-card,.ca-form,.ca-form label{display:grid;gap:8px}
+.ca-check{grid-template-columns:auto 1fr;align-items:center;width:fit-content;cursor:pointer}
+.ca-form[hidden]{display:none}
+.ca-form{margin-top:10px}
+.ca-form textarea{min-height:65px;max-width:100%;font:inherit}
+.ca-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ca-list-card{text-align:left;font:inherit;color:var(--text);justify-items:start}
+.ca-photo{max-width:min(100%,360px);max-height:300px;object-fit:contain;border-radius:8px}
+.ca-message:empty{display:none}

@@ -3,7 +3,7 @@ import {workspaceAction,validatePlan,climateProduct,winterDate} from '../supabas
 import {quarterlyMasterList} from '../supabase/functions/crm-tasks-assistant-v4/assortment.mjs';
 import {draftStore,fixtureScope} from './helpers/task-route-draft-store.mjs';
 const plan={title:'Отгрузить выбранный товар',basis:'История покупок',expected_result:'Отгрузить две штуки',stage:'shipment',items:[{sku:'75/6/1',qty:2}]};
-function setup(kind='Рабочий',overrides={}){const calls=[],modelCalls=[];const rows={clients:{id:'c',name:'Клиент',client_status:kind,manager_name:'Руднев',role_type:'C'},users:{role:'boss',region:'Витебск'},route_plans:{id:'r',client_id:'another',linked_client_ids:['c'],manager_name:'Руднев',approved:true,visit_date:'2026-11-18'},purchase_history:[{sku:'75/6/1',qty:3}],stock_balances:[{report_date:new Date().toISOString().slice(0,10),sku:'75/6/1',qty_avail:5}],price_list:[{sku:'75/6/1',product:'Каноническое название',subgroup:'Инструмент'}],tasks:{id:'t',client_id:'c'},crm_task_assignments_v5:{task_id:'t',client_id:'c',kind:'potential'},...overrides};const caller={from(name){const q={select(){return q},eq(){return q},single(){return q},order(){return q},limit(){return q},gt(){return q},range(){return q},then(f){return Promise.resolve({data:rows[name]||[],error:null}).then(f)}};return q;},async rpc(name,args){if(name==='crm_task_route_existing_v1')return {data:{scope:fixtureScope(rows.route_plans,rows.clients),existing:null,draft_ref:null}};if(name==='crm_visit_review_context_v2')return {data:{reviews:overrides.visitReviews||[]}};if(name==='crm_task_outlet_rules_v6')return {data:{on_shelf:[],history:[],markdown:[],...overrides.outletRules}};calls.push({name,args});return {data:{task:{id:'t'}}}}};return {caller,svc:draftStore(),user:{id:'boss'},secret:'test-only',calls,modelCalls,async model(instructions,facts){modelCalls.push(facts);return modelCalls.length===1&&kind==='Рабочий'?{subgroups:['Инструмент']}:kind==='Рабочий'?plan:{...plan,stage:'proposal',items:[]}}};}
+function setup(kind='Рабочий',overrides={}){const calls=[],modelCalls=[];const rows={clients:{id:'c',name:'Клиент',client_status:kind,manager_name:'Руднев',role_type:'C'},users:{role:'boss',region:'Витебск'},route_plans:{id:'r',client_id:'another',linked_client_ids:['c'],manager_name:'Руднев',approved:true,visit_date:'2026-11-18'},purchase_history:[{sku:'75/6/1',qty:3}],stock_balances:[{report_date:new Date().toISOString().slice(0,10),sku:'75/6/1',qty_avail:5}],price_list:[{sku:'75/6/1',product:'Каноническое название',subgroup:'Инструмент'}],tasks:{id:'t',client_id:'c'},crm_task_assignments_v5:{task_id:'t',client_id:'c',kind:'potential'},...overrides};const caller={from(name){const q={select(){return q},eq(){return q},single(){return q},order(){return q},limit(){return q},gt(){return q},range(){return q},then(f){return Promise.resolve({data:rows[name]||[],error:null}).then(f)}};return q;},async rpc(name,args){if(name==='crm_task_route_existing_v1')return {data:{scope:fixtureScope(rows.route_plans,rows.clients),existing:null,draft_ref:null}};if(name==='crm_visit_review_context_v2')return {data:{reviews:overrides.visitReviews||[]}};if(name==='crm_task_planning_feedback_v1')return {data:overrides.planningFeedback||{negotiations:[],outcomes:[]}};if(name==='crm_task_outlet_rules_v6')return {data:{on_shelf:[],history:[],markdown:[],...overrides.outletRules}};calls.push({name,args});return {data:{task:{id:'t'}}}}};return {caller,svc:draftStore(),user:{id:'boss'},secret:'test-only',calls,modelCalls,async model(instructions,facts){modelCalls.push(facts);return modelCalls.length===1&&kind==='Рабочий'?{subgroups:['Инструмент']}:kind==='Рабочий'?plan:{...plan,stage:'proposal',items:[]}}};}
 const input={action:'prepare_plan_v5',client_id:'c',route_id:'r',transcript:'Подготовь задачу'};
 test('linked route client is planned from facts with canonical SKU; no unconfirmed writes',async()=>{const h=setup(),r=await workspaceAction({...h,input});assert.equal(r.draft.items[0].product,'Каноническое название');assert.equal(r.draft.client_id,'c');assert.equal(h.modelCalls.length,2);assert.deepEqual(h.calls,[]);const done=await workspaceAction({...h,input:{...input,action:'commit_workspace_v5',draft:r.draft,approval_token:r.approval_token,confirmation:'подтверждаю'}});assert.equal(done.created,1);assert.equal(h.calls[0].name,'crm_task_create_v5');assert.equal(h.calls[0].args.p_client,'c');});
 test('potential proposal uses known stage without SKU quota',async()=>{const h=setup('Потенциальный'),r=await workspaceAction({...h,input});assert.equal(r.draft.stage,'proposal');assert.deepEqual(r.draft.items,[]);assert.deepEqual(h.calls,[]);});
@@ -189,4 +189,39 @@ test('rotation adds a recommendation without adding a shelf item to the shipment
  assert.match(r.draft.basis,/Сверить ценники\./);
  assert.doesNotMatch(r.draft.expected_result,/75\/6\/2/);
  assert.deepEqual(h.modelCalls,[]);
+});
+
+test('both planning stages receive manager negotiations and the decision to close without 1C', async () => {
+ const feedback={
+  negotiations:[{id:'note-1',author:'Руднев',created_at:'2026-11-17T11:00:00Z',notes:'Клиент попросил уточнить сроки следующего заказа.'}],
+  outcomes:[
+   {id:'event-2',kind:'director_closed',author:'Руководитель',scope:'point',created_at:'2026-11-17T12:00:00Z',details:{comment:'Возобновить обсуждение после инвентаризации.'}},
+   {id:'event-1',kind:'manager_report',author:'Руднев',scope:'point',created_at:'2026-11-17T11:00:00Z',details:{fact:'Провели переговоры.',next:'Уточнить остаток',next_date:'2026-11-18'}}
+  ]
+ };
+ const f=setup('Рабочий',{planningFeedback:feedback});
+ await workspaceAction({...f,input:{action:'prepare_plan_v5',route_id:'r',client_id:'c'}});
+ assert.equal(f.modelCalls.length,2);
+ for(const facts of f.modelCalls)assert.deepEqual(facts.planning_feedback,feedback);
+ assert.deepEqual(f.calls,[]);
+});
+
+test('archived clients cannot use a saved draft or start another paid preparation', async () => {
+ const f=setup('Рабочий',{clients:{id:'c',is_archived:true,client_status:'Рабочий'}});
+ await assert.rejects(workspaceAction({...f,input:{action:'prepare_plan_v5',route_id:'r',client_id:'c'}}),/CLIENT_ARCHIVED/);
+ assert.equal(f.modelCalls.length,0);
+});
+
+test('updated negotiation evidence requires a free review of an existing signed proposal', async () => {
+ const notes=[];
+ const f=setup('Рабочий',{planningFeedback:{negotiations:notes,outcomes:[]}});
+ const route={route_id:'r',client_id:'c'};
+ const prepared=await workspaceAction({...f,input:{...route,action:'prepare_plan_v5'}});
+ assert.equal(prepared.mode,'prepared');
+ notes.push({id:'new-note',author:'Руднев',notes:'Обновить сроки поставки',created_at:'2026-11-18'});
+ await assert.rejects(workspaceAction({...f,input:{...route,action:'commit_workspace_v5',draft:prepared.draft,
+  approval_token:prepared.approval_token,confirmation:'подтверждаю'}}),/TASK_PLANNING_FEEDBACK_CHANGED/);
+ const reviewed=await workspaceAction({...f,input:{...route,action:'prepare_plan_v5'}});
+ assert.equal(reviewed.mode,'editable');
+ assert.equal(f.modelCalls.length,2);
 });
