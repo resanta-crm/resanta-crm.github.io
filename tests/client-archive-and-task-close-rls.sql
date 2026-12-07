@@ -6,12 +6,14 @@ select gen_random_uuid() client_id,gen_random_uuid() sibling_id,gen_random_uuid(
  gen_random_uuid() linked_id,gen_random_uuid() request_id,
  (select id from public.users where name='Руднев' and role='manager' limit 1) manager_id,
  (select id from public.users where name='Шкуран' and role='manager' limit 1) other_id,
- (select id from public.users where name='Александр Паюшин' and role='boss' limit 1) director_id,
+ (select u.id from public.users u join public.crm_client_branch_users_v1 m on m.user_id=u.id
+   where u.role='boss' and u.region='Витебск' limit 1) director_id,
+ (select id from public.users where role='boss' and region='Гомель' limit 1) foreign_director_id,
  (timezone('Europe/Minsk',now())::date) today;
 grant select on archive_close_fixture to authenticated;
 
 insert into public.clients(id,name,region,manager_name,client_status,address)
- select client_id,'ТЕСТ АРХИВ A','Витебск','Руднев','Рабочий','Тестовый адрес 1' from archive_close_fixture
+ select client_id,'ТЕСТ АРХИВ A','Гомель','Руднев','Рабочий','Тестовый адрес 1' from archive_close_fixture
  union all select sibling_id,'ТЕСТ АРХИВ Б','Витебск','Руднев','Рабочий','Тестовый адрес 1' from archive_close_fixture;
 insert into public.route_plans(id,client_id,client_name,manager_name,visit_date,address,approved,review_status,visited,linked_client_ids)
  select visited_id,client_id,'ТЕСТ АРХИВ A','Руднев',today-1,'Тестовый адрес 1',true,'approved',true,array[client_id] from archive_close_fixture
@@ -73,6 +75,23 @@ begin
  begin
   perform public.crm_task_planning_feedback_v1(f.next_id,f.client_id);
   raise exception 'foreign feedback visible';
+ exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+
+-- The address is in Gomel, but the client belongs to the Vitebsk manager's branch.
+select set_config('request.jwt.claims',(select json_build_object('sub',u.id,'email',u.email,'role','authenticated')::text
+ from archive_close_fixture f join public.users u on u.id=f.foreign_director_id),true);
+set local role authenticated;
+do $$
+declare f record:=(select a from archive_close_fixture a);
+begin
+ if exists(select from public.crm_client_archive_list_v1('pending') l where l.client_id=f.client_id) then
+  raise exception 'physical address granted unrelated branch access';
+ end if;
+ begin
+  perform public.crm_client_archive_review_v1(f.request_id,'approved');
+  raise exception 'unrelated regional director approved archive';
  exception when insufficient_privilege then null;end;
 end $$;
 reset role;
