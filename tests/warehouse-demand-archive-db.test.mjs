@@ -155,5 +155,39 @@ test('warehouse export preserves old archive history and archives a complete new
     await add('field',31,[{sku:'72/19/5',qty:1}],id(10));
     const newRequest=await value("select public.warehouse_demand_read_v1('field') as value");
     assert.deepEqual(newRequest.rows.map(r=>[r.sku,r.qty]),[['72/19/5',1]]);
+
+    await db.exec('reset role; create role service_role');
+    for (const migration of ['20261207134326_warehouse_restore_unplaced_chekhov_demand.sql','20261207134923_warehouse_chekhov_manual_order_v3.sql']){
+      await db.exec(readFileSync(new URL('../supabase/migrations/'+migration,import.meta.url),'utf8'));
+    }
+    await db.exec(`
+      update public.triovist_chekhov_stock set imported_at=now();
+      insert into crm_private.warehouse_chekhov_extra_stock_v1
+      select snapshot_date,max(imported_at),'[Организация ТЕХНОМИР] Остатки.xlsx','900/1/1','Распродажа',4,0,9,9
+      from public.triovist_chekhov_stock group by snapshot_date;
+    `);
+    await db.exec('set role authenticated');
+    await actor(1);
+    const full=await loadOrder();
+    const clearance=full.rows.find(row=>row.sku==='900/1/1');
+    assert.deepEqual([clearance.in_supplier,clearance.chekhov,clearance.autoorder],[true,9,0]);
+    const savedBefore=await value('select public.warehouse_demand_last_order_v1() as value');
+    const saveManual=replace=>value('select public.warehouse_demand_approve_v2($1,$2,$3) as value',
+      [full.fingerprint,JSON.stringify([{sku:'900/1/1',qty:3}]),replace]);
+    await assert.rejects(saveManual(null),/подтвердите замену/);
+    const saved=await saveManual(savedBefore.id);
+    assert.equal(saved.snapshot.rows.find(row=>row.sku==='900/1/1').order_qty,3);
+    await assert.rejects(exportOrder(saved),/выполняются отдельно/);
+    assert.equal((await value("select public.warehouse_demand_read_v1('field') as value")).rows[0].qty,1);
+    await actor(2);
+    await add('field',32,[{sku:'72/19/5',qty:2}],id(10));
+    const archive=()=>value('select public.warehouse_demand_archive_order_v3($1) as value',[saved.id]);
+    await assert.rejects(archive(),/Нет доступа/);
+    await actor(1);
+    const receipt=await archive();
+    assert.equal(receipt.archived_qty,1);
+    assert.deepEqual(await archive(),receipt);
+    assert.equal(await value('select public.warehouse_demand_last_order_v1() as value'),null);
+    assert.deepEqual((await value("select public.warehouse_demand_read_v1('field') as value")).rows.map(row=>[row.sku,row.qty]),[['72/19/5',2]]);
   }finally{await db.close()}
 });
