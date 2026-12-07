@@ -3618,7 +3618,10 @@ function render(panel,d,listing){
  panel.addEventListener('toggle',panel.__tm224DetailHandler,true);
 }
 async function open(panel,ctx,force=false){
- if(!panel)return;panel.style.setProperty('display','block','important');panel.innerHTML='<div class="tr14-info">Загружаю конкурентный анализ 21vek…</div>';
+ if(!panel)return;
+ panel.style.setProperty('display','block','important');
+ panel=window.crmTriovistListingAudit?.mount(panel) || panel;
+ panel.innerHTML='<div class="tr14-info">Загружаю конкурентный анализ 21vek…</div>';
  try{
   // Only the 36 KB metadata cache is critical. Products, listing and history
   // are loaded after a category is selected.

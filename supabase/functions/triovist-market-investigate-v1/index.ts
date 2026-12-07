@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.56.0";
+import { cardAudit } from "./card-audit.mjs";
 
 /* 21vek investigation service; isolated from the market parser.
  * JWT + current database role, service-only audit tables, shared AI budget.
@@ -574,6 +575,8 @@ Deno.serve(async req=>{
   if(actor.cron&&body.action!=="daily")throw fail("cron_action_only",403);
   let result;
   switch(body.action){
+   case "card_audit_load":case "card_audit_run":
+    result=await cardAudit(svc,actor,body,Deno.env.get("OPENAI_API_KEY")||"");break;
    case "feed":result=await feed(svc,actor.leader?body.kind:"own",actor.leader?"":actor.email);break;
    case "investigate":result=await investigate(svc,actor,body);break;
    case "list":result=await listCases(svc,actor,body.kind);break;

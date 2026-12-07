@@ -12,7 +12,7 @@ const action=get('.github/workflows/triovist-market-ai-investigations.yml');
 
 test('new UI and isolated Edge source parse; no direct mutations to competitor parser',()=>{
  assert.doesNotThrow(()=>new vm.Script(ui));
- assert.doesNotThrow(()=>new vm.Script(edge.replace(/^import .*;$/m,'')));
+ assert.doesNotThrow(()=>new vm.Script(edge.replace(/^import .*;$/gm,'')));
  assert.match(index,/266-triovist-market-ai-investigations-v1\.js\?v=20261124-competitors-ai-work1/);
  assert.match(ui,/#tr14-panel \[data-tm266-container\]\[open\] \[data-tm266\]/);
  assert.match(ui,/document\.addEventListener\('toggle'/);
@@ -112,7 +112,7 @@ test('AI investigation rejects missing, unchanged and incomparable rank history 
 test('pilot and original CRM pass only their own preflight, and feed still requires a user token',async()=>{
  let handle;
  const ctx={Deno:{serve:fn=>{handle=fn},env:{get:()=>'fixture'}},Request,Response,createClient:()=>({}),console:{error(){}}};
- vm.runInNewContext(edge.replace(/^import .*;$/m,''),ctx);
+ vm.runInNewContext(edge.replace(/^import .*;$/gm,''),ctx);
  const pilot='https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
  for(const origin of [pilot,'https://resanta-crm.by','https://www.resanta-crm.by']){
   const preflight=await handle(new Request('https://fixture.example',{method:'OPTIONS',headers:{Origin:origin}}));

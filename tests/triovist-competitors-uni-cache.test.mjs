@@ -11,7 +11,7 @@ test('competitor and lazy modules compile safely',()=>{
  assert.doesNotThrow(()=>new vm.Script(market));
 });
 test('competitor script gets precisely one new version query, no old double query',()=>{
- assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-competitor-cards2'/);
+ assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-listing-card-audit'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
  assert.match(market,/v23\.6\.414-card-movement/);
