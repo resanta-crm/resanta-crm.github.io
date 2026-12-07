@@ -611,50 +611,56 @@ function v2273215RouteTask(t){
     || source==='route'
     || (t.ai_selection_context&&t.ai_selection_context.master_list===true);
 }
-function v2273215RouteClient(r){
-  if(!r)return null;
-  if(r.client_id){
-    const c=(allClients||[]).find(x=>String(x.id)===String(r.client_id));
-    if(c)return c;
+// A render or repair reads a consistent set of routes synchronously. Build
+// the lookup once per pass so edits and new data are visible on the next pass.
+let routeDeadlineScope;
+function withRouteDeadlineIndex(run){
+  if(routeDeadlineScope)return run();
+  routeDeadlineScope={};
+  try{return run();}finally{routeDeadlineScope=null;}
+}
+function addDeadlineRoute(index,key,route){
+  const rows=index.get(key);
+  if(rows)rows.push(route);else index.set(key,[route]);
+}
+function routeDeadlineIndex(){
+  const clients=new Map(),activeById=new Map(),activeByName=new Map(),removedById=new Map();
+  for(const client of allClients||[]){
+    const id=String(client.id);
+    if(!clients.has(id))clients.set(id,client);
   }
-  try{return matchClientByName(r.client_name||'');}catch(_){return null;}
-}
-function v2273215TaskClient(t){
-  if(!t?.client_id)return null;
-  return (allClients||[]).find(x=>String(x.id)===String(t.client_id))||null;
-}
-function v2273215RouteMatchesTask(r,t){
-  if(!r||!t||r.removed||r.review_status==='rejected'||r.review_status==='pending')return false;
-  const c=v2273215TaskClient(t),rc=v2273215RouteClient(r);
-  if(c&&rc&&String(c.id)===String(rc.id)){
-    const tm=taskManagerName(t);
-    return !r.manager_name||!tm||managerLooseMatch(r.manager_name,tm);
+  for(const route of allRoutePlans||[]){
+    if(!route||!route.removed&&['pending','rejected'].includes(route.review_status))continue;
+    const name=route.removed?'':normalizeClientName(route.client_name);
+    if(name)addDeadlineRoute(activeByName,name,route);
+    let client=route.client_id&&clients.get(String(route.client_id));
+    if(!client){try{client=matchClientByName(route.client_name||'');}catch(_){}}
+    if(client)addDeadlineRoute(route.removed?removedById:activeById,String(client.id),route);
   }
-  if(c&&r.client_name&&clientNameVariants(c).some(n=>nameLooseMatch(n,r.client_name))){
-    const tm=taskManagerName(t);
-    return !r.manager_name||!tm||managerLooseMatch(r.manager_name,tm);
+  return {clients,activeById,activeByName,removedById,matched:new Map()};
+}
+function activeDeadlineRoutes(index,id,client){
+  if(index.matched.has(id))return index.matched.get(id);
+  const variants=clientNameVariants(client).map(normalizeClientName).filter(Boolean);
+  const rows=new Set(index.activeById.get(id));
+  // Same containment rule as nameLooseMatch, with both sides normalized once.
+  for(const [name,routes] of index.activeByName){
+    if(variants.some(variant=>variant.includes(name)||name.includes(variant))){
+      for(const route of routes)rows.add(route);
+    }
   }
-  return false;
-}
-function v2273215ActiveTaskRoutes(t){
-  return (allRoutePlans||[])
-    .filter(r=>v2273215RouteMatchesTask(r,t))
-    .slice()
-    .sort((a,b)=>String(a.visit_date||'').localeCompare(String(b.visit_date||'')));
-}
-function v2273215RemovedOldRouteExists(t,due){
-  return (allRoutePlans||[]).some(r=>{
-    if(!r?.removed||String(r.visit_date||'').slice(0,10)!==String(due||'').slice(0,10))return false;
-    const c=v2273215TaskClient(t),rc=v2273215RouteClient(r);
-    if(!(c&&rc&&String(c.id)===String(rc.id)))return false;
-    const tm=taskManagerName(t);
-    return !r.manager_name||!tm||managerLooseMatch(r.manager_name,tm);
-  });
+  const matched=[...rows].sort((a,b)=>String(a.visit_date||'').localeCompare(String(b.visit_date||'')));
+  index.matched.set(id,matched);
+  return matched;
 }
 function v2273215EffectiveRouteDate(t){
-  if(!v2273215RouteTask(t)||!t.due_date)return null;
-  const due=String(t.due_date).slice(0,10);
-  const rows=v2273215ActiveTaskRoutes(t);
+  if(!v2273215RouteTask(t)||!t.due_date||!t.client_id)return null;
+  const index=routeDeadlineScope?(routeDeadlineScope.index??=routeDeadlineIndex()):routeDeadlineIndex();
+  const id=String(t.client_id),client=index.clients.get(id);
+  if(!client)return null;
+  const due=String(t.due_date).slice(0,10),manager=taskManagerName(t);
+  const sameManager=r=>!r.manager_name||!manager||managerLooseMatch(r.manager_name,manager);
+  const rows=activeDeadlineRoutes(index,id,client).filter(sameManager);
   if(!rows.length)return null;
 
   // If the original route point is still active on its original day,
@@ -663,13 +669,12 @@ function v2273215EffectiveRouteDate(t){
 
   // Strongest proof: route row itself records where it was moved from.
   const direct=rows
-    .filter(r=>String(r.rescheduled_from||'').slice(0,10)===due)
-    .sort((a,b)=>String(a.visit_date||'').localeCompare(String(b.visit_date||'')))[0];
+    .find(r=>String(r.rescheduled_from||'').slice(0,10)===due);
   if(direct?.visit_date)return String(direct.visit_date).slice(0,10);
 
   // Full route-day editor removes the old row and creates/activates a new one.
   // That is also explicit reschedule evidence.
-  if(v2273215RemovedOldRouteExists(t,due)){
+  if((index.removedById.get(id)||[]).some(r=>sameManager(r)&&String(r.visit_date||'').slice(0,10)===due)){
     const future=rows.find(r=>String(r.visit_date||'').slice(0,10)>=TODAY);
     if(future)return String(future.visit_date).slice(0,10);
   }
@@ -721,7 +726,7 @@ async function v2273215SyncPlans(plans,newDate,oldDates){
 async function v2273215RepairRouteTaskDeadlines(){
   if(currentProfile?.role!=='boss')return 0;
   const byDate=new Map();
-  (allTasks||[]).filter(v2273215RouteTask).forEach(t=>{
+  withRouteDeadlineIndex(()=>(allTasks||[]).filter(v2273215RouteTask).forEach(t=>{
     const effective=v2273215EffectiveRouteDate(t);
     const due=String(t.due_date||'').slice(0,10);
     if(!effective||effective===due)return;
@@ -730,7 +735,7 @@ async function v2273215RepairRouteTaskDeadlines(){
     if(effective<TODAY&&due<TODAY)return;
     if(!byDate.has(effective))byDate.set(effective,[]);
     byDate.get(effective).push(t.id);
-  });
+  }));
   let fixed=0;
   for(const [date,ids] of byDate)fixed+=await v2273215UpdateTaskIds(ids,date);
   if(fixed){
@@ -831,6 +836,7 @@ setTimeout(()=>{
 
 window.RESANTA_ROUTE_TASK_DEADLINE_TRUTH_V2273215=Object.freeze({
   version:'v22.7.32.2.15',
+  withIndex:withRouteDeadlineIndex,
   routeTaskSources:['must_list','route'],
   masterListContextSupported:true,
   routeDateIsDeadlineTruth:true,

@@ -252,6 +252,11 @@ function mountTaskShell(page){
 }
 function paint(){const page=document.getElementById('page-tasks');if(!page)return;if(!allowed()){page.classList.remove('tasksv4-active');document.getElementById(ID)?.remove();stopRecording();return;}
  resetTaskActor();
+ const render=()=>paintWorkspace(page);
+ const deadlineIndex=w.RESANTA_ROUTE_TASK_DEADLINE_TRUTH_V2273215?.withIndex;
+ if(deadlineIndex)deadlineIndex(render);else render();
+}
+function paintWorkspace(page){
  const root=mountTaskShell(page);root.classList.toggle('tr-client-open',S.mobile);
  const previousShelf=root.querySelector('[data-tr-shelf-host]'),previousReview=root.querySelector('[data-tr-visit-review]');
  const routes=currentRoutes(),dates=[...new Set(routes.map(r=>r.visit_date))].sort();if(!S.date||!dates.includes(S.date))S.date=dates[0]||'';
@@ -341,7 +346,16 @@ async function batchAction(action,value){if(!boss())throw Error('TASK_CREATE_FOR
  if(result.task){const existing=allTasks.find(t=>t.id===result.task.id);if(existing)Object.assign(existing,result.task);else allTasks.push(result.task);}row.done=true;row.selected=false;
  }catch(e){row.selected=false;row.edit=true;row.error=errorText(e);}paint();}await refresh();}finally{B.phase='';B.busy=false;if(B.reopen){B.reopen=false;openBatch();}}S.message='Утверждено задач: '+B.rows.filter(x=>x.done).length+'.';}
 }
-function abortable(query,signal){return signal&&typeof query.abortSignal==='function'?query.abortSignal(signal):query;}
+function abortable(query,signal){
+ if(!signal)return query;
+ if(signal.aborted)return Promise.reject(signal.reason);
+ const request=typeof query.abortSignal==='function'?query.abortSignal(signal):query;
+ return new Promise((resolve,reject)=>{
+  const abort=()=>reject(signal.reason);
+  signal.addEventListener('abort',abort,{once:true});
+  Promise.resolve(request).then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+ });
+}
 async function pages(table,filter,live=()=>true,signal){
  const rows=[];
  const primary=table==='crm_task_contracts_v4'?'approved_at':'created_at';
