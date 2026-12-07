@@ -58,4 +58,11 @@ jobs:
           if grep -qxF 'supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql' /tmp/ui-only-files; then
             test "$(git hash-object supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql)" = 'e49164c8215ccd215a525672f7f9d380af27a8bf'
           fi
-          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -v -Fx -e 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' -e 'supabase/functions/crm-support-worker-v1/domain.mjs' -e 'supabase/functions/crm-support-worker-v1/index.ts' -e 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql' -e 'supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql')
+          # Keep the reviewed competitor layout and read-only MRC overlay scoped to these blobs.
+          if grep -qxF 'assets/106-triovist-competitors-v236218.js' /tmp/ui-only-files; then
+            test "$(git hash-object assets/106-triovist-competitors-v236218.js)" = '02e30b73c0654724ce540e27d73d61ec47b4c60d'
+          fi
+          if grep -qxF 'supabase/migrations/20261207052522_triovist_live_mrc_for_competitors.sql' /tmp/ui-only-files; then
+            test "$(git hash-object supabase/migrations/20261207052522_triovist_live_mrc_for_competitors.sql)" = '7279818fa27a5cf98aa4f9f96fa0402906b07faa'
+          fi
+          ! (grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)\.js$|^supabase/|^\.github/workflows/triovist-21vek)' /tmp/ui-only-files | grep -v -Fx -e 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' -e 'supabase/functions/crm-support-worker-v1/domain.mjs' -e 'supabase/functions/crm-support-worker-v1/index.ts' -e 'supabase/migrations/20261204094217_warehouse_demand_archive_and_excel_attachments.sql' -e 'supabase/migrations/20261204113105_align_field_sales_and_route_task_visibility.sql' -e 'supabase/migrations/20261207052522_triovist_live_mrc_for_competitors.sql' -e 'assets/106-triovist-competitors-v236218.js')
