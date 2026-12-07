@@ -9,6 +9,8 @@ on:
       - 'tests/warehouse-autoorder-abc-column.test.mjs'
       - 'tests/warehouse-demand-archive-db.test.mjs'
       - 'assets/321-warehouse-channel-demand-v1.js'
+      - 'assets/warehouse-chekhov-order-xlsx-v2.js'
+      - 'supabase/migrations/*warehouse_chekhov_autoorder*.sql'
       - 'supabase/migrations/*warehouse*demand*.sql'
       - '.github/workflows/warehouse-autoorder-abc-column.yml'
   push:
@@ -25,6 +27,7 @@ jobs:
           node-version: '22'
       - run: node --check assets/51-warehouse-compact-days-v23637.js
       - run: node --check assets/66-performance-root-v23657.js
+      - run: node --check assets/warehouse-chekhov-order-xlsx-v2.js
       - run: node --test tests/warehouse-autoorder-abc-column.test.mjs
       - run: npm install --prefix "$RUNNER_TEMP/warehouse-pg" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.3.14
       - run: CRM_PGLITE_MODULE="$RUNNER_TEMP/warehouse-pg/node_modules/@electric-sql/pglite/dist/index.js" node --test tests/warehouse-channel-demand.test.mjs tests/warehouse-demand-archive-db.test.mjs

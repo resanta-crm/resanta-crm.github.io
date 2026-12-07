@@ -5,7 +5,7 @@
  */
 (function(){
 'use strict';
-const VERSION='v23.6.249-warehouse2';
+const VERSION='v23.6.249-warehouse-chekhov3';
 if(window.RESANTA_TRIOVIST_STOCK_UPLOAD_TRUTH_V23551?.version===VERSION)return;
 const TRUTH_VERSION='v23.5.5';
 const SOURCE_MARK='[truth-v23.5.5]';
@@ -109,7 +109,9 @@ window.triovistUploadStock=async function(source,event,options={}){
       tell(label+': '+done+' / '+rows.length+' строк…');
       await rpc('triovist_stock_stage_batch',{p_source:source,p_import_id:id,p_rows:batch},45000,'Пакет загрузки');
     }
-    const sourceFile=(source==='partner'?SOURCE_MARK+' ':'')+file.name;
+    const technomir=source==='chekhov'&&data.slice(0,8).some(row=>row.some(cell=>
+      /организация\s*[:：]\s*техномир(?:\s|$)/iu.test(String(cell??''))));
+    const sourceFile=(source==='partner'?SOURCE_MARK+' ':technomir?'[Организация ТЕХНОМИР] ':'')+file.name;
     const result=await rpc('triovist_stock_stage_commit',{
       p_source:source,p_import_id:id,p_expected_rows:rows.length,p_source_file:sourceFile,
       p_snapshot_date:options.snapshotDate||new Date().toISOString().slice(0,10)
