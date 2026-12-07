@@ -4,7 +4,7 @@
  */
 (function(){
 'use strict';
-const V='v23.6.414-compact-market',TTL=30000;
+const V='v23.6.414-card-movement',TTL=30000;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218?.version===V)return;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218){try{delete window.RESANTA_TRIOVIST_COMPETITORS_V236218}catch(_){try{window.RESANTA_TRIOVIST_COMPETITORS_V236218=null}catch(__){}}}
 let flight=null,last=null,lastAt=0,
@@ -125,6 +125,20 @@ function positionLabel(r){
  const w=r?.__positionWatch;
  if(w?.listing_state==='outside_top120')return '>120';
  const p=N(w?.position??r?.position);return p>0?'№'+p:'—';
+}
+function cardPositionLabel(r){
+ const current=positionLabel(r),watch=r?.__positionWatch;
+ const from=N(watch?.previous_position),to=N(watch?.position);
+ if(watch?.listing_state==='top120'&&to>0){
+  if(watch.previous_state==='outside_top120')return '>120 → '+current+' · ↑';
+  if(watch.previous_state==='top120'&&from>0&&from!==to){
+   return '№'+from+' → '+current+' · '+(to>from?'↓ ':'↑ ')+Math.abs(to-from);
+  }
+ }
+ if(watch?.listing_state==='outside_top120'&&watch.previous_state==='top120'&&from>0){
+  return '№'+from+' → '+current+' · ↓';
+ }
+ return current;
 }
 function livePosition(r){
  const w=r?.__positionWatch;
@@ -2950,7 +2964,7 @@ function rowHtml(r,ownMap,days,priceDays,openFacts=false){
   state==='analog_found'&&r.status==='ours_stronger'?'↑ Мы сильнее':
   state==='analog_found'&&r.status==='competitor_stronger'?'↓ Конкурент сильнее':sl;
  return '<div class="tm224-row '+(gap?'gap':incomplete?'incomplete':'')+'" data-tm224-product="'+E(r.product_key||'')+'"><div class="tm224-main">'
-  +'<div><small>Позиция 21vek</small><b class="'+(pos!=null&&pos<=10?'bad':'')+'">'+E(positionLabel(r))+'</b></div>'
+  +'<div><small>Позиция 21vek</small><b class="'+(pos!=null&&pos<=10?'bad':'')+'">'+E(cardPositionLabel(r))+'</b></div>'
   +'<div><small>Конкурент</small><b>'+E(r.brand||'—')+'</b>'+competitorBadge(r)+'<span>'+productLink(r.model||r.brand||'—',r.product_url)+'</span></div>'
   +(gap?'<div class="tm224-gapbox"><small>Наша матрица</small><b>⚠ Подтверждённый пробел ассортимента</b><span>лучшее совпадение '+pct(r.best_similarity).replace('+','')+'</span></div>'
     :noOwn?'<div class="tm224-gapbox"><small>Наша матрица</small><b>Технический аналог по подтверждённым данным не найден</b></div>'
@@ -3013,8 +3027,10 @@ function reviewDetails(r,l,open){
 }
 function priorityReviewRow(r,listing,open){
  const l=r.our_sku?listing.get(listingKey(r.scope_key,r.our_sku)):null;
+ const position=cardPositionLabel(r);
  return '<article class="tm224-row tm224-review-row" data-tm224-product="'+E(r.product_key||'')+'">'+
   '<div class="tm224-review-product"><div><b>'+E(reviewModel(r))+'</b>'+
+  (position!==positionLabel(r)?'<div class="tm224-note">Позиция 21vek · '+E(position)+'</div>':'')+
   '<div class="tm224-note">'+E(reviewRankAndPrice(r))+'</div>'+
   '<div class="tm224-note">'+(r.our_sku?'Наш кандидат · '+E(r.our_sku)+' '+E(r.our_product_name||''):'Наш кандидат в снимке не указан')+'</div>'+
   '</div>'+(r.product_url?'<a href="'+E(r.product_url)+'" target="_blank" rel="noopener">Карточка на 21vek</a>':'')+'</div>'+

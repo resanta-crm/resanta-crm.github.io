@@ -60,7 +60,7 @@ jobs:
           fi
           # Keep the reviewed competitor layout and read-only MRC overlay scoped to these blobs.
           if grep -qxF 'assets/106-triovist-competitors-v236218.js' /tmp/ui-only-files; then
-            test "$(git hash-object assets/106-triovist-competitors-v236218.js)" = '02e30b73c0654724ce540e27d73d61ec47b4c60d'
+            test "$(git hash-object assets/106-triovist-competitors-v236218.js)" = '875931ea16b9ccf1ee2be9913b75beb97e3f284e'
           fi
           if grep -qxF 'supabase/migrations/20261207052522_triovist_live_mrc_for_competitors.sql' /tmp/ui-only-files; then
             test "$(git hash-object supabase/migrations/20261207052522_triovist_live_mrc_for_competitors.sql)" = '7279818fa27a5cf98aa4f9f96fa0402906b07faa'

@@ -11,15 +11,15 @@ test('competitor and lazy modules compile safely',()=>{
  assert.doesNotThrow(()=>new vm.Script(market));
 });
 test('competitor script gets precisely one new version query, no old double query',()=>{
- assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-competitor-cards1'/);
+ assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-competitor-cards2'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
- assert.match(market,/v23\.6\.414-compact-market/);
+ assert.match(market,/v23\.6\.414-card-movement/);
 });
 test('index invalidates the old loader URL, retaining the existing navigation and other modules',()=>{
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
- assert.match(index,/100-safe-upgrades-loader[^"\n]+&competitorCards=20261207-1/);
- assert.match(index,/66-performance-root[^"\n]+&competitorCards=20261207-1/);
+ assert.match(index,/100-safe-upgrades-loader[^"\n]+&competitorCards=20261207-2/);
+ assert.match(index,/66-performance-root[^"\n]+&competitorCards=20261207-2/);
  assert.match(index,/173-triovist-native-sections-v1\.js/);
  assert.match(index,/34-triovist-root-v23614\.js/);
  assert.match(loader,/path==='assets\/82-triovist-group-dynamics-v236120\.js'\?'20261123-groups-sticky&review=20261202-sales-ops'/);
@@ -59,4 +59,31 @@ test('market and SKU cards keep the same compact layout and separate missing pri
  assert.doesNotMatch(rowHtml({...row,mrc_byn:160,mrc_delta_pct:0},listing,7,7),/Ниже МРЦ|Выше МРЦ/);
  assert.match(rowHtml({...row,mrc_byn:200,mrc_delta_pct:-20},listing,7,7),/Ниже МРЦ на 20,0%/);
  assert.match(rowHtml({...row,mrc_byn:125,mrc_delta_pct:28},listing,7,7),/Выше МРЦ на 28,0%/);
+});
+
+test('all competitor card views show recorded position movement above the disclosure',()=>{
+ const context={window:{},URL};
+ vm.runInNewContext(market.replace(/\}\)\(\);\s*$/,'globalThis.cards={rowHtml,ourSkuCardHtml,priorityReviewRow,cardPositionLabel};})();'),context);
+ const {rowHtml,ourSkuCardHtml,priorityReviewRow,cardPositionLabel}=context.cards;
+ const row={
+  scope_key:'convector', product_key:'ballu', position:3, snapshotPosition:1, snapshotPrice:227,
+  our_sku:'67/4/23', model:'Ballu Enzo', competitor_price:227,
+  __positionWatch:{previous_state:'top120',previous_position:1,listing_state:'top120',position:3,movement:'down',position_delta:-2}
+ };
+ const listing=new Map();
+ const marketCard=rowHtml(row,listing,7,7).split('<details')[0];
+ assert.match(marketCard,/<small>Позиция 21vek<\/small><b class="bad">№1 → №3 · ↓ 2<\/b>/);
+ assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3 · ↓ 2/);
+ const review=priorityReviewRow(row,listing,false).split('<details')[0];
+ assert.match(review,/№1 → №3 · ↓ 2/);
+ assert.match(review,/№1 в выдаче на момент снимка/);
+
+ const withWatch=patch=>cardPositionLabel({...row,__positionWatch:{...row.__positionWatch,...patch}});
+ assert.equal(withWatch({previous_position:9}), '№9 → №3 · ↑ 6');
+ assert.equal(withWatch({previous_position:3}), '№3');
+ assert.equal(withWatch({previous_state:null,previous_position:null}), '№3');
+ assert.equal(withWatch({listing_state:'outside_top120',position:null}), '№1 → >120 · ↓');
+ assert.equal(withWatch({previous_state:'outside_top120',previous_position:null}), '>120 → №3 · ↑');
+ assert.equal(cardPositionLabel({position:3}), '№3');
+ assert.equal(cardPositionLabel({}), '—');
 });
