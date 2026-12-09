@@ -1,0 +1,45 @@
+name: Витебск — подключение почты к обновлению оборота
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vitebsk-sales-worker-config.yml'
+permissions:
+  contents: read
+concurrency:
+  group: vitebsk-sales-worker-config
+  cancel-in-progress: false
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Подключить существующую почту 1С
+        env:
+          IMAP_USER: ${{ secrets.IMAP_USER }}
+          IMAP_PASS: ${{ secrets.IMAP_PASS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          key = os.environ['SUPABASE_KEY']
+          config = json.dumps({'p_user': os.environ['IMAP_USER'].strip(),
+                               'p_pass': ''.join(os.environ['IMAP_PASS'].split())}).encode()
+          endpoint = os.environ['SUPABASE_URL'].rstrip('/') + '/rest/v1/rpc/crm_vitebsk_sales_worker_install_v1'
+          request = urllib.request.Request(endpoint, data=config, method='POST', headers={
+              'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+          })
+          try:
+              with urllib.request.urlopen(request, timeout=25) as response:
+                  if json.load(response) is not True:
+                      raise SystemExit('Worker configuration was not accepted')
+          except urllib.error.HTTPError as error:
+              raise SystemExit('Worker configuration failed: HTTP ' + str(error.code)) from None
+          print('Worker configured')
+          PY
