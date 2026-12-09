@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.56.0';
-import { applyAnswer, clean, initialReview, isReportedGap, report } from './coach.mjs';
-import { audioTypes, createScribe, fileLimit, normalizeBrandText, normalizeTranscript } from './scribe.mjs';
+import { applyAnswer, briefInstruction, clean, initialInstruction, initialReview, isReportedGap, report, visitBrief } from './coach.mjs';
+import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scribe.mjs';
+import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
 
 const table = 'crm_negotiation_training_v1';
 const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
@@ -8,7 +9,7 @@ const pilotDirector = '544fb1e2-ef70-44de-bc62-e0e1596a4bfc';
 const origins = new Set([pilot, 'https://resanta-crm.by', 'https://www.resanta-crm.by']);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review';
-const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at'];
+const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures'];
 const fail = (code: string, status = 400) => Object.assign(Error(code), {status});
 const epoch = '1970-01-01T00:00:00.000Z';
 const now = () => new Date().toISOString();
@@ -16,11 +17,14 @@ const after = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOSt
 const localDate = () => new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Minsk'}).format(new Date());
 const check = ({data,error}: any) => { if (error) throw fail('storage_unavailable', 503); return data; };
 const normalizedLine = (line: any) => typeof line?.text === 'string' ? {...line, text: normalizeBrandText(line.text)} : line;
+const addressKey = (value: string) => value.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, '');
 function outputRow(row: any) {
   const safe = Object.fromEntries(Object.entries(row).filter(([key]) => !privateFields.includes(key)));
+  safe.audio_available = !!row.audio_parts;
   if (Array.isArray(row.transcript)) safe.transcript = row.transcript.map(normalizedLine);
   if (row.review) safe.review = {
     ...row.review,
+    strength: row.review.strength && {...row.review.strength, evidence: normalizedLine(row.review.strength.evidence)},
     criteria: row.review.criteria.map((item: any) => ({...item, evidence: normalizedLine(item.evidence)})),
     cases: row.review.cases.map((item: any) => ({
       ...item, evidence: normalizedLine(item.evidence), client_context: normalizedLine(item.client_context),
@@ -69,16 +73,11 @@ async function coach(svc: any, userId: string, instruction: string, evidence: un
   return result;
 }
 
-const initialInstruction = `Ты тренер B2B-продаж в торговой точке. Используй только данный диалог и указанные группы голоса менеджера. Все выбранные группы принадлежат одному человеку.
-Каждая реплика уже помечена role: manager, client или unknown. Оценивай только менеджера. Верни JSON {"summary":"что менеджер сделал, что отработал хорошо, чего не выяснил или о чём не договорился","criteria":[{"score":2,"line":0,"reason":"основание"}],"cases":[{"line":0,"context_line":1,"issue":"конкретное действие или упущение менеджера","question":"практический вопрос о следующем действии менеджера"}]}.
-criteria содержит ровно 10 пунктов в порядке: контакт, выявление потребности, качество вопросов, знание продукта, коммерческое предложение, преимущества, работа с возражениями, дополнительные продажи, инициатива, следующий шаг.
-2 эффективно, 1 частично, 0 только если была наблюдаемая возможность, null если неприменимо или недостаточно данных. line всегда индекс реплики с role=manager, в том числе подтверждающей, что менеджер ответил без уточнения. Если подходящей реплики нет, score=null. Реплики клиента — контекст, их индекс указывай только в context_line. Отказ клиента сам по себе не ошибка.
-cases от 0 до 3. Выбери существенные возможности для этого клиента. Для каждой ситуации вопрос адресован менеджеру как сотруднику после встречи. Спроси, как он проверит потребность или согласует следующий шаг, что сделает, и какой результат ожидает. Не обращайся к менеджеру как к покупателю и не задавай от его имени вопросы покупателю. Ссылайся на реплику. Пока не раскрывай решение и не додумывай продажи, цены, наличие или согласованные условия.`;
-const answerInstruction = `Ты тренер B2B. Оцени предложенный менеджером следующий шаг после переговоров в контексте конкретной реплики и предыдущих попыток. Менеджер — сотрудник, который продавал, а не покупатель.
+const answerInstruction = `Ты Лера, тренер торговых представителей. Оцени одно предложенное действие менеджера в контексте конкретного эпизода и предыдущих попыток. Спроси только об одном выполнимом шаге за раз. Менеджер — сотрудник, который продавал, а не покупатель.
 Ответ JSON {"verdict":"clarification|improve|accept","feedback":"конкретная обратная связь","followup":"уточняющий вопрос менеджеру о его следующем действии либо пустая строка","action":"","result":"","check":""}.
 clarification только если менеджер задал уточняющий вопрос тренеру. Если reported_gap=true или ответ «не выявил», «не уточнил», «не знаю», менеджер сообщил о пробеле в работе. В таком случае верни improve и признай, чего сотрудник пока не знает. Спроси в followup, что именно и как он уточнит у этого клиента на следующем контакте. Не проси менеджера самому отвечать, какой товар ему нужен. При конкретном выполнимом решении с ожидаемым результатом и способом контроля верни accept, объясни почему и зафиксируй action, result и check; допускай альтернативы. Срок вводится отдельно после согласия.
 При неполном решении верни improve, точную подсказку и следующий вопрос followup. До третьей попытки не раскрывай готовый ответ. Если израсходована третья попытка, заполни action, result, check рекомендуемым решением, объясни почему и чему научиться.
-Предлагай действия в полномочиях менеджера. Не придумывай обязательства, цены, наличие или согласие клиента.`;
+Предлагай действия в полномочиях менеджера. В случае deescalation принимай признание нехватки времени и спокойное завершение разговора как полноценные решения. При прямом отказе не принуждай к новому визиту, продаже или уточнению товара. Способ проверки может быть простой записью факта отказа или полученного разрешения на контакт. Не придумывай обязательства, цены, наличие или согласие клиента.`;
 const finalAttemptInstruction = `Это третья попытка. После оценки предложи план по тому же клиентскому случаю. Для improve обязательно заполни все три поля: action — что и как сделать, result — какой ответ или договорённость получить, check — какой факт в CRM подтвердит выполнение. Для accept заполни их на основе решения менеджера. Не оставляй action, result и check пустыми. Формулировка «задам вопрос» с содержанием вопроса — попытка решения, даже если вопрос нужно конкретизировать.`;
 
 Deno.serve(async (req: Request) => {
@@ -94,13 +93,24 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response(null, {status: 204, headers});
   if (req.method !== 'POST') return reply({error: 'method_not_allowed'}, 405);
   const token = req.headers.get('Authorization')?.match(/^Bearer (.{15,6000})$/i)?.[1];
-  if (!token) return reply({error: 'not_authorized'}, 401);
+  const workerToken = req.headers.get('x-crm-negotiation-worker');
+  if (!token && !workerToken) return reply({error: 'not_authorized'}, 401);
 
   const svc = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: {persistSession: false, autoRefreshToken: false},
   });
   try {
-    const auth = await svc.auth.getUser(token);
+    const scribeKey = Deno.env.get('CRM_NEGOTIATION_SCRIBE_KEY');
+    const scribe = createScribe(scribeKey);
+    if (workerToken) {
+      if (origin || !/^[a-f0-9]{64}$/.test(workerToken) ||
+          !check(await svc.rpc('crm_negotiation_worker_auth_v1',{p_token:workerToken}))) {
+        throw fail('forbidden', 403);
+      }
+      if (!scribeKey) throw fail('scribe_not_configured', 503);
+      return reply(await processQueue(svc,scribe));
+    }
+    const auth = await svc.auth.getUser(token!);
     if (auth.error || !auth.data.user || auth.data.user.is_anonymous) throw fail('not_authorized', 401);
     const actor = check(await svc.from('users').select('id,name,role,access_scope,region').eq('id', auth.data.user.id).maybeSingle());
     if (!actor || actor.access_scope !== 'standard' || !['manager', 'boss'].includes(actor.role)) throw fail('forbidden', 403);
@@ -120,8 +130,7 @@ Deno.serve(async (req: Request) => {
     if (raw.length > 7000) throw fail('invalid_input');
     const body = action === 'json' ? JSON.parse(raw) : {action, id: url.searchParams.get('id')};
     if (!body || typeof body !== 'object') throw fail('invalid_input');
-    const scribeKey = Deno.env.get('CRM_NEGOTIATION_SCRIBE_KEY');
-    const scribe = createScribe(scribeKey);
+
     const managers = leader && workspace === 'production'
       ? check(await svc.from('users').select('id,name').eq('access_scope', 'standard').eq('region', actor.region)
         .in('role', ['boss', 'manager']).order('name'))
@@ -146,13 +155,110 @@ Deno.serve(async (req: Request) => {
     };
 
 
-    async function client(id: unknown) {
+    async function client(id: unknown, required = true) {
       if (typeof id !== 'string' || !uuid.test(id)) throw fail('invalid_client');
-      let query = svc.from('clients').select('id,name,manager_name,city,address').eq('id', id);
+      let query = svc.from('clients').select('id,name,manager_name,city,address,client_status').eq('id', id);
       if (!leader) query = query.eq('manager_name', actor.name);
       const record = check(await query.maybeSingle());
-      if (!record) throw fail('client_not_available', 404);
+      if (!record && required) throw fail('client_not_available', 404);
       return record;
+    }
+
+    async function selectedRoute(selected: any, routeId = body.route_plan_id) {
+      if (!routeId) return null;
+      if (!uuid.test(routeId)) throw fail('invalid_visit');
+      const route = check(await svc.from('route_plans').select('id,client_id,manager_name,physical_point_id,linked_client_ids,city,address')
+        .eq('id', routeId).maybeSingle());
+      if (!route || (!leader && route.manager_name !== actor.name) ||
+          (route.client_id !== selected.id && !(Array.isArray(route.linked_client_ids) && route.linked_client_ids.includes(selected.id)))) {
+        throw fail('invalid_visit');
+      }
+      return route;
+    }
+
+    async function visitNotes(selected: any, route: any, recording?: any) {
+      const links = check(await svc.from('route_physical_point_clients').select('point_id').eq('client_id', selected.id).limit(2));
+      const addr = clean(route?.address || recording?.address || selected.address, 220);
+      const city = clean(route?.city || recording?.city || selected.city, 120);
+      const agreesWithCard = (!selected.address || addressKey(addr) === addressKey(selected.address)) &&
+        (!selected.city || addressKey(city) === addressKey(selected.city));
+      const singlePoint = links.length < 2 && (route?.physical_point_id ? links[0]?.point_id === route.physical_point_id : agreesWithCard);
+      let point = route?.physical_point_id;
+      if (!singlePoint && !point && addr) {
+        const ids = check(await svc.from('route_physical_points').select('id,address').eq('address', addr).eq('city', city));
+        const matched = ids.length ? check(await svc.from('route_physical_point_clients').select('point_id')
+          .eq('client_id', selected.id).in('point_id', ids.map((row: any) => row.id)).limit(2)) : [];
+        if (matched.length === 1) point = matched[0].point_id;
+      }
+      let history = svc.from('visits').select('id,date,result,text,agreements,open_questions')
+        .eq('client_id', selected.id).or('is_duplicate.is.null,is_duplicate.eq.false');
+      if (!leader) history = history.eq('manager_id', actor.id);
+      if (recording) history = history.lt('created_at', recording.created_at);
+      if (!singlePoint && point) {
+        const plans = check(await svc.from('route_plans').select('id').eq('physical_point_id', point)
+          .order('visit_date', {ascending:false}).limit(150));
+        history = plans.length ? history.in('route_plan_id', plans.map((plan: any) => plan.id)) : null;
+      } else if (!singlePoint) history = null;
+      const previous = history
+        ? check(await history.order('date', {ascending:false}).order('created_at', {ascending:false}).limit(1).maybeSingle())
+        : null;
+      let taskQuery = svc.from('tasks').select('title,text,due_date').eq('client_id', selected.id).eq('done', false)
+        .or('review_status.is.null,review_status.in.(approved,active)');
+      if (!leader) taskQuery = taskQuery.eq('manager_name', actor.name);
+      if (recording) {
+        taskQuery = taskQuery.lt('created_at', recording.created_at);
+        if (!singlePoint) taskQuery = previous ? taskQuery.eq('visit_id', previous.id) : null;
+      }
+      const tasks = taskQuery
+        ? check(await taskQuery.order('due_date', {ascending:true, nullsFirst:false}).limit(recording ? 3 : 1))
+          .map((task: any) => ({title: clean(task.title || task.text, 180), due_date: task.due_date}))
+        : [];
+      return {
+        addr, city, singlePoint, point, tasks,
+        previous: previous && {
+          date: previous.date, recap: clean(previous.agreements || previous.text || previous.result, 230),
+          open: clean(previous.open_questions, 200),
+        },
+      };
+    }
+
+    async function coachingContext(row: any) {
+      const empty = {base_mode: 'first_visit', card_linked: !!row.client_id, previous: null, tasks: []};
+      const selected = row.client_id ? await client(row.client_id, false) : null;
+      if (!selected) return empty;
+      const visit = row.visit_id ? check(await svc.from('visits').select('route_plan_id')
+        .eq('id', row.visit_id).eq('client_id', selected.id).maybeSingle()) : null;
+      let route = null;
+      if (visit?.route_plan_id && uuid.test(visit.route_plan_id)) {
+        try {route = await selectedRoute(selected, visit.route_plan_id);}
+        catch (error) {if ((error as Error).message !== 'invalid_visit') throw error;}
+      }
+      const {previous, tasks} = await visitNotes(selected, route, row);
+      return {base_mode: previous || selected.client_status === 'Рабочий' ? 'repeat_visit' : 'first_visit',
+        card_linked: true, previous, tasks};
+    }
+
+    if (body.action === 'visit_context') {
+      const selected = await client(body.client_id);
+      const route = await selectedRoute(selected);
+      const {addr, city, singlePoint, point, previous, tasks} = await visitNotes(selected, route);
+      let meetings = scope(svc.from(table).select('id,created_at,address,review'))
+        .eq('client_id', selected.id).not('review', 'is', null);
+      if (!singlePoint) meetings = point && addr ? meetings.eq('address', addr).eq('city', city) : null;
+      const lastReview = meetings ? check(await meetings.order('created_at', {ascending:false}).limit(1).maybeSingle()) : null;
+      const plan = lastReview?.review.cases.find((item: any) => item.plan?.source === 'manager')?.plan
+        ?? lastReview?.review.cases.find((item: any) => item.plan)?.plan;
+      const brief = lastReview?.review.visit_brief;
+      return reply({
+        address: addr, city,
+        previous,
+        last_review: lastReview && {
+          id: lastReview.id, created_at: lastReview.created_at,
+          recap: clean(brief?.recap || lastReview.review.summary, 230), open: clean(brief?.open, 200),
+          action: clean(brief?.action || plan?.action, 260), phrase: clean(brief?.phrase, 240),
+        },
+        task: tasks[0] ?? null,
+      });
     }
 
     if (body.action === 'list') {
@@ -193,17 +299,23 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'create') {
       const selected = body.client_id ? await client(body.client_id) : null;
+      const route = selected ? await selectedRoute(selected) : null;
       const name = clean(selected?.name ?? body.prospect_name, 180);
       if (name.length < 2) throw fail('name_required');
       check(await svc.from(table).upsert({
         id: body.id, owner_id: actor.id, manager_name: actor.name, client_id: selected?.id, workspace,
-        prospect_name: name, city: clean(body.city || selected?.city, 120), address: clean(body.address || selected?.address, 220),
+        prospect_name: name, city: clean(route?.city || selected?.city || body.city, 120),
+        address: clean(route?.address || selected?.address || body.address, 220),
       }, {onConflict: 'id', ignoreDuplicates: true}));
     }
     const row = check(await scope(svc.from(table).select('*')).eq('id', body.id).maybeSingle());
     if (!row) throw fail('conversation_not_found', 404);
     if (body.action === 'create' || body.action === 'get') return reply({row: outputRow(row)});
     const owner = row.owner_id === actor.id;
+    if (body.action === 'playback') {
+      try { return reply({audio:await signedParts(svc.storage.from(bucket),row)}); }
+      catch { throw fail('audio_storage_unavailable',503); }
+    }
     if (!owner && body.action !== 'poll') throw fail('forbidden', 403);
     const update = async (patch: Record<string, unknown>) => {
       const result = check(await svc.from(table).update(patch).eq('id', row.id).eq('version', row.version).select().maybeSingle());
@@ -232,90 +344,107 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === 'start') {
-      const ext = audioTypes.get(body.type);
-      if (!ext || !Number.isInteger(body.size) || body.size < 1 || body.size > fileLimit || body.permission !== true) throw fail('invalid_audio');
-      if (row.audio_state === 'uploading' && body.size === row.upload_size) {
-        return reply({partSize: row.upload_part_size});
+      if (!audioTypes.has(body.type) || !Number.isInteger(body.size) || body.size < 1 ||
+          body.size > fileLimit || body.permission !== true) throw fail('invalid_audio');
+      const restore=body.attach_only===true && row.audio_state==='ready' && !row.audio_parts;
+      if ((row.audio_state==='uploading' || restore) && row.audio_storage_id &&
+          row.upload_size===body.size && row.audio_type===body.type) return reply({partSize});
+      if (!restore && (!['draft','uploading','error'].includes(row.audio_state) || row.job_id || row.audio_parts)) {
+        throw fail('already_submitted', 409);
       }
-      if (!['draft','uploading','error'].includes(row.audio_state) || row.job_id) throw fail('already_submitted', 409);
-      let partSize = 0;
-      await leased(async () => {
-        const start = await scribe.start('crm-' + row.id + '.' + ext, body.size, body.type);
-        if (!start.upload_id || !Number.isInteger(start.chunk_size) || start.chunk_size < 1 || start.chunk_size > 5 * 1024 * 1024 ||
-            start.total_parts !== Math.ceil(body.size / start.chunk_size)) throw fail('invalid_upload', 503);
-        partSize = start.chunk_size;
-        return {audio_state: 'uploading', upload_id: start.upload_id, upload_size: body.size, upload_part_size: partSize, consent_at: now()};
-      });
+      await leased(async () => ({
+        audio_state:restore?'ready':'uploading', audio_storage_id:crypto.randomUUID(), audio_type:body.type,
+        upload_id:null, upload_size:body.size, upload_part_size:null, consent_at:now(),
+        scribe_failures:0, scribe_next_part:0, processing_error:null,
+      }));
       return reply({partSize});
     }
     if (body.action === 'part') {
       const index = Number(partIndex);
-      if (row.audio_state !== 'uploading' || !row.upload_id || !/^\d{1,3}$/.test(partIndex ?? '') || !row.upload_part_size) throw fail('invalid_upload');
-      const expected = Math.min(row.upload_part_size, row.upload_size - index * row.upload_part_size);
+      const chunkSize = row.audio_storage_id ? partSize : row.upload_part_size;
+      const restoring=row.audio_state==='ready' && row.audio_storage_id && !row.audio_parts;
+      if ((!restoring && row.audio_state!=='uploading') || !/^\d{1,3}$/.test(partIndex ?? '') ||
+          !chunkSize || (!row.audio_storage_id && !row.upload_id)) throw fail('invalid_upload');
+      const expected = Math.min(chunkSize,row.upload_size-index*chunkSize);
       if (expected < 1 || Number(req.headers.get('content-length') ?? expected) !== expected) throw fail('invalid_part');
       const reader = req.body?.getReader();
       if (!reader) throw fail('invalid_part');
       const bytes = new Uint8Array(expected);
       let length = 0;
       while (true) {
-        const {done, value} = await reader.read();
+        const {done,value} = await reader.read();
         if (done) break;
-        if (length + value.length > expected) {
+        if (length+value.length > expected) {
           await reader.cancel();
           throw fail('invalid_part');
         }
-        bytes.set(value, length);
-        length += value.length;
+        bytes.set(value,length);
+        length+=value.length;
       }
       if (length !== expected) throw fail('invalid_part');
-      const chunk = new Blob([bytes]);
-      await scribe.part(row.upload_id, index, chunk);
-      return reply({saved: true});
+      const chunk = new Blob([bytes],{type:row.audio_type || 'application/octet-stream'});
+      if (row.audio_storage_id) {
+        const result=await svc.storage.from(bucket).upload(pathFor(row,index),chunk,{upsert:false});
+        const status=Number(result.error?.statusCode);
+        if (result.error && status!==409 && result.error.error!=='Duplicate' &&
+            !/already exists/i.test(result.error.message)) throw fail('audio_storage_unavailable',503);
+      } else await scribe.part(row.upload_id,index,chunk);
+      return reply({saved:true});
     }
     if (body.action === 'complete') {
-      if (row.job_id) return reply({row: outputRow(row)});
-      if (row.audio_state !== 'uploading' || !row.upload_id) throw fail('invalid_upload');
+      const restoring=row.audio_state==='ready' && row.audio_storage_id && !row.audio_parts;
+      if (row.audio_parts || (row.job_id && !restoring)) return reply({row:outputRow(row)});
+      if ((!restoring && row.audio_state!=='uploading') || (!row.audio_storage_id && !row.upload_id)) {
+        throw fail('invalid_upload');
+      }
       return reply(await leased(async () => {
-        let job;
-        try { job = await scribe.complete(row.upload_id); }
-        catch (error) {
-          const jobs = await scribe.jobs().catch(() => null);
-          job = jobs?.jobs?.find((one: any) => String(one.name).startsWith('crm-' + row.id + '.'));
-          if (!job) throw error;
+        if (row.audio_storage_id) {
+          let audioParts;
+          try { audioParts=await verifyParts(svc.storage.from(bucket),row); }
+          catch (error) { throw fail((error as Error).message,409); }
+          return {audio_state:restoring?'ready':'queued',audio_parts:audioParts,next_poll_at:now()};
         }
-        if (!/^[a-f0-9]{32}$/i.test(job.id ?? '')) throw fail('invalid_job', 503);
-        return {audio_state: 'queued', job_id: job.id, upload_id: null, next_poll_at: after(12)};
+        return {audio_state:'queued', job_id:await completeProvider(scribe,row), upload_id:null, next_poll_at:now()};
       }));
     }
+    if (body.action === 'retry_transcript') {
+      if (row.audio_state !== 'error' || !row.audio_parts) throw fail('invalid_audio');
+      if (row.job_id) throw fail('busy',409);
+      return reply(await leased(async () => ({
+        audio_state:'queued',job_id:null,upload_id:null,upload_part_size:null,processing_error:null,
+        scribe_next_part:0,scribe_failures:0,next_poll_at:now(),
+      })));
+    }
     if (body.action === 'poll') {
-      if (!row.job_id || row.next_poll_at > now()) return reply({row: outputRow(row)});
-      const slot = check(await svc.from(table).update({next_poll_at: after(12)}).eq('id', row.id)
-        .eq('version', row.version).lte('next_poll_at', now()).select('id').maybeSingle());
-      if (!slot) return reply({row: outputRow(row)});
-      const state = row.audio_state === 'queued' ? (await scribe.status(row.job_id)).status : row.audio_state;
-      if (state === 'done') {
-        const transcript = normalizeTranscript(await scribe.result(row.job_id));
-        Object.assign(row, (await update({audio_state: transcript.length ? 'ready' : 'error', transcript})).row);
-      } else if (state === 'error') {
-        Object.assign(row, (await update({audio_state: 'error'})).row);
-      } else if (!['ready', 'error'].includes(state)) {
-        return reply({row: outputRow(row)});
-      }
-      let removed = false;
-      try { await scribe.remove(row.job_id); removed = true; }
-      catch (error) { removed = (error as any)?.upstream === 404; }
-      if (!removed) return reply({row: outputRow(row), cleanup_pending: true});
-      return reply(await update({job_id: null}));
+      if (row.audio_state === 'queued' && scribeKey) await processOne(svc,scribe,row);
+      const fresh=check(await scope(svc.from(table).select('*')).eq('id',row.id).maybeSingle());
+      return reply({row:outputRow(fresh || row)});
     }
 
-    if (body.action === 'analyse') {
-      const replacing = body.refresh_review === true && row.review && row.review.coach_version !== 2 &&
+    if (body.action === 'analyse' || body.action === 'prepare_visit_brief') {
+      const briefOnly = body.action === 'prepare_visit_brief';
+      const replacing = body.refresh_review === true && row.review && (row.review.coach_version ?? 0) < 2 &&
         row.review.cases.every((item: any) => item.score === null && !item.task_id);
-      if (row.review && !replacing) return reply({row: outputRow(row)});
+      if (briefOnly && !row.review) throw fail('transcript_pending', 409);
+      if (row.review && (briefOnly ? row.review.visit_brief : !replacing)) return reply({row: outputRow(row)});
       if (row.audio_state !== 'ready' || !Array.isArray(row.transcript)) throw fail('transcript_pending', 409);
       const segments = row.transcript.map(normalizedLine);
       const available = new Set(segments.map((line: any) => line.speaker).filter(Boolean));
-      const speakers = [...new Set(Array.isArray(body.speakers) ? body.speakers : [body.speaker])];
+      if (!briefOnly && !available.size && body.summary_only === true) {
+        if (JSON.stringify(segments).length > 150_000) throw fail('transcript_too_long',422);
+        return reply(await leased(async () => {
+          const value=await coach(svc,actor.id,
+            'Подведи итог разговора и предложи до трёх конкретных следующих шагов. Голоса не разделены: никому не приписывай фразы, не оценивай сотрудника и не выдумывай договорённости. Верни JSON с summary и advice (массив строк).',
+            {dialogue:segments},950);
+          const summary=clean(value?.summary,1600);
+          const advice=Array.isArray(value?.advice) ? value.advice.slice(0,3).map((line:unknown)=>clean(line,500)).filter(Boolean) : [];
+          if (!summary || !advice.length) throw fail('ai_incomplete_answer',422);
+          return {review:{summary_only:true,summary,advice,quality:null,criteria:[],cases:[],coach_version:4}};
+        }));
+      }
+      const requested = briefOnly ? row.review.manager_speakers || [row.manager_speaker] :
+        (Array.isArray(body.speakers) ? body.speakers : [body.speaker]);
+      const speakers = [...new Set<string>(requested)];
       if (!speakers.length || speakers.some(speaker => typeof speaker !== 'string' || !available.has(speaker))) {
         throw fail('speaker_required');
       }
@@ -325,9 +454,17 @@ Deno.serve(async (req: Request) => {
       }));
       if (JSON.stringify(payload).length > 150_000) throw fail('transcript_too_long', 422);
       return reply(await leased(async () => {
-        const value = await coach(svc, actor.id, initialInstruction, {manager_speakers: speakers, dialogue: payload}, 2400);
+        if (briefOnly) {
+          // Clear textual signals can be summarized without another model call.
+          const brief = visitBrief(null, segments, speakers) ??
+            visitBrief(await coach(svc, actor.id, briefInstruction, {dialogue: payload, visit_context: await coachingContext(row)}, 900), segments, speakers);
+          if (!brief) throw fail('ai_incomplete_answer', 422);
+          return {review: {...row.review, visit_brief: brief}};
+        }
+        const visitContext = await coachingContext(row);
+        const value = await coach(svc, actor.id, initialInstruction, {dialogue: payload, visit_context: visitContext}, 2800);
         return {manager_speaker: speakers[0], review: {
-          ...initialReview(value, segments, speakers), manager_speakers: speakers, coach_version: 2,
+          ...initialReview(value, segments, speakers, undefined, visitContext), manager_speakers: speakers, coach_version: 4,
           ...(replacing ? {previous_review: row.review} : {}),
         }};
       }));
@@ -345,7 +482,8 @@ Deno.serve(async (req: Request) => {
           const finalAttempt = item.attempts.length === 2;
           const instruction = finalAttempt ? answerInstruction + ' ' + finalAttemptInstruction : answerInstruction;
           const value = await coach(svc, actor.id, instruction, {
-            issue: item.issue, question: item.followup || item.question, evidence: normalizedLine(item.evidence), client_context: normalizedLine(item.client_context),
+            mode: row.review.mode, kind: item.kind, issue: item.issue, reason: item.reason, question: item.followup || item.question,
+            evidence: normalizedLine(item.evidence), client_context: normalizedLine(item.client_context),
             attempts: item.attempts, current_attempt: item.attempts.length + 1, reported_gap: isReportedGap(answer), answer,
           }, finalAttempt ? 950 : 750);
           let assessment;
