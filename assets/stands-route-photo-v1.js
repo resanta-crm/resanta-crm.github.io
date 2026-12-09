@@ -1,4 +1,4 @@
-/* Stand photo reminders derive from the approved visit, without creating tasks. */
+/* Stand photo reminders and saved advice are scoped to the approved visit. */
 (function(w,d){
 'use strict';
 const requests=new Map();
@@ -11,7 +11,7 @@ function fetchDay(day,actor){
  const prior=requests.get(key);
  if(prior&&prior.expires>Date.now())return prior.promise;
  const promise=Promise.resolve().then(async()=>{
-  const {data,error}=await db.rpc('crm_stands_route_reminders_v1',{p_visit_date:day});
+  const {data,error}=await db.rpc('crm_stands_route_plan_v1',{p_visit_date:day});
   if(error)throw error;
   return Array.isArray(data)?data:[];
  }).catch(()=>{if(requests.get(key)?.promise===promise)requests.delete(key);return [];});
@@ -19,15 +19,21 @@ function fetchDay(day,actor){
  requests.set(key,{promise,expires:Date.now()+30000});
  return promise;
 }
-function render(host,routeId,rows){
+function render(host,routeId,rows,expanded=false){
  const matches=rows.filter(row=>String(row.route_id)===String(routeId));
  host.hidden=!matches.length;
  host.replaceChildren();
  for(const row of matches){
   const line=d.createElement('div');
   const label=[row.stand_brand,row.asset_code].filter(Boolean).join(' · ');
-  line.textContent='Обновить фото стенда'+(label?' · '+label:'');
+  const title=row.advice_title||'Обновить фото стенда';
+  line.textContent=title+(label?' · '+label:'');
   host.appendChild(line);
+  if(expanded&&row.advice_instruction){
+   const instruction=d.createElement('small');
+   instruction.textContent=row.advice_instruction;
+   host.appendChild(instruction);
+  }
  }
 }
 async function routeList(day){
@@ -47,7 +53,7 @@ async function visit(day,routeId){
  if(!actor||!routeId||!day)return;
  const rows=await fetchDay(day,actor);
  if(request!==visibleVisit||actorId()!==actor||!host.closest('#modal-quick-visit.open'))return;
- render(host,routeId,rows);
+ render(host,routeId,rows,true);
 }
 function invalidate(){
  revision++;visibleVisit++;requests.clear();

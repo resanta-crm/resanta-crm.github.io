@@ -76,6 +76,13 @@
 .s268-archive-rows table{min-width:0;overflow-wrap:anywhere}
 .s268-archive-rows small{display:block;color:var(--s268-sub);margin-top:3px}
 .s268-archive-rows button[aria-pressed=true]{background:var(--ab,#e7f1fa)!important;color:var(--a,#315cb6)!important}
+.s268-visit-advice{margin:16px 0}
+.s268-visit-advice h3{margin:0 0 4px}
+.s268-visit-advice ul{list-style:none;padding:0;display:grid;gap:8px;margin:10px 0}
+.s268-visit-advice li{background:var(--bg,#f6f7f9);border:1px solid var(--s268-line);border-radius:9px;padding:12px}
+.s268-visit-advice p{margin:4px 0}
+.s268-advice-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.s268-visit-advice [data-s268-advice-message]:empty{display:none}
 .s268-kpis,.s268-detailkpis,.s268-modalhead>div{min-width:0;overflow-wrap:anywhere}
 @media(max-width:550px){
  .s268-kpis,.s268-detailkpis{grid-template-columns:repeat(2,minmax(0,1fr))}

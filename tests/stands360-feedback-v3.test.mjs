@@ -77,15 +77,21 @@ test('manager route and quick visit share a photo reminder, scoped to the exact 
  const window={},currentProfile={role:'manager'},currentUser={id:'manager-1'};
  const db={async rpc(fn,args){
   nodes.push({fn,args});
-  return{data:[{route_id:'route-1',stand_brand:'Вихрь',asset_code:'VHR-1'}],error:null};
+  return{data:[
+   {route_id:'route-1',stand_brand:'Вихрь',asset_code:'VHR-1'},
+   {route_id:'route-1',stand_brand:'Вихрь',advice_title:'Проверить место товара №3',advice_instruction:'Согласуйте новое место с продавцом.'},
+  ],error:null};
  }};
  vm.runInNewContext(read('assets/stands-route-photo-v1.js'),{window,document,currentProfile,currentUser,db});
  const api=window.crmStandPhotoReminders;
  await Promise.all([api.routeList('2026-12-03'),api.visit('2026-12-03','route-1')]);
  assert.equal(nodes.length,1);
- assert.equal(nodes[0].fn,'crm_stands_route_reminders_v1');
+ assert.equal(nodes[0].fn,'crm_stands_route_plan_v1');
  assert.equal(nodes[0].args.p_visit_date,'2026-12-03');
  assert.match(modal.children[0].textContent,/Обновить фото стенда · Вихрь · VHR-1/);
+ assert.match(modal.children[1].textContent,/Проверить место товара №3/);
+ assert.equal(modal.children[2].textContent,'Согласуйте новое место с продавцом.');
+ assert.equal(target.children.length,2);
  assert.equal(target.hidden,false);
  assert.equal(other.hidden,true);
  await api.visit('2026-12-03','route-2');

@@ -48,7 +48,7 @@ const stateOf=p=>messages[p.priority_code]||messages.maintain;
 function attachCSS(){
  if(el('s268-css-link'))return;
  const l=document.createElement('link');l.id='s268-css-link';l.rel='stylesheet';
- l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261202-stand-evidence';
+ l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261209-stand-advice';
  document.head.appendChild(l);
  const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-stands-visits';document.head.appendChild(extra);
 }
@@ -249,7 +249,7 @@ async function detail(id){
    rowsHTML+'</tbody></table></div></details>'+
    scoreCard(p,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,own_brand_share_pct:p.vision_own_brand_pct,photo_quality_score:p.vision_photo_quality_score,storage_path:p.vision_photo_evidence_path});
   const recognition=host.querySelector('[data-s268-archive]');
-  if(recognition)import('./stands-archive-recognition-v1.js?v=20261202-stand-photo').then(module=>{
+  if(recognition)import('./stands-archive-recognition-v1.js?v=20261209-stand-advice').then(module=>{
    if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient());
   }).catch(()=>{recognition.textContent='Не удалось загрузить распознавание фото.'});
   loadThumbs();
