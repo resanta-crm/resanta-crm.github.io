@@ -10,7 +10,7 @@ test('New client sends audio with consent and can link to an existing card witho
   const {document,window} = parseHTML(html);
   const root = document.getElementById('page-negotiations');
   const dialog = document.getElementById('neg-training-dialog');
-  dialog.showModal = () => {dialog.open = true;};
+  dialog.show = () => {dialog.open = true;};
   dialog.close = () => {dialog.open = false; dialog.dispatchEvent(new window.Event('close'));};
   const actor = {id:'owner',role:'manager',access_scope:'standard',region:'Витебск'};
   const requests = [];
@@ -123,15 +123,17 @@ test('New client sends audio with consent and can link to an existing card witho
   assert.match(reviewText, /Подсказка ИИ.*Назначить следующее время визита/);
 });
 
-test('Visit recorder can recover from Android microphone denial and an encoder failure',async () => {
+test('Tablet recording recovers from an encoder failure and survives navigation inside CRM',async () => {
   const {document,window} = parseHTML(readFileSync('index.html','utf8'));
   const source = readFileSync('assets/298-crm-negotiations-v1.js','utf8');
   const dialog = document.getElementById('neg-training-dialog');
-  dialog.showModal = () => {dialog.open = true;};
+  dialog.show = () => {dialog.open = true;};
   dialog.close = () => {dialog.open = false; dialog.dispatchEvent(new window.Event('close'));};
   const actor = {id:'owner',role:'manager',access_scope:'standard',region:'Витебск'};
   const clientId = '11111111-1111-4111-a111-111111111111';
   document.getElementById('qv-client-id').value = clientId;
+  const visitModal=document.getElementById('modal-quick-visit');
+  visitModal.classList.add('open');
   const requests = [];
   const formats = [];
   let microphoneRequests = 0;
@@ -183,6 +185,15 @@ test('Visit recorder can recover from Android microphone denial and an encoder f
   click('Начать запись');
   await settle();
   assert.match(dialog.textContent,/Идёт запись/);
+  assert.equal(dialog.dataset.docked,'true');
+  assert.equal(visitModal.classList.contains('open'),false);
+  const app=document.getElementById('app');
+  for (const page of ['tasks','abc','stock']) {
+    app.dataset.activePage=page;
+    await settle();
+    assert.equal(dialog.open,true);
+    assert.equal(trackStops,0);
+  }
   assert.deepEqual(formats,['audio/webm;codecs=opus','audio/mp4']);
   click('Остановить и отправить');
   await settle();
@@ -199,7 +210,7 @@ test('Android recording requests consent, offers settings on denial, then sends 
   const {document,window} = parseHTML(readFileSync('index.html','utf8'));
   const source = readFileSync('assets/298-crm-negotiations-v1.js','utf8');
   const dialog = document.getElementById('neg-training-dialog');
-  dialog.showModal = () => {dialog.open = true;};
+  dialog.show = () => {dialog.open = true;};
   dialog.close = () => {dialog.open = false;dialog.dispatchEvent(new window.Event('close'));};
   const actor = {id:'owner',role:'manager',access_scope:'standard',region:'Витебск'};
   document.getElementById('qv-client-id').value = '11111111-1111-4111-a111-111111111111';
@@ -302,4 +313,42 @@ test('Production navigation and point reminder are scoped to field staff',async 
   assert.equal(document.getElementById('nav-negotiations').hidden,true);
   assert.equal(document.getElementById('bn-negotiations').hidden,true);
   assert.equal(host.hidden,true);
+});
+
+test('A director can open a private player and read the manager transcript',async () => {
+  const {document,window}=parseHTML(readFileSync('index.html','utf8'));
+  const source=readFileSync('assets/298-crm-negotiations-v1.js','utf8');
+  const root=document.getElementById('page-negotiations');
+  const director={id:'boss',role:'boss',access_scope:'standard',region:'Витебск'};
+  const row={id:'record',owner_id:'manager',prospect_name:'Учебная запись',manager_name:'Менеджер',
+    audio_state:'ready',audio_available:true,created_at:'2026-12-09T12:00:00Z',
+    transcript:[{time:1,speaker:'one',text:'Тестовый разговор'}]};
+  const link='https://fixture.invalid/storage/v1/object/sign/recordings/0?token=example';
+  const actions=[];
+  runInNewContext(source,{
+    window,document,currentUser:director,currentProfile:director,navigator:{},URL,URLSearchParams,Intl,AbortSignal,
+    MutationObserver:window.MutationObserver,setTimeout,clearTimeout,
+    SUPABASE_URL:'https://fixture.invalid',SUPABASE_KEY:'fixture',
+    db:{auth:{getSession:async()=>({data:{session:{user:director,access_token:'fixture'}}})}},
+    goPage:()=>root.classList.add('active'),
+    fetch:async (_url,opts)=>{
+      const action=JSON.parse(opts.body).action;
+      actions.push(action);
+      if (action==='list') return Response.json({rows:[row],more:false,managers:[]});
+      if (action==='playback') return Response.json({audio:{urls:[link],size:8,type:'audio/mp4'}});
+      return Response.json({row});
+    },
+  });
+  const click=label=>root.querySelectorAll('button').forEach(button=>{if(button.textContent===label)button.click();});
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  window.crmNegotiations.open();
+  await settle();
+  click('Открыть');
+  await settle();
+  assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
+  assert.doesNotMatch(root.textContent,/Запустить разбор|Приложить исходную запись/);
+  click('Прослушать запись');
+  await settle();
+  assert.equal(root.querySelector('audio').src,link);
+  assert.deepEqual(actions,['list','get','playback']);
 });

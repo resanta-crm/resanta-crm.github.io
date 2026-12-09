@@ -60,3 +60,21 @@
 .nt-point .nt-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .nt-point button {min-height:44px}
 .nt-point .nt-message:empty {display:none}
+
+#neg-training-dialog[open] {
+  position:fixed; inset:0; z-index:2000; height:max-content; max-height:calc(100dvh - 24px);
+  overflow:auto; box-shadow:0 10px 38px #14203340;
+}
+#neg-training-dialog[data-docked] {
+  inset:auto max(12px,env(safe-area-inset-right)) max(70px,calc(60px + env(safe-area-inset-bottom))) auto;
+  margin:0; max-width:min(390px,calc(100% - 24px)); padding:12px 14px;
+  border-inline-start:4px solid var(--a);
+}
+#neg-training-dialog[data-docked] h3,
+#neg-training-dialog[data-docked] .nt-agreement,
+#neg-training-dialog[data-docked] .nt-field,
+#neg-training-dialog[data-docked] .nt-record-options {display:none}
+#neg-training-dialog[data-docked] p {margin:0 0 6px}
+#neg-training-dialog[data-docked] .nt-message {margin:6px 0 0}
+#neg-training-dialog .nt-record-actions [hidden] {display:none!important}
+#page-negotiations .nt-audio {width:min(560px,100%);margin:8px 0}
