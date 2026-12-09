@@ -1,6 +1,7 @@
 (function (w) {
  'use strict';
  const sessions = new WeakMap();
+ const refreshInterval = 15 * 60 * 1000;
  const display = w.crmSalesDisplay;
  const isoDate = value => new Date(value).toISOString().slice(0, 10);
  const dateLabel = value => value.split('-').reverse().join('.');
@@ -36,7 +37,9 @@
    const growth=comparable?change(current,previous,first,second):'—';
    return '<tr'+(key==='total'?' data-branch-total':'')+'><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
   }).join('');
-  return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
+  const stamp=data.branch_source_message_at
+   ? '<p class="s360-muted">Отчёт 1С по Витебскому филиалу · '+esc(cut.format(new Date(data.branch_source_message_at)))+' по Минску</p>' : '';
+  return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+stamp+
    '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Показатель</th>'+
    data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(rangeLabel(p.from_date,p.to_date))+'</small></th>').join('')+
    '<th scope="col" title="Более поздний период к более раннему">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
@@ -118,9 +121,10 @@
   if(session?.actor===actor){
    session.onPeriods=onPeriods;session.onView=onView;
    if(session.manager!==manager){session.manager=manager;void session.reload();}
+   else session.refreshVisible?.();
    return;
   }
-  session={actor,manager,request:0,periods:null,selected:null,today:null,salesDay:null,view:'overview',onPeriods,onView};
+  session={actor,manager,request:0,periods:null,selected:null,today:null,salesDay:null,view:'overview',lastAttempt:0,loading:false,args:null,onPeriods,onView};
   sessions.set(host,session);
   host.innerHTML='<div class="s360-month-controls" aria-label="Периоды продаж">'+
    '<div><span id="s360-main-period-label">Основной период</span>'+button('Выбрать период',
@@ -175,6 +179,9 @@
   }
   async function load(args){
    const request=++session.request;
+   session.args=args;
+   session.loading=true;
+   session.lastAttempt=Date.now();
    status.textContent='Загружаю продажи из 1С…';
    const active=()=>sessions.get(host)===session&&request===session.request;
    try{
@@ -204,6 +211,8 @@
     status.textContent=error?.code==='22023'?'Выберите диапазон короче трёх лет.':'Не удалось загрузить продажи.';
     status.insertAdjacentHTML('beforeend',' '+button('Повторить','data-branch-retry'));
     $('[data-branch-retry]').onclick=()=>void load(args);
+   }finally{
+    if(active())session.loading=false;
    }
   }
   session.reload=()=>{
@@ -215,6 +224,15 @@
    if(session.view==='products')w.RESANTA_SALES_NOMENCLATURE_V1?.mount(products,{actor,db,manager:session.manager,periods:null});
    return load(args);
   };
+  session.refreshVisible=()=>{
+   if(session.loading||session.view!=='overview'||w.document?.hidden||dialog.open||
+      !host.isConnected||!host.getClientRects().length||Date.now()-session.lastAttempt<refreshInterval)return;
+   void load(session.args);
+  };
+  const refreshTimer=w.setInterval?.(()=>{
+   if(!host.isConnected||sessions.get(host)!==session){w.clearInterval(refreshTimer);return;}
+   session.refreshVisible();
+  },refreshInterval);
   host.onclick=event=>{
    const el=event.target.closest('button');
    if(!el||!host.contains(el))return;

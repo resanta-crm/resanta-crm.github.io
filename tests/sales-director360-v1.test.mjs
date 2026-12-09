@@ -172,12 +172,14 @@ test('branch comparison shows the independent 1C total before both channels', as
  const annual={querySelector:()=>annualSummary,addEventListener(key,handler){this[key]=handler;}};
  const nodes={'dialog':dialog,'[data-branch-status]':status,'[data-branch-results]':results,
   '[data-closed-month]':closed,'[data-field-months]':monthRows,'[data-branch-year]':annual,'[data-branch-year-chart]':yearChart};
- const host={querySelector:selector=>nodes[selector],querySelectorAll:selector=>selector==='[data-branch-range]'?ranges:[],
+ const host={isConnected:true,getClientRects:()=>[{}],querySelector:selector=>nodes[selector],querySelectorAll:selector=>selector==='[data-branch-range]'?ranges:[],
   contains:()=>true};
  const click=target=>host.onclick({target:{closest:()=>target}});
- const window={RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
+ let now=1000000, tick, interval;
+ class TestDate extends Date { static now(){return now;} }
+ const window={setInterval:(fn,delay)=>{tick=fn;interval=delay;},RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
  vm.runInNewContext(read('assets/sales-display-v1.js'),{window});
- vm.runInNewContext(read(branchFile),{window});
+ vm.runInNewContext(read(branchFile),{window,Date:TestDate});
  const complete=(pos,month,end,field,triovist,full_months)=>({
   pos,from_date:month+'-01',to_date:month+'-'+end,complete:true,field,triovist,total:field+triovist+50000,imvbrb:50000,
   months:1,full_months,missing:[],field_months:[{month,field,complete:full_months}]
@@ -190,7 +192,7 @@ test('branch comparison shows the independent 1C total before both channels', as
  const db={async rpc(name,args){
   calls.push([name,args]);
   return {data:{periods:args.p_from?october:[november,missing],
-   today:'2026-11-26',include_triovist:true,source_message_at:'2026-11-26T08:00:08Z'}};
+   today:'2026-11-26',include_triovist:true,source_message_at:'2026-11-26T08:00:08Z',branch_source_message_at:'2026-11-26T07:40:04Z'}};
  }};
  window.RESANTA_BRANCH_SALES_PERIODS_V1.mount(host,{actor:'branch-boss',manager:null,db});
  await settle();
@@ -207,6 +209,7 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
  assert.match(results.innerHTML,/Витебский филиал · все торговые точки/);
  assert.match(results.innerHTML,/Продажи по каналам/);
+ assert.match(results.innerHTML,/Отчёт 1С по Витебскому филиалу.*10:40 по Минску/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>861\s855<\/td><td>—<\/td>/);
  assert.match(results.innerHTML,/<tbody><tr data-branch-total><th scope="row">Витебский филиал<\/th><td>1\s142\s215<\/td><td>—<\/td>/);
  assert.match(results.innerHTML,/В том числе ИМВБРБ · Период 1 · 50\s000/);
@@ -214,6 +217,7 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.match(results.innerHTML,/01\.11\.2025 — 26\.11\.2025 · нет отчёта по всем ТТ/);
  assert.doesNotMatch(results.innerHTML,/%/);
  assert.equal(ranges[1].textContent,'Ноя 2025');
+ dialog.close();
  click(closed);
  await settle();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),['crm_branch_sales_periods_v1',{
@@ -222,6 +226,13 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid|Нет полного среза 1С/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>798\s476<\/td><td>522\s520<\/td>/);
  assert.match(monthRows.innerHTML,/Окт 2026.*Окт 2025.*data-sales-trend="up".*↑.* \+6(?:,\d)?\s*%/s);
+ const args=calls.at(-1);
+ const count=calls.length;
+ now+=interval;
+ tick();
+ await settle();
+ assert.equal(calls.length,count+1);
+ assert.deepEqual(calls.at(-1),args);
 });
 test('the growth arrow follows the chronology of both selections',()=>{
  const window={};
