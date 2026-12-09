@@ -137,3 +137,50 @@ test('Transcriber protocol sends only authorized multipart requests and preserve
   assert.deepEqual(normalizeTranscript({segments:[{start:1,text:' Реплика ',speaker:null}]}),[{time:1,text:'Реплика',speaker:null}]);
   await assert.rejects(createScribe('').jobs(),/scribe_not_configured/);
 });
+
+test('Audio archive verifies expected part sizes and signs ordered private objects', async () => {
+  const {partSize,verifyParts,signedParts,pathFor}=await import('../supabase/functions/crm-negotiation-training-v1/recordings.mjs');
+  const row={workspace:'production',id:'owner-record',audio_storage_id:'one-upload',
+    audio_type:'audio/mp4',audio_parts:2,upload_size:partSize+18};
+  const storage={
+    async list(prefix) {
+      assert.equal(prefix,'production/owner-record/one-upload');
+      return {data:[{name:'1',metadata:{size:18}},{name:'0',metadata:{size:partSize}}]};
+    },
+    async createSignedUrls(paths,seconds) {
+      assert.deepEqual(paths,[pathFor(row,0),pathFor(row,1)]);
+      assert.equal(seconds,300);
+      return {data:paths.slice().reverse().map(path=>({path,signedUrl:'https://storage.test/'+path}))};
+    },
+  };
+  assert.equal(await verifyParts(storage,row),2);
+  assert.deepEqual((await signedParts(storage,row)).urls,[0,1].map(index=>'https://storage.test/'+pathFor(row,index)));
+  await assert.rejects(verifyParts({list:async()=>({data:[]})},row),/audio_parts_missing/);
+  assert.equal(await signedParts(storage,{...row,audio_parts:null}),null);
+});
+
+test('Server queue saves the transcript before any provider cleanup', async () => {
+  const {processOne}=await import('../supabase/functions/crm-negotiation-training-v1/recordings.mjs');
+  const row={id:'record',version:1,job_id:'provider-record',audio_state:'queued',
+    audio_parts:null,scribe_failures:0,next_poll_at:'1970-01-01',busy_until:'1970-01-01'};
+  const patches=[];
+  const query={
+    eq(){return this;},lte(){return this;},select(){return this;},
+    maybeSingle(){return Promise.resolve({data:{id:row.id}});},
+    then(resolve){return resolve({data:null});},
+  };
+  const svc={from(){return {update(patch){patches.push(patch);return query;}};},storage:{from(){return {};}}};
+  const scribe={
+    status:async()=>({status:'done'}),
+    result:async()=>({segments:[{start:1,text:'Тестовая речь',speaker:'speaker'}]}),
+    remove:async()=>assert.fail('Transcript commit cannot remove the source'),
+  };
+  await processOne(svc,scribe,row);
+  assert.equal(patches[0].version,2);
+  assert.equal(patches[1].audio_state,'ready');
+  assert.equal(patches[1].transcript.length,1);
+  assert.equal(patches[1].job_id,undefined);
+
+  await processOne(svc,{...scribe,audio:async()=>null},{...row,audio_state:'ready'});
+  assert.equal(patches.at(-1).job_id,undefined);
+});

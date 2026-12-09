@@ -7,7 +7,71 @@ export const criteria = [
 export const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const scores = [2, 1, 0.5];
 
-export function initialReview(value, segments, managerSpeakers, makeId = () => crypto.randomUUID()) {
+const coachingApproach = `Ты Лера, тренер торговых представителей. Покажи, что менеджер сделал хорошо, где мог поступить лучше и что ему сделать первым при следующем контакте. Пройди весь диалог по порядку. Используй подтверждённые роли, расшифровку с временем и только предоставленную историю этой торговой точки. Оценивай действия менеджера. Клиентские реплики служат контекстом. Реплика unknown не доказывает, кто именно говорил. По тексту описывай слова и действия, не утверждай интонацию, намерения, эмоции или перебивания без доказательств.
+
+Выбери основной режим автоматически.
+• deescalation — имеет приоритет при нехватке времени, резком ответе, повторном отказе или просьбе закончить. Найди слова клиента, ответ менеджера и проверь, что менеджер сделал дальше. Отметь такт, если он проявился. При давлении дай короткую фразу для спокойного завершения или переноса только с согласия клиента. При прямом отказе от дальнейших контактов предложи завершить беседу. Если клиент позже сам возвращается к товару, отметь это отдельным фактом с соблюдением хронологии.
+• first_visit — первая встреча. Проверь представление, цель визита, удобство разговора и выяснение важного для клиента. Отметь только явно согласованный следующий контакт. Если карточки нет, сформулируй итог так, чтобы он пригодился после привязки. Если карточка есть, но история недоступна, не утверждай, что клиент новый.
+• repeat_visit — повторный визит. Сверь разговор с предоставленным прошлым визитом и открытыми задачами этой точки. Покажи, что выполнил менеджер, что подтвердил клиент и что осталось открытым. Предложи один следующий шаг, связанный с реальной договорённостью или запросом. В отсутствие истории прямо укажи, чего не удалось сверить.
+
+Вне deescalation следуй visit_context.base_mode. Отличай факт от предположения, интерес к товару от договорённости. Не выдумывай заказ, обещание, дату, цену или наличие. Если информации мало, назови конкретный пробел. Каждую важную оценку привязывай к реальной реплике и времени по её индексу.`;
+
+const briefShape = `
+Верни поле "visit_brief":{"manager_line":0,"client_line":1,"recap":"один подтверждённый факт о ходе разговора","open":"что осталось уточнить или согласовать, либо пустая строка","action":"конкретное первое действие менеджера на следующем контакте с учётом границ клиента","phrase":"короткий пример того, что менеджеру можно сказать"}. Индексы относятся к исходным репликам, manager_line относится к менеджеру, client_line к клиенту. Пример фразы — рекомендация, не цитата из расшифровки.`;
+
+const briefOutput = '\nВерни JSON только с полем visit_brief.';
+export const briefInstruction = coachingApproach + briefShape + briefOutput;
+
+export const initialInstruction = coachingApproach + `
+Верни JSON с ключами mode, boundary_line, summary, strength, criteria, cases, visit_brief. При deescalation в boundary_line укажи индекс реплики клиента, которая обозначила напряжение или границу. В остальных режимах верни null. В summary кратко опиши ход визита, что подтверждено и чего не удалось выяснить. В strength укажи одно наблюдаемое сильное действие менеджера в виде {"line":0,"observation":"что сделал хорошо и почему"} или null при недостатке данных.
+criteria содержит ровно 10 пунктов {"score":2,"line":0,"reason":"основание"} в порядке: контакт, выявление потребности, качество вопросов, знание продукта, коммерческое предложение, преимущества, работа с возражениями, дополнительные продажи, инициатива, следующий шаг. 2 эффективно, 1 частично, 0 при подтверждённой упущенной возможности, null при недостатке данных или неприменимости. line ссылается на реплику менеджера. Сам отказ клиента не ошибка.
+cases содержит от 0 до 3 разных ситуаций по значимости, по одной на эпизод. Для каждого элемента {"kind":"deescalation или sales","line":0,"context_line":1,"issue":"что менеджер мог сделать лучше","reason":"почему этот момент важен","question":"один практический вопрос менеджеру о его действии"}. line — реальная реакция менеджера, context_line — слова клиента или null, если ответ клиента отсутствует. При deescalation первым поставь существенный эпизод реакции на границу клиента. Если менеджер отреагировал уместно, отметь это и не придумывай упущение. Вопрос адресуй сотруднику, не покупателю. Упражнение не раскрывай сразу. Краткую подсказку к визиту заполни сразу, независимо от упражнений.` + briefShape;
+
+export function findClientBoundary(segments, managerSpeakers) {
+  const voices = new Set(managerSpeakers);
+  const signals = segments.flatMap((line, index) => {
+    if (!line.speaker || voices.has(line.speaker)) return [];
+    const words = line.text.toLowerCase();
+    const stop = /(?:^|\s)(?:не хочу (?:говорить|общаться|работать|сотрудничать)|больше не звоните|пожалуйста,? уйдите|отстаньте|уходите|иди(?:те)? (?:отсюда|на хуй|нахуй|нахер|нафиг|к ч[её]рту)|оставьте меня|давайте закончим)(?=$|[\s,.!?])/u;
+    const busy = /(?:^|\s)(не )?(?:очень[- ]очень занят[аы]?|(?:очень|сейчас|правда|сильно) занят[аы]?|нет времени|мне некогда|не могу (?:сейчас )?(?:говорить|разговаривать|общаться))(?=$|[\s,.!?])/u;
+    if (stop.test(words)) return [{index, strength: 2}];
+    const match = busy.exec(words);
+    return match && !match[1] ? [{index, strength: 1}] : [];
+  });
+  const strong = signals.find(signal => signal.strength === 2);
+  const signal = strong ?? (signals.length >= 2 ? signals[1] : signals[0]);
+  if (!signal) return null;
+  const managerIndex = segments.findIndex((line, index) => index > signal.index && voices.has(line.speaker));
+  return {clientIndex: signal.index, managerIndex, stop: !!strong, repeated: signals.length >= 2};
+}
+
+export function visitBrief(value, segments, managerSpeakers) {
+  const voices = new Set(managerSpeakers);
+  const input = value?.visit_brief;
+  const managerLine = Number.isInteger(input?.manager_line) && voices.has(segments[input.manager_line]?.speaker)
+    ? segments[input.manager_line] : null;
+  const candidate = Number.isInteger(input?.client_line) ? segments[input.client_line] : null;
+  const clientLine = candidate?.speaker && !voices.has(candidate.speaker) ? candidate : null;
+  const boundary = findClientBoundary(segments, managerSpeakers);
+  if (boundary) return {
+    recap: boundary.stop ? 'Клиент прямо попросил закончить разговор или отказался продолжать.' :
+      (boundary.repeated ? 'Клиент несколько раз сказал, что занят.' : 'Клиент сказал, что сейчас занят.'),
+    open: boundary.stop ? '' : 'Когда клиенту будет удобно вернуться к разговору.',
+    action: boundary.stop ? 'Признайте отказ и спокойно закончите разговор. Возвращайтесь к теме, только если клиент сам к ней вернётся.' :
+      'Признайте, что клиент занят. Спросите, удобно ли говорить. Если нет, предложите перенести беседу только с его согласия.',
+    phrase: boundary.stop ? 'Понял, спасибо за ваше время. Не буду вас задерживать.' :
+      'Понял, не буду вас задерживать. Хотите, чтобы я вернулся к разговору в другое время?',
+    manager_evidence: segments[boundary.managerIndex] ?? null,
+    client_evidence: segments[boundary.clientIndex],
+  };
+  const recap = clean(input?.recap, 230);
+  const action = clean(input?.action, 260);
+  if (!managerLine || !recap || !action) return null;
+  return {recap, action, open: clean(input.open, 200), phrase: clean(input.phrase, 240),
+    manager_evidence: managerLine, client_evidence: clientLine};
+}
+
+export function initialReview(value, segments, managerSpeakers, makeId = () => crypto.randomUUID(), visitContext = {}) {
   const voices = new Set(managerSpeakers);
   const managerLine = index => Number.isInteger(index) && voices.has(segments[index]?.speaker) ? segments[index] : null;
   const clientLine = index => Number.isInteger(index) && segments[index]?.speaker && !voices.has(segments[index].speaker) ? segments[index] : null;
@@ -18,23 +82,58 @@ export function initialReview(value, segments, managerSpeakers, makeId = () => c
     const score = segment && [0, 1, 2].includes(item.score) ? item.score : null;
     return {name, score, evidence: score === null ? null : segment, reason: score === null ? '' : clean(item?.reason, 280)};
   });
-  const seen = new Set();
-  const cases = (Array.isArray(value?.cases) ? value.cases : []).slice(0, 3).flatMap(item => {
+  const seenQuestions = new Set();
+  const seenEpisodes = new Set();
+  const candidates = Array.isArray(value?.cases) ? value.cases.slice(0, 3) : [];
+  const boundary = findClientBoundary(segments, managerSpeakers);
+  const strongLine = managerLine(value?.strength?.line);
+  const observation = clean(value?.strength?.observation, 280);
+  if (boundary && boundary.managerIndex !== -1) {
+    const existing = candidates.findIndex(item => item?.kind === 'deescalation' &&
+      item.context_line === boundary.clientIndex && managerLine(item.line) &&
+      clean(item.question, 420) && clean(item.issue, 260));
+    if (existing !== -1) candidates.unshift(...candidates.splice(existing, 1));
+    else if (value?.mode !== 'deescalation' || strongLine !== segments[boundary.managerIndex] || !observation) candidates.unshift({
+      line: boundary.managerIndex, context_line: boundary.clientIndex, kind: 'deescalation',
+      issue: 'Реакция менеджера на сигнал клиента, что тот хочет отложить или завершить разговор.',
+      question: 'Что вы могли бы сказать в этот момент, чтобы спокойно отреагировать и не заставлять клиента продолжать разговор?',
+    });
+  } else if (value?.mode === 'deescalation') {
+    const index = candidates.findIndex(item => item?.kind === 'deescalation' && clientLine(item.context_line) && managerLine(item.line));
+    if (index > 0) candidates.unshift(...candidates.splice(index, 1));
+  }
+  const cases = candidates.flatMap(item => {
     const evidence = managerLine(item?.line);
     const question = clean(item?.question, 420);
     const issue = clean(item?.issue, 260);
-    if (!evidence || !question || !issue || seen.has(question)) return [];
-    seen.add(question);
-    return [{id: makeId(), evidence, client_context: clientLine(item?.context_line),
-      issue, question, attempts: [], feedback: '', score: null, plan: null}];
-  });
+    const clientContext = clientLine(item?.context_line);
+    const episode = item?.line + ':' + (clientContext ? item.context_line : '');
+    if (!evidence || !question || !issue || seenQuestions.has(question) || seenEpisodes.has(episode)) return [];
+    seenQuestions.add(question);
+    seenEpisodes.add(episode);
+    return [{id: makeId(), evidence, client_context: clientContext,
+      issue, question, reason: clean(item?.reason, 320), kind: item?.kind === 'deescalation' ? 'deescalation' : 'sales',
+      attempts: [], feedback: '', score: null, plan: null}];
+  }).slice(0, 3);
   const applicable = marked.filter(item => item.score !== null);
-  if (!applicable.length && !cases.length) throw Error('invalid_analysis');
+  const mode = boundary || (value?.mode === 'deescalation' && (clientLine(value.boundary_line) ||
+    cases.some(item => item.kind === 'deescalation' && item.client_context))) ? 'deescalation' :
+    (visitContext.base_mode === 'repeat_visit' ? 'repeat_visit' : 'first_visit');
+  const brief = visitBrief(value, segments, managerSpeakers);
+  const summary = clean(value?.summary, 500);
+  if (!summary && !applicable.length && !cases.length && !brief) throw Error('invalid_analysis');
   return {
-    summary: clean(value.summary, 500),
+    mode,
+    summary,
+    strength: strongLine && observation ? {observation, evidence: strongLine} : null,
     criteria: marked,
     quality: applicable.length ? Math.round(100 * applicable.reduce((sum, x) => sum + x.score, 0) / (2 * applicable.length)) : null,
     cases,
+    visit_brief: brief ?? {
+      recap: 'По расшифровке не хватает подтверждённых деталей для конкретной подсказки.',
+      open: '', action: 'Проверьте реплики и итог визита перед следующим контактом.', phrase: '',
+      manager_evidence: null, client_evidence: null,
+    },
   };
 }
 
@@ -67,6 +166,11 @@ export function applyAnswer(situation, answer, value) {
     return {...situation, attempts, feedback, followup, last_reply: {...lastReply, status:'improve'}};
   }
   if (!hasPlan) {
+    if (situation.kind === 'deescalation' && verdict !== 'accept') {
+      plan.action ||= 'Признайте слова клиента, поблагодарите за время и спокойно закончите беседу. Продолжайте только с его согласия.';
+      plan.result ||= 'Клиент смог завершить разговор или сам согласился продолжить позже.';
+      plan.check ||= 'В CRM отмечено, что разговор завершён или клиент разрешил повторный контакт.';
+    }
     const question = clean(followup || situation.followup || situation.question, 240);
     const issue = clean(situation.issue, 190);
     plan.action ||= verdict === 'accept' ? clean(answer, 420)
