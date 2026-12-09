@@ -31,6 +31,7 @@
   } catch {}
   return label;
  };
+ const rankingResearch = 'https://www.kaggle.com/competitions/21-vek-by-searched-products-ranking';
  const rank = (position,state,depth) => state === 'outside_top120' ? 'Вне первых '+depth
   : state === 'top120' && Number.isFinite(position) ? '№'+position : 'Без измерения';
  const table = (head, cells) => '<div class="tla-scroll"><table><thead><tr>'+head.map(label=>'<th scope="col">'+esc(label)+'</th>').join('')
@@ -44,20 +45,21 @@
   return '<section class="tla-card"><h3>Позиция в поиске 21vek</h3><div class="tla-metrics">'+
    '<div><span>Позиция</span><strong>'+esc(rank(x.position,x.state,x.depth))+'</strong></div>'+
    '<div><span>Запрос парсера</span><strong>'+esc(x.query || '—')+'</strong></div>'+
-   '<div><span>Замеры за 30 дней</span><strong>'+num(stats.exact)+' / '+num(stats.observations)+'</strong></div>'+
-   '<div><span>В первых 60</span><strong>'+num(stats.top60)+'</strong></div>'+
-   '</div><p class="tla-muted">Последний замер '+esc(date(x.observed_at))+' по Минску, глубина до '+num(x.depth)+
-   ' позиций. Замеры без найденной карточки сохраняются отдельно.</p>'+
+   '<div><span>Медиана найденных позиций</span><strong>'+num(stats.median)+'</strong></div>'+
+   '<div><span>В первых 60 за 30 дней</span><strong>'+num(stats.top60)+' из '+num(stats.observations)+'</strong></div>'+
+   '</div><p class="tla-muted">Последний замер '+esc(date(x.observed_at))+' по Минску. За 30 дней карточка найдена в '+num(stats.exact)+
+   ' замерах, вне первых '+num(x.depth)+' — '+num(stats.outside)+'.</p>'+
    (history.length ? '<details><summary>История замеров</summary>'+table(['Дата','Позиция','Цена','В наличии'],history)+'</details>' : '')+'</section>';
  }
  function guide() {
-  return '<section class="tla-card"><h3>Как повысить видимость</h3><div class="tla-guide">'+
-   '<div><h4>Что видно на 21vek</h4><p>В каталоге есть сортировка по популярности и фильтры по характеристикам. Поисковая выдача по запросу и место в каталоге измеряются отдельно.</p>'+
+  return '<section class="tla-card"><h3>Как работает листинг 21vek</h3><div class="tla-guide">'+
+   '<div><h4>Поиск и каталог</h4><p>Парсер измеряет место по конкретному запросу. В каталоге действует отдельная сортировка «Сначала популярные», есть фильтры по характеристикам.</p>'+
    '<p>'+link('https://www.21vek.by/chainsaws/','Каталог цепных пил 21vek')+'</p></div>'+
-   '<div><h4>Что проверить</h4><p>Заполненность характеристик определяет попадание в соответствующие фильтры. Влияние цены, сроков доставки, отзывов и контента на позицию проверяем по истории и после отдельных правок.</p></div>'+
-   '<div><h4>Как замерить результат</h4><p>Фиксируем запрос, город, параметры поиска и позиции сопоставимых товаров. Меняем одну группу параметров, отмечаем дату и сравниваем позицию, заказы и выкупы за одинаковые периоды.</p>'+
+   '<div><h4>Что известно о ранжировании</h4><p>В открытом задании команды поиска 21vek ранжирование строилось на взаимодействиях покупателей с товарами. Формула и веса действующей выдачи публично не подтверждены.</p>'+
+   '<p><a href="'+rankingResearch+'" target="_blank" rel="noopener noreferrer">Задание 21vek на Kaggle</a></p></div>'+
+   '<div><h4>Как проверить влияние правки</h4><p>Сначала сверяем наличие в кабинете и доступность заказа на витрине. Меняем одну группу параметров. Сравниваем позицию по тому же запросу и городу, заказы и выкупы за равные периоды. Дни без остатка учитываем отдельно.</p>'+
    '<p>'+link('https://supply.21vek.by/analytics','Заказы и выкупы в кабинете поставщика')+'</p></div>'+
-   '</div><p class="tla-muted">В публичных материалах 21vek формулу ранжирования и веса факторов не раскрывает.</p></section>';
+   '</div></section>';
  }
  function gallery(evidence,audit) {
   const decisions = new Map((audit?.photos || []).map(x=>[x.number,x]));
@@ -114,10 +116,11 @@
    '<p>SKU '+esc(evidence.sku)+' · '+esc(money(c.price))+' · '+num(c.rating)+' ★</p><p class="tla-muted">Снимок карточки '+esc(date(evidence.raw_at))+'</p></div>'+
    '<button type="button" class="tla-run" data-tla="'+(audit || status==='running' ? 'load' : 'run')+'">'+
    (audit || status==='running' ? 'Обновить отчёт' : 'Запустить анализ карточки')+'</button><p class="tla-status" role="status">'+esc(state)+'</p></header>'+
-   listing(evidence)+plan(audit)+gallery(evidence,audit)+reviews(evidence,audit)+peers(evidence,audit)+guide()+
-   (previous?.audit ? '<details class="tla-card"><summary>Предыдущий отчёт от '+esc(date(previous.finished_at))+'</summary>'+
-    '<p class="tla-muted">Отчёт относится к снимку от '+esc(date(previous.evidence.raw_at))+'.</p>'+
-    plan(previous.audit)+gallery(previous.evidence,previous.audit)+reviews(previous.evidence,previous.audit)+peers(previous.evidence,previous.audit)+'</details>' : '');
+   listing(evidence)+plan(audit)+
+   (previous?.audit ? '<details class="tla-card" open><summary>Последний готовый аудит · '+esc(date(previous.finished_at))+'</summary>'+
+    '<p class="tla-muted">Фото, отзывы и сравнение в этом отчёте относятся к снимку от '+esc(date(previous.evidence.raw_at))+'.</p>'+
+    plan(previous.audit)+gallery(previous.evidence,previous.audit)+reviews(previous.evidence,previous.audit)+peers(previous.evidence,previous.audit)+'</details>' : '')+
+   gallery(evidence,audit)+reviews(evidence,audit)+peers(evidence,audit)+guide();
  }
  async function request(action, sku) {
   const client=typeof db !== 'undefined' ? db : window.db;
@@ -136,7 +139,7 @@
   if (previous) return previous.querySelector('.tla-market');
   panel.innerHTML='<div class="tla-shell"><div class="tla-nav" role="group" aria-label="Конкуренты 21vek">'+
    '<button type="button" data-tla-tab="market" aria-pressed="true">Обзор конкурентов</button>'+
-   '<button type="button" data-tla-tab="listing" aria-pressed="false">Листинг</button></div>'+
+   '<button type="button" data-tla-tab="listing" aria-pressed="false">Листинг 21vek</button></div>'+
    '<div class="tla-market"></div><section class="tla-pane" aria-label="Листинг 21vek" hidden>'+
    '<form class="tla-form"><label>Артикул CRM <input name="sku" maxlength="80" required value="'+pilot+'"></label>'+
    '<button type="submit">Открыть карточку</button></form><div class="tla-result"><div class="tla-pending" role="status">Загружаю карточку…</div></div></section></div>';
