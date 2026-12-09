@@ -9,6 +9,7 @@ const svc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_S
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const subject = "продажи для crm";
+const reportSender = "payushin_ar@resanta.ru";
 
 async function readCut(content: ArrayBuffer, source: Date) {
   // Keep the cell values and shared strings. The date-like 1C money formats
@@ -50,13 +51,14 @@ async function refresh(user: string, pass: string) {
     const mailboxes = await client.list();
     const all = mailboxes.find(box => box.specialUse === "\\All")?.path ?? "INBOX";
     await client.mailboxOpen(all, { readOnly: true });
-    const uids = await client.search({ gmraw: 'newer_than:3d subject:"Продажи для CRM" has:attachment' }, { uid: true });
+    const uids = await client.search({ gmraw: 'newer_than:3d from:' + reportSender + ' subject:"Продажи для CRM" has:attachment' }, { uid: true });
     if (!uids || !uids.length) throw Error("source_message_missing");
     const metadata = await client.fetchAll(uids.slice(-60), { envelope: true, size: true }, { uid: true });
     const eligible = metadata.flatMap(item => {
       const when = item.envelope?.date;
       if (!(when instanceof Date) || !Number.isFinite(+when) || +when > Date.now() + 120000 ||
-          !item.envelope?.subject?.toLowerCase().includes(subject)) return [];
+          !item.envelope?.subject?.toLowerCase().includes(subject) ||
+          !item.envelope.from?.some(from => from.address?.toLowerCase() === reportSender)) return [];
       return [{ uid: item.uid, when, size: item.size ?? 0 }];
     }).sort((a, b) => +b.when - +a.when);
     if (!eligible.length) throw Error("source_metadata_missing");
