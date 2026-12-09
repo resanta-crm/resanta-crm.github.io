@@ -6,7 +6,7 @@
   const audioTypes = {mp3:'audio/mpeg', m4a:'audio/mp4', mp4:'video/mp4', aac:'audio/aac',
     ogg:'audio/ogg', webm:'audio/webm', wav:'audio/wav', flac:'audio/flac'};
   const statuses = {draft:'Черновик', uploading:'Загрузка записи', queued:'Транскрибируется',
-    ready:'Готово к разбору', error:'Ошибка распознавания'};
+    ready:'Готово к разбору', error:'Расшифровка не готова'};
   const errors = {
     pilot_disabled:'Переговоры ещё не подключены в этой сборке.',
     scribe_not_configured:'Транскрибатор не подключён.',
@@ -18,10 +18,15 @@
     busy:'Операция уже выполняется. Повторите через несколько секунд.',
     transcript_too_long:'Диалог слишком длинный для одного разбора.',
     invalid_period:'Проверьте порядок дат. В сводке можно выбрать период до года.',
+    no_speech:'Транскрибатор не распознал речь. Запись можно прослушать.',
+    scribe_job_missing:'Сервис больше не возвращает результат этой записи.',
+    scribe_failed:'Сервис не смог расшифровать разговор. Можно повторить.',
+    audio_parts_missing:'Запись загрузилась не полностью. Повторите отправку.',
+    audio_storage_unavailable:'Хранилище записи временно недоступно. Повторите попытку.',
     task_details_required:'Сначала привяжите карточку клиента и укажите срок.',
   };
   let userId, tab = 'history', listPage = 0, layout = 0, pollTimer, selectedId;
-  let capture;
+  let capture, playback;
   let pendingClient;
   let people = [];
   let historyFilter = {};
@@ -202,7 +207,13 @@
     el.append(node('h3', title));
     return el;
   }
+  function releasePlayback() {
+    playback?.audio.pause?.();
+    if (playback?.objectUrl) URL.revokeObjectURL(playback.objectUrl);
+    playback = null;
+  }
   function render(focusTarget) {
+    releasePlayback();
     const ticket = ++layout;
     clearTimeout(pollTimer);
     page.replaceChildren();
@@ -392,7 +403,12 @@
   }
   function chooseSpeaker(id, lines, labels, box, message, ticket, previous = []) {
     if (!labels.size) {
-      message.textContent = 'Транскрибатор не смог разделить голоса. Проверьте расшифровку.';
+      message.textContent='Голоса не разделены. Можно разобрать разговор целиком.';
+      const summary=button('Получить рекомендации ИИ',() => operation(summary,message,async () => {
+        await api({action:'analyse',id,summary_only:true});
+        if (ticket===layout) render('summary');
+      },'ИИ готовит рекомендации…'),true);
+      box.append(summary);
       return;
     }
     const choices = node('fieldset', undefined, 'nt-speaker-choices');
@@ -433,6 +449,54 @@
     choices.append(cards, analyse, progress);
     box.append(choices);
   }
+  function showPlayback(box,id,ticket) {
+    const message = status();
+    const start = button('Прослушать запись', () => operation(start,message,async () => {
+      const {audio} = await api({action:'playback',id});
+      if (!audio?.urls?.length || ticket !== layout || !page.classList.contains('active')) return;
+      const urls=audio.urls.map(value => {
+        const url=new URL(value);
+        if (url.origin!==new URL(SUPABASE_URL).origin || !url.pathname.startsWith('/storage/v1/object/sign/')) {
+          throw Error('audio_storage_unavailable');
+        }
+        return url.href;
+      });
+      const player=node('audio',undefined,'nt-audio');
+      let objectUrl;
+      if (urls.length===1) player.src=urls[0];
+      else {
+        const pieces=[];
+        for (const url of urls) {
+          if (ticket!==layout || !page.classList.contains('active')) return;
+          const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(60_000)});
+          if (!response.ok) throw Error('audio_storage_unavailable');
+          pieces.push(await response.blob());
+        }
+        const original=new Blob(pieces,{type:audio.type});
+        if (original.size!==audio.size) throw Error('audio_parts_missing');
+        if (ticket!==layout || !page.classList.contains('active')) return;
+        objectUrl=URL.createObjectURL(original);
+        player.src=objectUrl;
+      }
+      releasePlayback();
+      playback={audio:player,objectUrl};
+      player.controls=true;
+      player.preload='metadata';
+      player.setAttribute('aria-label','Запись переговоров');
+      player.addEventListener('error',() => {
+        if (playback?.audio===player) releasePlayback();
+        player.remove();
+        start.hidden=false;
+        message.textContent='Не удалось воспроизвести запись. Откройте её снова.';
+      });
+      box.insertBefore(player,message);
+      start.hidden=true;
+      message.textContent='';
+      player.play?.()?.catch(() => {});
+    },'Открываем аудио…'),true);
+    box.append(start,message);
+  }
+
   async function renderDetail(ticket,id,focusTarget) {
     const box = card('Запись переговоров'), message = status();
     page.append(button('К истории',() => {selectedId = null; render();}), box);
@@ -444,22 +508,42 @@
       box.insertBefore(node('p',[stamp(row.created_at),row.city,row.address].filter(Boolean).join(' · '),'nt-muted'),message);
       message.textContent = statuses[row.audio_state] || '';
       const owner = row.owner_id === currentUser?.id;
-      if (owner && ['draft','error','uploading'].includes(row.audio_state)) {
+      if (row.audio_available) showPlayback(box,id,ticket);
+      else if (row.audio_state==='ready') {
+        box.append(node('p','Аудио пока недоступно. Расшифровка сохранена.','nt-muted'));
+        if (owner) box.append(button('Приложить исходную запись',() =>
+          begin({id:row.id,prospect_name:row.prospect_name,attachOnly:true})));
+      }
+      if (owner && ['draft','uploading','error'].includes(row.audio_state) && !row.audio_available) {
         box.append(button('Записать разговор',() => begin({id:row.id,prospect_name:row.prospect_name}),true));
       }
       if (row.visit_id) box.append(node('p','Привязано к визиту','nt-muted'));
       else if (owner && row.client_id) visitLink(row,box);
       if (row.audio_state === 'queued') {
-        message.textContent = 'Запись отправлена. Можно вернуться к ней позже.';
-        pollTimer = setTimeout(async () => {
+        message.textContent = 'Запись обрабатывается. Можно закрыть карточку и вернуться позже.';
+        const poll=async () => {
           if (ticket !== layout || !page.classList.contains('active')) return;
-          try {await api({action:'poll',id});}
-          catch (e) {message.textContent = errorText(e);}
-          if (ticket === layout) render();
-        }, 12_000);
+          try {
+            const {row:updated}=await api({action:'get',id});
+            if (ticket!==layout || !page.classList.contains('active')) return;
+            if (updated.audio_state!==row.audio_state && (playback?.audio?.paused ?? true)) {
+              render();
+              return;
+            }
+          } catch (e) {message.textContent=errorText(e);}
+          if (ticket===layout) pollTimer=setTimeout(poll,15_000);
+        };
+        pollTimer=setTimeout(poll,15_000);
       }
-      if (row.audio_state === 'ready' || row.audio_state === 'error') {
-        api({action:'poll',id}).catch(() => {});
+      if (row.audio_state === 'error') {
+        message.textContent=errors[row.processing_error] || 'Не удалось получить расшифровку.';
+        if (owner && row.audio_available) {
+          const retry=button('Повторить расшифровку',() => operation(retry,message,async () => {
+            await api({action:'retry_transcript',id});
+            if (ticket===layout) render();
+          }));
+          box.append(retry);
+        }
       }
       const canRefresh = owner && row.review && (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
         row.review.cases.every(item => item.score === null && !item.task_id);
@@ -514,6 +598,14 @@
   }
   function renderReview(row,box,owner) {
     const review = row.review;
+    if (review.summary_only) {
+      const heading=node('h4','Рекомендации по переговорам');
+      heading.dataset.ntFocus='summary';
+      const items=node('ul');
+      for (const item of review.advice || []) items.append(node('li',item));
+      box.append(heading,node('p',review.summary),items);
+      return;
+    }
     const brief = review.visit_brief;
     if (brief || (owner && row.manager_speaker && row.audio_state === 'ready')) {
       const panel = card('К следующему визиту');
@@ -674,13 +766,30 @@
   }
 
   function begin(context) {
-    if (!permitted() || capture) return;
+    if (!permitted()) return;
+    if (capture) {
+      dialog.querySelector('[data-nt-stop]')?.focus();
+      return;
+    }
     const state = {owner:currentUser.id, context, file:null, busy:false, android:androidRecorder()};
     capture = state;
-    dialog.replaceChildren(node('h3','Записать разговор'), node('p',context.prospect_name || 'Выбранная торговая точка'));
+    delete dialog.dataset.docked;
+    dialog.replaceChildren(node('h3',context.attachOnly?'Приложить исходную запись':'Записать разговор'), node('p',context.prospect_name || 'Выбранная торговая точка'));
     const consent = input('checkbox');
     const file = input('file'); file.accept = 'audio/*,.m4a,.webm,.mp4';
     const message = status();
+    const visitModal=context.visitForm==='quick'?'modal-quick-visit':context.visitForm==='visit'?'modal-visit':null;
+    function dock() {
+      dialog.dataset.docked='true';
+      if (visitModal) document.getElementById(visitModal)?.classList.remove('open');
+    }
+    const returnToVisit=button('Визит',() => {
+      if (visitModal && !state.visitId &&
+          document.getElementById(visitContext[context.visitForm].client)?.value===context.client_id) {
+        document.getElementById(visitModal)?.classList.add('open');
+      }
+    });
+    returnToVisit.hidden=!visitModal;
     const settings = button('Открыть разрешения Android', async () => {
       try { await state.android.openSettings(); }
       catch { message.textContent = 'Откройте настройки «Ресанта CRM» и проверьте разрешение на микрофон.'; }
@@ -735,6 +844,7 @@
             file.disabled = false;
             consent.disabled = false;
             if (state.sendOnStop && recording.size && !interrupted && !state.suspended) send.click();
+            if (interrupted || !recording.size || state.suspended) delete dialog.dataset.docked;
             state.sendOnStop = false;
           });
         if (!state.recorder) {
@@ -742,7 +852,8 @@
           return;
         }
         record.textContent = 'Остановить и отправить';
-        message.textContent = 'Идёт запись. Оставьте эту вкладку открытой.';
+        message.textContent = 'Идёт запись';
+        dock();
       } catch (error) {
         if (capture === state && !state.suspended) message.textContent = microphoneError(error);
       } finally {
@@ -777,12 +888,14 @@
           await state.android.start({session:state.androidSession});
           if (capture === state && !state.suspended && state.androidSession) {
             record.textContent = 'Остановить и отправить';
-            message.textContent = 'Идёт запись. Оставьте CRM открытой.';
+            message.textContent = 'Идёт запись';
+            dock();
             return;
           }
         }
       } catch (error) {
         if (capture === state && !state.suspended) {
+          delete dialog.dataset.docked;
           settings.hidden = error.code !== 'microphone_denied';
           message.textContent = error.code === 'microphone_denied'
             ? 'Android не разрешил запись для «Ресанта CRM». Откройте разрешения приложения или выберите готовый аудиофайл.'
@@ -805,12 +918,13 @@
       send.disabled = !state.file?.size;
       message.textContent = state.file ? 'Аудиофайл выбран.' : '';
     });
+    record.dataset.ntStop='true';
     const close = button('Закрыть',() => {
       if (state.busy || state.androidSession || state.recorder?.state === 'recording') return;
       if (state.file?.size && !state.sent && !confirm('Закрыть без отправки записи?')) return;
       dialog.close();
     });
-    const send = button('Отправить на расшифровку',() => operation(send,message,async () => {
+    const send = button(context.attachOnly?'Сохранить аудио':'Отправить на расшифровку',() => operation(send,message,async () => {
       if (!state.file?.size || !consent.checked) {message.textContent = 'Выберите запись и подтвердите согласие участников.'; return;}
       if (state.file.size > 160 * 1024 * 1024) {message.textContent = 'Запись больше 160 МБ. Выберите файл меньшего размера.'; return;}
       const ext = state.file.name?.toLowerCase().split('.').pop();
@@ -821,7 +935,7 @@
       try {
         const id = (state.id ||= context.id || crypto.randomUUID());
         if (!context.id) await api({...context,action:'create',id});
-        const meta = await api({action:'start',id,type,size:state.file.size,permission:true});
+        const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly});
         const count = Math.ceil(state.file.size / meta.partSize);
         for (let index = 0; index < count; index++) {
           message.textContent = 'Загрузка · ' + (index + 1) + ' из ' + count;
@@ -832,12 +946,20 @@
         state.sent = true;
         dialog.close();
         if (context.visitForm) {
-          visitLinks.set(context.visitForm,{id,client:context.client_id,owner:state.owner});
-          const notice = document.getElementById('nt-' + context.visitForm + '-notice');
-          notice.textContent = 'Запись отправлена. Сохраните визит, чтобы связать его с переговорами.';
-        } else {
+          if (state.visitId) {
+            try {await api({action:'link_visit',id,visit_id:state.visitId});}
+            catch { /* Available from the recording card if the link needs retry. */ }
+          } else {
+            visitLinks.set(context.visitForm,{id,client:context.client_id,owner:state.owner});
+            const notice = document.getElementById('nt-' + context.visitForm + '-notice');
+            notice.textContent = 'Запись сохранена. Сохраните визит, чтобы связать его с переговорами.';
+          }
+        } else if (page.classList.contains('active')) {
           tab = 'history'; selectedId = id; render();
         }
+      } catch (error) {
+        delete dialog.dataset.docked;
+        throw error;
       } finally {
         state.busy = false; file.disabled = false; close.disabled = false;
         record.disabled = false;
@@ -847,13 +969,19 @@
     consent.classList.add('nt-check');
     const agreement = node('label',undefined,'nt-agreement');
     agreement.append(consent,node('span','Участники согласились на запись и её разбор'));
-    dialog.append(agreement,group(record,settings),field('Или выберите аудиофайл',file),message,group(close,send));
-    dialog.showModal();
+    const primary=group(record,returnToVisit,settings);
+    primary.hidden=!!context.attachOnly;
+    primary.classList.add('nt-record-actions');
+    const options=group(close,send);
+    options.classList.add('nt-record-options');
+    dialog.append(agreement,primary,field('Или выберите аудиофайл',file),message,options);
+    dialog.show();
   }
   dialog.addEventListener('cancel',event => event.preventDefault());
   dialog.addEventListener('close',() => {
     const finished = capture;
     capture = null;
+    delete dialog.dataset.docked;
     void discardAndroidRecording(finished);
     if (finished?.recorder?.state === 'recording') finished.recorder.stop();
     finished?.stream?.getTracks().forEach(track => track.stop());
@@ -892,6 +1020,11 @@
       route_plan_id:form === 'quick' ? qvRoutePlanId : null, visitForm:form});
   }
   window.addEventListener('resanta-negotiation-visit-saved',async ({detail}) => {
+    const state=capture;
+    if (state && state.context.visitForm===detail?.form && detail.visit?.id &&
+        state.context.client_id===detail.visit.client_id && state.owner===currentUser?.id) {
+      state.visitId=detail.visit.id;
+    }
     const draft = visitLinks.get(detail?.form);
     if (!draft || !detail.visit?.id || draft.client !== detail.visit.client_id || draft.owner !== currentUser?.id) return;
     try {
@@ -916,9 +1049,13 @@
     const visible = permitted();
     for (const el of document.querySelectorAll('[data-nt-entry]')) el.hidden = !visible;
     const next = visible ? currentUser.id : null;
-    if (next === userId) return;
+    if (next === userId) {
+      if (!page.classList.contains('active')) releasePlayback();
+      return;
+    }
     userId = next; ++layout;
     clearTimeout(pollTimer);
+    releasePlayback();
     visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {};
     const point = document.getElementById('nt-client-point');
     if (point) {point.hidden = true; point.replaceChildren();}
