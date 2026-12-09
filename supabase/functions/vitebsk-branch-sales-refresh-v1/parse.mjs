@@ -8,7 +8,7 @@ const localDay = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Minsk', date
 function money(value) {
   const text = String(value ?? '').trim().replace(/[\s\u00a0]/g, '').replace(',', '.');
   if (!text) return 0;
-  if (!/^[+-]?\d+(?:\.\d+)?$/.test(text)) throw Error('report_bad_amount');
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) throw Error('report_bad_amount');
   const number = Number(text);
   if (!Number.isFinite(number)) throw Error('report_bad_amount');
   return number;
