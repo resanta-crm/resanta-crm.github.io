@@ -4,7 +4,7 @@
  */
 (function(){
 'use strict';
-const V='v23.6.416-card-ordinal',TTL=30000;
+const V='v23.6.417-market-search-order',TTL=30000;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218?.version===V)return;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218){try{delete window.RESANTA_TRIOVIST_COMPETITORS_V236218}catch(_){try{window.RESANTA_TRIOVIST_COMPETITORS_V236218=null}catch(__){}}}
 let flight=null,last=null,lastAt=0,
@@ -2967,19 +2967,19 @@ function cardFacts(r,l,days,priceDays,open){
   '<summary aria-label="Подробности проверки, листинга и цен"><span aria-hidden="true">✱</span> Подробности</summary>'+
   '<dl>'+fields.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+E(label)+'</dt><dd>'+E(value)+'</dd></div>').join('')+'</dl>'+(r.__detailLoaded?details(r,l):lazyDetails(r))+'</details>';
 }
-function cardOrdinalHtml(ordinal){
- return '<span class="tm224-card-ordinal">Карточка '+ordinal+'</span>';
-}
-function rowHtml(r,ownMap,days,priceDays,ordinal,openFacts=false){
+function rowHtml(r,ownMap,days,priceDays,openFacts=false,snapshotRank=null){
  const state=analysisState(r),gap=state==='confirmed_gap',incomplete=state==='insufficient_data',noOwn=!r?.our_sku;
  const [sl,sc]=rowStatus(r),pt=competitorPriceTrend(r,priceDays);
+ const liveRank=competitorRank(r),differs=snapshotRank!==null&&livePosition(r)!==snapshotRank;
+ const rank=differs?{rank:'№'+snapshotRank}:liveRank;
+ const latest=differs&&r.__positionWatch?'<span>Мониторинг '+E(dt(r.__positionWatch.observed_at))+'</span>'+rankHtml(liveRank):'';
  const lp=(gap||noOwn)?null:ownMap.get(listingKey(r.scope_key,r.our_sku));
  const mrc=mrcMovement(r);
  const verdict=r.is_main_competitor===false?sl:
   state==='analog_found'&&r.status==='ours_stronger'?'↑ Мы сильнее':
   state==='analog_found'&&r.status==='competitor_stronger'?'↓ Конкурент сильнее':sl;
  return '<div class="tm224-row '+(gap?'gap':incomplete?'incomplete':'')+'" data-tm224-product="'+E(r.product_key||'')+'"><div class="tm224-main">'
-  +'<div>'+cardOrdinalHtml(ordinal)+'<small>Позиция 21vek</small>'+rankHtml(competitorRank(r))+'</div>'
+  +'<div><small>Позиция 21vek</small>'+rankHtml(rank)+latest+'</div>'
   +'<div><small>Конкурент</small><b>'+E(r.brand||'—')+'</b>'+competitorBadge(r)+'<span>'+productLink(r.model||r.brand||'—',r.product_url)+'</span></div>'
   +(gap?'<div class="tm224-gapbox"><small>Наша матрица</small><b>⚠ Подтверждённый пробел ассортимента</b><span>лучшее совпадение '+pct(r.best_similarity).replace('+','')+'</span></div>'
     :noOwn?'<div class="tm224-gapbox"><small>Наша матрица</small><b>Технический аналог по подтверждённым данным не найден</b></div>'
@@ -3040,10 +3040,10 @@ function reviewDetails(r,l,open){
   ' data-scope="'+E(r.scope_key)+'" data-product="'+E(r.product_key)+'"'+(open?' open':'')+'><summary>Что сверить по товару</summary>'+
   '<div class="tm224-review-evidence" data-detail-body>'+(r.__detailLoaded?reviewEvidence(r,l):'<p role="status">Загружаю характеристики…</p>')+'</div></details>';
 }
-function priorityReviewRow(r,listing,ordinal,open){
+function priorityReviewRow(r,listing,open){
  const l=r.our_sku?listing.get(listingKey(r.scope_key,r.our_sku)):null;
  return '<article class="tm224-row tm224-review-row" data-tm224-product="'+E(r.product_key||'')+'">'+
-  '<div class="tm224-review-product"><div>'+cardOrdinalHtml(ordinal)+'<b>'+E(reviewModel(r))+'</b>'+
+  '<div class="tm224-review-product"><div><b>'+E(reviewModel(r))+'</b>'+
   '<div class="tm224-note">Позиция 21vek</div>'+rankHtml(competitorRank(r))+
   '<div class="tm224-note">'+E(reviewRankAndPrice(r))+'</div>'+
   '<div class="tm224-note">'+(r.our_sku?'Наш кандидат · '+E(r.our_sku)+' '+E(r.our_product_name||''):'Наш кандидат в снимке не указан')+'</div>'+
@@ -3125,7 +3125,7 @@ function css(){
  .tm224-workspace :is(.tm224-main,.tm224-sku-competitor) b,.tm224-workspace .tm224-sku-head b{font-size:15px}
  .tm224-workspace :is(.tm224-main,.tm224-sku-competitor) span,.tm224-workspace .tm224-sku-head span{font-size:13px;color:var(--sub)}
  .tm224-workspace :is(.tm224-main,.tm224-sku-competitor) a{font-size:13px;color:var(--a)}
- .tm224-workspace :is(.tm224-main,.tm224-review-product) .tm224-card-ordinal{display:block;width:fit-content;margin:0 0 5px;padding:2px 6px;border-radius:4px;background:var(--bg);color:var(--text);font-size:11px;font-weight:650}
+ .tm224-workspace .tm224-ranked-gap{padding:9px 11px;color:var(--sub);font-size:13px}
  .tm224-workspace :is(.tm224-brand,.tm224-own-summary,.tm224-comp-pos-history,.tm224-compare span,.tm224-ab,.tm224-conv-table table,.tm224-ref,.tm224-rec,.tm224-listing-history,.tm224-market-note){font-size:13px}
  .tm224-workspace .tm224-details summary{font-size:14px;color:var(--a);font-weight:650}
  .tm224-workspace .tm224-main-badge,.tm224-workspace .tm224-market-badge{font-size:11px!important;max-width:100%}
@@ -3161,12 +3161,12 @@ function css(){
  #tr14-panel.tx7-hide-competitors [data-tm224-rows]{display:block!important}
  `;document.head.appendChild(s);
 }
-function ourSkuCardHtml(key,rows,ownMap,days,priceDays,openFacts,firstOrdinal){
+function ourSkuCardHtml(key,rows,ownMap,days,priceDays,openFacts){
  const isGap=key==='__gap__',isIncomplete=key==='__incomplete__',first=rows[0]||{};
  const lp=!isGap&&!isIncomplete?ownMap.get(listingKey(first.scope_key,key)):null;
  const title=isGap?'Нет нашего аналога / пробел':isIncomplete?'Недостаточно данных':key;
  const name=first.our_product_name||lp?.product_name||'';
- const items=rows.map((r,index)=>rowHtml(r,ownMap,days,priceDays,firstOrdinal+index,openFacts.has(detailKey(r.scope_key,r.product_key)))).join('');
+ const items=rows.map(r=>rowHtml(r,ownMap,days,priceDays,openFacts.has(detailKey(r.scope_key,r.product_key)))).join('');
  return '<div class="tm224-sku-group '+(isGap?'gap':isIncomplete?'incomplete':'')+'"><div class="tm224-sku-head"><div><b>'+E(title)+'</b>'+
   (name?'<span>'+productLink(name,first.our_product_url||lp?.product_url)+'</span>':'')+'</div><div><b>'+E(rows.length)+'</b><span>конкурентов</span></div></div><div class="tm224-sku-list">'+items+'</div></div>';
 }
@@ -3294,6 +3294,41 @@ function updateFilterChips(panel){
  holder.hidden=!chips.length;
 }
 
+function rankedProductHtml(hit,listing,observedAt){
+ const name=hit.product_name||hit.brand||'Товар 21vek';
+ const sameCapture=listing&&Date.parse(listing.observed_at)===Date.parse(observedAt)&&N(listing.position)===hit.position;
+ const rank=sameCapture?ownRank(listing):{rank:'№'+hit.position};
+ return '<div class="tm224-row"><div class="tm224-main">'+
+  '<div><small>Позиция 21vek</small>'+rankHtml(rank)+'</div>'+
+  '<div><small>'+(hit.sku?'Наш товар':'Конкурент')+'</small><b>'+productLink(name,hit.product_url)+'</b></div>'+
+  (hit.sku?'<div><small>Наш SKU</small><b>'+E(hit.sku)+'</b></div>':'<div></div>')+
+  '<div><small>Цена 21vek</small><b>'+money(hit.current_price)+'</b></div>'+
+  '</div></div>';
+}
+function rankedGapHtml(first,last){
+ const label=first===last?'№'+first:'№'+first+'–№'+last;
+ return '<div class="tm224-ranked-gap">'+label+' · в снимке нет данных о товаре</div>';
+}
+function rankedListingHtml(snapshot,scope,rows,ownMap,days,priceDays,openFacts){
+ const byProduct=new Map(rows.map(r=>[String(r.product_key),r]));
+ const parts=[];
+ let next=1;
+ for(const hit of snapshot.rows){
+  const rank=N(hit.position);
+  if(!Number.isInteger(rank)||rank<next||rank>120)continue;
+  if(rank>next)parts.push(rankedGapHtml(next,rank-1));
+  next=rank+1;
+  const comparison=byProduct.get(String(hit.product_key));
+  if(comparison){
+   parts.push(rowHtml(comparison,ownMap,days,priceDays,openFacts.has(detailKey(scope,hit.product_key)),rank));
+  }else if(hit.sku||hit.product_key){
+   parts.push(rankedProductHtml({...hit,position:rank},ownMap.get(listingKey(scope,hit.sku)),snapshot.observed_at));
+  }else{
+   parts.push(rankedGapHtml(rank,rank));
+  }
+ }
+ return parts.join('');
+}
 function applyFilters(panel,d,listing){
  const scope=panel.querySelector('[data-f-scope]')?.value||'',brand=panel.querySelector('[data-f-brand]')?.value||'',status=panel.querySelector('[data-f-status]')?.value||'',sku=panel.querySelector('[data-f-sku]')?.value||'';
  const competitorKind=panel.querySelector('[data-f-competitor-kind]')?.value||'all',analysis=panel.querySelector('[data-f-analysis-state]')?.value||'',view=panel.querySelector('[data-f-view]')?.value||'market';
@@ -3330,6 +3365,7 @@ function applyFilters(panel,d,listing){
  const visibleKeys=new Set(visibleScopes.map(meta=>String(meta.scope_key)));
  panel.querySelectorAll('[data-scope-card]').forEach(x=>x.hidden=!visibleKeys.has(x.getAttribute('data-scope-card')));
  const review=scope&&view==='market'&&(analysis==='confirmed_gap'||analysis==='insufficient_data');
+ const fullListing=view==='market'&&!analysis&&!brand&&!status&&!sku&&!trend&&!priceTrend&&competitorKind==='all'&&!top10&&!gaps&&!mrc;
  const reviewRows=review?reviewOrder(rows):currentRankOrder(rows);
  const results=panel.querySelector('.tm224-results');
  results.hidden=!scope;
@@ -3345,6 +3381,8 @@ function applyFilters(panel,d,listing){
   '</p><p>Начните с первых пяти по месту в выдаче. Это порядок проверки по снимку 21vek.</p>';
  const holder=panel.querySelector('[data-tm224-rows]');
  const countLine=panel.querySelector('#tm224-results-tip > span');
+ const rankedNote=panel.querySelector('[data-tm224-ranked-note]');
+ rankedNote.hidden=true;
  updateFilterChips(panel);
  uniCompetitorBrief(panel,d,scope,rows,listing,priceDays,review);
  if(!scope){
@@ -3366,19 +3404,24 @@ function applyFilters(panel,d,listing){
    }
    const rank=k=>k==='__gap__'?2:k==='__incomplete__'?1:0;
    const ordered=[...groups.entries()].sort((a,b)=>rank(a[0])-rank(b[0])||String(a[0]).localeCompare(String(b[0]),'ru',{numeric:true}));
-   let firstOrdinal=1;
-   holder.innerHTML=ordered.length?ordered.map(([key,groupRows])=>{
-     const html=ourSkuCardHtml(key,groupRows,ownMap,days,priceDays,openFacts,firstOrdinal);
-     firstOrdinal+=groupRows.length;
-     return html;
-   }).join(''):'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
+   holder.innerHTML=ordered.length?ordered.map(([key,groupRows])=>ourSkuCardHtml(key,groupRows,ownMap,days,priceDays,openFacts)).join(''):'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
    countLine.textContent='Наших групп '+ordered.length+' · конкурентов '+rows.length+' · в подгруппе '+base.length;
+ }else if(fullListing&&d.__rankedSnapshot?.rows?.length){
+   const snapshot=d.__rankedSnapshot;
+   rankedNote.textContent='Выдача 21vek по запросу «'+(snapshot.search_query||activeScope?.search_query||activeScope?.subgroup||'—')+'» · '+dt(snapshot.observed_at)+' · наши товары и конкуренты';
+   rankedNote.hidden=false;
+   holder.innerHTML=rankedListingHtml(snapshot,scope,rows,ownMap,days,priceDays,openFacts);
+   countLine.textContent='Последний общий снимок выдачи. Позиции в мониторинге конкурентов могут обновляться отдельно.';
  }else{
+   if(fullListing&&base.length){
+     rankedNote.textContent='Общий снимок недоступен. Показаны сохранённые позиции конкурентов.';
+     rankedNote.hidden=false;
+   }
    const expanded=new Set([...holder.querySelectorAll('[data-tm224-review-detail][open]')].map(el=>detailKey(el.dataset.scope,el.dataset.product)));
    holder.innerHTML=rows.length
-    ?visible.map((r,index)=>{
-      const key=detailKey(r.scope_key,r.product_key),ordinal=index+1;
-      return review?priorityReviewRow(r,ownMap,ordinal,expanded.has(key)):rowHtml(r,ownMap,days,priceDays,ordinal,openFacts.has(key));
+    ?visible.map(r=>{
+      const key=detailKey(r.scope_key,r.product_key);
+      return review?priorityReviewRow(r,ownMap,expanded.has(key)):rowHtml(r,ownMap,days,priceDays,openFacts.has(key));
     }).join('')+(rows.length>visible.length?'<div class="tm224-more"><button type="button" class="tr14-refresh" data-tm224-more="'+step+'">Показать ещё '+Math.min(step,rows.length-visible.length)+' из '+(rows.length-visible.length)+'</button></div>':'')
     :'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
    countLine.textContent='Показано '+visible.length+' из '+rows.length+' · в подгруппе '+base.length;
@@ -3431,7 +3474,7 @@ function render(panel,d,listing){
   +'<section class="tm224-results" tabindex="-1" hidden><div class="tm224-heading"><h3 data-tm224-result-name>Позиции и сравнение</h3>'+
   marketHelp('tm224-results-tip','Справка по позициям и сравнению',['Карточки выбранной подгруппы.','Слева прежнее место, справа текущее. ↑ означает подъём в выдаче.','Позиция конкурента сравнивается с предыдущим замером, нашего SKU — с выбранным периодом.'])+
   '<button type="button" class="tr14-refresh tm224-review-back" data-tm224-priorities hidden>Все подгруппы</button>'+
-  '</div><div class="tm224-review-note" data-tm224-review-note hidden></div><div data-tm224-rows></div></section>'
+  '</div><p class="tm224-note" data-tm224-ranked-note hidden></p><div class="tm224-review-note" data-tm224-review-note hidden></div><div data-tm224-rows></div></section>'
   +'<details class="tm224-disclosure" data-tm266-container><summary>Разбор изменений с ИИ</summary><section data-tm266 class="tm266" aria-label="Расследования позиций 21vek"></section></details></div>';
  const daySel=panel.querySelector('[data-f-days]');if(daySel)daySel.value=String(pd);
  refreshBrandOptions(panel,{...d,rows});refreshSkuOptions(panel,{...d,rows},listing);
@@ -3511,13 +3554,14 @@ function render(panel,d,listing){
    const directory=panel.querySelector('[data-tm224-directory]');
    if(directory)directory.open=false;
    const current=()=>panel.isConnected&&ticket===scopeEpoch&&panel.querySelector('[data-tm225]')===root&&panel.querySelector('[data-f-scope]')?.value===scope;
-   delete panel.dataset.tm224Limit;d.rows=[];listing=emptyListing(scope,N(panel.querySelector('[data-f-days]')?.value)||7);d.__scopeLoading=scope||null;
+   delete panel.dataset.tm224Limit;d.rows=[];d.__rankedSnapshot=null;listing=emptyListing(scope,N(panel.querySelector('[data-f-days]')?.value)||7);d.__scopeLoading=scope||null;
    refreshBrandOptions(panel,d);refreshSkuOptions(panel,d,listing);applyFilters(panel,d,listing);
    if(!scope){d.__scopeLoading=null;return}
    try{
      const sd=await loadScopeRows(scope,false);
      if(!current())return;
-     d.rows=Array.isArray(sd?.rows)?sd.rows.map(r=>({...r,snapshotPosition:r.position,snapshotPrice:r.competitor_price})):[];d.__scopeLoading=null;
+     d.rows=Array.isArray(sd?.rows)?sd.rows.map(r=>({...r,snapshotPosition:r.position,snapshotPrice:r.competitor_price})):[];
+     d.__rankedSnapshot=sd?.ranked_snapshot||null;d.__scopeLoading=null;
      refreshBrandOptions(panel,d);refreshSkuOptions(panel,d,listing);applyFilters(panel,d,listing);
      if(jump){
        const results=panel.querySelector('.tm224-results');
