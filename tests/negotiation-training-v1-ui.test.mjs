@@ -94,6 +94,13 @@ test('New client sends audio with consent and can link to an existing card witho
   const another = root.querySelector('input[value="SPEAKER_01"]');
   another.setAttribute('checked','');
   another.dispatchEvent(new window.Event('change'));
+  const clientVoice = root.querySelector('input[value="SPEAKER_02"]');
+  clientVoice.setAttribute('checked','');
+  clientVoice.dispatchEvent(new window.Event('change'));
+  assert.equal(analyse.disabled,true);
+  clientVoice.removeAttribute('checked');
+  clientVoice.dispatchEvent(new window.Event('change'));
+  assert.equal(analyse.disabled,false);
   analyse.click();
   await settle();
   assert.deepEqual(requests.find(r => r.action === 'analyse').payload.speakers, ['SPEAKER_03','SPEAKER_01']);
@@ -327,6 +334,7 @@ test('A director can open a private player and read the manager transcript',asyn
     transcript:[{time:1,speaker:'one',text:'Тестовый разговор'}]};
   const link='https://fixture.invalid/storage/v1/object/sign/recordings/0?token=example';
   const actions=[];
+  runInNewContext(readFileSync('assets/crm-workspace-help.js','utf8'),{window,document});
   runInNewContext(source,{
     window,document,currentUser:director,currentProfile:director,navigator:{},URL,URLSearchParams,Intl,AbortSignal,
     MutationObserver:window.MutationObserver,setTimeout,clearTimeout,
@@ -343,7 +351,7 @@ test('A director can open a private player and read the manager transcript',asyn
           result:'Переговоры',recording_id:row.id,forecast:row.visit_followup,
           outcome:{state:'checked',shipped:true,turnover:240,from:'2026-12-10',to:'2026-12-16'}}]});
       if (action==='report') return Response.json({managers:[{id:'manager',name:'Менеджер'}],report:[
-        {id:'manager',name:'Менеджер',recordings:2,ready_to_review:1,reviewed:1,waiting:0,
+        {id:'manager',name:'Менеджер',recordings:2,ready_to_review:1,reviewed:1,waiting:0,audio_pending:1,
           queue:[{id:row.id,name:row.prospect_name,created_at:row.created_at}],
           workbook_mean:4.3,workbook_count:1,workbook_steps:[{name:'Выявление потребностей',count:1,mean:3}]},
       ]});
@@ -353,12 +361,28 @@ test('A director can open a private player and read the manager transcript',asyn
   });
   const click=label=>root.querySelectorAll('button').forEach(button=>{if(button.textContent===label)button.click();});
   const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const help = label => {
+    const hint = root.querySelector(`.crm-workspace-help[data-floating] > summary[aria-label="${label}"]`)?.parentElement;
+    assert(hint, label);
+    assert.equal(hint.hasAttribute('open'), false);
+    return hint.textContent;
+  };
+  const metric = label => {
+    const tile = [...root.querySelectorAll('.nt-metric')].find(item => item.lastElementChild.textContent===label);
+    assert(tile, label);
+    help(label);
+    return tile.querySelector('.nt-metric-top > strong').textContent;
+  };
   window.crmNegotiations.open();
   await settle();
   click('Открыть');
   await settle();
   assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
   assert.match(root.textContent,/К следующему визиту · рекомендация ИИ.*Уточнить потребность/);
+  assert.equal(root.querySelector('.nt-overall-grade').textContent,'— из 5');
+  assert.match(root.querySelector('.nt-assessment > p').textContent,/Оценка недоступна/);
+  assert(root.textContent.indexOf('Оценка по тетради') < root.textContent.indexOf('К следующему визиту'));
+  assert.match(help('Шкала оценки переговоров'),/1 — существенная ошибка.*5 — этап выполнен полно/);
   assert.match(root.textContent,/Ответ клиента по записи не подтверждён/);
   assert.doesNotMatch(root.textContent,/Прозвучало предложение/);
   assert.doesNotMatch(root.textContent,/Запустить разбор|Приложить исходную запись/);
@@ -368,8 +392,13 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.deepEqual(actions,['list','get','playback']);
   click('Эффективность продаж');
   await settle();
-  assert.match(root.textContent,/1 из 2 · 50%Визиты с заказом по отчёту/);
-  assert.match(root.textContent,/1 из 1 сверенных · 100%Визиты с отгрузкой по 1С/);
+  assert.equal(metric('Визиты с клиентами'),'2');
+  assert.equal(metric('Визиты с заказом по отчёту'),'1 из 2 · 50%');
+  assert.equal(metric('Визиты с отгрузкой по 1С'),'1 из 1 сверенных · 100%');
+  assert.equal(metric('Визиты с записью'),'1 из 2');
+  const method=help('Как считать эффективность визитов');
+  assert.match(method,/Заказы берём.*Руководитель может проверить.*Прогноз ИИ по визитам с записью.*Пока нет визитов/);
+  assert.doesNotMatch(root.querySelector('.nt-report').textContent,/Заказы берём|Руководитель может проверить|Пока нет визитов с подтверждённым интересом/);
   assert.match(root.textContent,/Итог визита по отчёту.*Отгрузки клиенту по 1С.*240 BYN/);
   assert.match(root.textContent,/Пока не подтверждён.*На следующем визите.*Уточнить потребность/);
   click('Открыть запись');
@@ -380,7 +409,13 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.match(root.textContent,/Эффективность продаж по визитам/);
   click('Разбор переговоров');
   await settle();
-  assert.match(root.textContent,/Ждут учебного разбора.*4,3 из 5.*Этап для совместной отработки.*Выявление потребностей/);
+  assert.match(help('Как работает разбор переговоров'),/Отметьте голос менеджера.*Руководитель видит/);
+  assert.match(help('Записей переговоров'),/Записей без готовой расшифровки · 1/);
+  assert.equal(metric('Ждут учебного разбора'),'1');
+  assert.equal(metric('Разборы запущены'),'1');
+  assert.equal(metric('Средняя оценка по тетради'),'4,3 из 5');
+  assert.equal(metric('Переговоров ждут ответа'),'0');
+  assert.match(root.textContent,/Этап для совместной отработки.*Выявление потребностей/);
   row.review={criteria:[],cases:[],quality:70,summary:'Оценка действий менеджера',
     workbook:{overall:4.3,scored:3,stages:[
       {name:'Выявление потребностей',score:3,reason:'Вопрос был, уточнения не прозвучали.',
@@ -392,5 +427,6 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.match(root.textContent,/К разбору переговоров.*Учебная запись/);
   assert.match(root.textContent,/Оценка по тетради «Искусство переговоров».*4,3 из 5.*Задать уточняющий вопрос/);
   assert.match(root.textContent,/Менеджер · 0:17 · Какие товары спрашивают?/);
-  assert.match(root.textContent,/Работа с сомнениями и возражениями · Без оценки/);
+  assert.deepEqual([...root.querySelectorAll('.nt-stage-grades li strong')].map(item=>item.textContent),['3 из 5','Без оценки']);
+  assert.equal(root.querySelector('.nt-overall-grade').textContent,'4,3 из 5');
 });

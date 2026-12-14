@@ -211,6 +211,29 @@
     el.append(node('h3', title));
     return el;
   }
+  function workspaceHelp(label, ...paragraphs) {
+    const body = node('div');
+    body.append(...paragraphs.map(text => node('p', text)));
+    if (window.crmWorkspaceHelp) {
+      const wrapper = node('div');
+      wrapper.innerHTML = window.crmWorkspaceHelp(label, body.innerHTML, {floating:true});
+      return wrapper.firstElementChild;
+    }
+    const help = node('details', undefined, 'crm-workspace-help');
+    const toggle = node('summary', '✦');
+    toggle.setAttribute('aria-label', label);
+    const popup = node('div', undefined, 'crm-workspace-help-body');
+    popup.append(node('strong', label), body);
+    help.append(toggle, popup);
+    return help;
+  }
+  function cardHelp(card, label, ...paragraphs) {
+    const help = workspaceHelp(label, ...paragraphs);
+    const heading = node('div', undefined, 'crm-workspace-heading nt-card-heading');
+    heading.append(card.firstElementChild, help);
+    card.prepend(heading);
+    return help.querySelector('.crm-workspace-help-body > div');
+  }
   function releasePlayback() {
     playback?.audio.pause?.();
     if (playback?.objectUrl) URL.revokeObjectURL(playback.objectUrl);
@@ -322,16 +345,19 @@
     render();
   }
 
-  function reportMetric(label, value) {
+  function reportMetric(label, value, ...notes) {
     const metric = node('div', undefined, 'nt-metric');
-    metric.append(node('strong', String(value)), node('span', label, 'nt-muted'));
+    const top = node('div', undefined, 'nt-metric-top');
+    top.append(node('strong', String(value)), workspaceHelp(label, ...notes));
+    metric.append(top, node('span', label, 'nt-muted'));
     return metric;
   }
 
   function renderReport() {
     const box = card('Разбор переговоров');
-    box.append(node('p','Отметьте голос менеджера в расшифровке и запустите разбор. ИИ оценит пять этапов по тетради «Искусство переговоров» и подскажет, что отработать перед следующим визитом.','nt-muted'));
-    box.append(node('p','Руководитель видит, какие записи ждут разбора, где нужен ответ менеджера и какой этап стоит разобрать вместе.','nt-muted'));
+    cardHelp(box, 'Как работает разбор переговоров',
+      'Отметьте голос менеджера в расшифровке и запустите разбор. ИИ оценит пять этапов по тетради «Искусство переговоров» и подскажет, что отработать перед следующим визитом.',
+      'Руководитель видит, какие записи ждут разбора, где нужен ответ менеджера и какой этап стоит разобрать вместе.');
     const today = localDate();
     if (!reportFilter.from) reportFilter = {from:today.slice(0,7) + '-01', to:today};
     const form = node('form');
@@ -351,11 +377,17 @@
         const panel = card(item.name);
         const metrics = node('div', undefined, 'nt-report-metrics');
         metrics.append(
-          reportMetric('Записей переговоров',item.recordings),
-          reportMetric('Ждут учебного разбора',item.ready_to_review),
-          reportMetric('Разборы запущены',item.reviewed),
-          reportMetric('Оценка по тетради',item.workbook_mean==null?'Пока нет оценки':gradeLabel(item.workbook_mean)),
-          reportMetric('Переговоров ждут ответа',item.waiting_records ?? item.waiting),
+          reportMetric('Записей переговоров', item.recordings,
+            'Записи менеджера за выбранный период. Записей без готовой расшифровки · ' + (item.audio_pending ?? 0)),
+          reportMetric('Ждут учебного разбора', item.ready_to_review,
+            'Расшифровка готова, полный разбор ещё не сделан. Доступность оценки по тетради указана в карточке записи.'),
+          reportMetric('Разборы запущены', item.reviewed,
+            'Записи, по которым ИИ уже подготовил полный разбор.'),
+          reportMetric('Средняя оценка по тетради', item.workbook_mean==null?'— из 5':gradeLabel(item.workbook_mean),
+            item.workbook_count ? 'Средняя оценка по записям с итоговым баллом. Оценено записей · ' + item.workbook_count
+              : 'Пока нет записей с итоговым баллом. Для него нужны оценки минимум по трём этапам.'),
+          reportMetric('Переговоров ждут ответа', item.waiting_records ?? item.waiting,
+            'Записи, по которым менеджеру осталось ответить хотя бы на один вопрос учебного разбора.'),
         );
         const details = node('details');
         details.append(node('summary','Ответы и подсказки'),
@@ -364,12 +396,10 @@
           node('p', 'Удачные решения · с первой попытки ' + item.first + ', со второй ' + item.second + ', с третьей ' + item.third),
           node('p', 'Действий ждут задачи · ' + item.to_assign + ' · Задач выполнено · ' + item.done + ' из ' + item.tasks));
         panel.append(metrics);
-        if (item.workbook_count) panel.append(node('p','Средняя оценка по '+item.workbook_count+' разборам.','nt-muted'));
         if (item.workbook_steps?.length) {
           const weakest=item.workbook_steps[0];
           panel.append(labelled('Этап для совместной отработки',weakest.name+' · '+gradeLabel(weakest.mean)+' по '+weakest.count+' разборам'));
         }
-        if (item.audio_pending) panel.append(node('p','Записей без готовой расшифровки · '+item.audio_pending,'nt-muted'));
         if (item.queue?.length) {
           panel.append(node('h4','Записи для разбора'));
           for (const recording of item.queue) {
@@ -388,6 +418,9 @@
 
   function renderEffectiveness(ticket) {
     const box=card('Эффективность продаж по визитам');
+    const notes=cardHelp(box, 'Как считать эффективность визитов',
+      'Заказы берём из отчётов менеджеров. Отгрузки 1С сверяем по карточке клиента и её известным названиям со следующего дня после визита. Сверяем до семи дней, а если следующий визит раньше, то до него. В процент 1С входят только полностью сверенные периоды.',
+      'Руководитель может проверить, чем закончился визит. Менеджер может открыть запись, взять рекомендацию ИИ и сверить результат после визита.');
     const today=localDate();
     if (!effectivenessFilter.from) effectivenessFilter={from:today.slice(0,7)+'-01',to:today};
     const form=node('form'), results=node('div',undefined,'nt-report'), message=status();
@@ -408,18 +441,22 @@
       const metrics=node('div',undefined,'nt-report-metrics');
       const percent=(part,total)=>Number(total)>0?Math.round(100*part/total)+'%':'—';
       metrics.append(
-        reportMetric('Визиты с клиентами',visits),
-        reportMetric('Визиты с заказом по отчёту',orders+' из '+visits+' · '+percent(orders,visits)),
-        reportMetric('Визиты с отгрузкой по 1С',checked?shipped+' из '+checked+' сверенных · '+percent(shipped,checked):'Периоды ещё не сверены'),
-        reportMetric('Визиты с записью',covered+' из '+visits));
+        reportMetric('Визиты с клиентами', visits,
+          'Визиты по выбранному менеджеру и периоду.'),
+        reportMetric('Визиты с заказом по отчёту', orders+' из '+visits+' · '+percent(orders,visits),
+          'Доля визитов, в отчёте по которым менеджер отметил полученный заказ.'),
+        reportMetric('Визиты с отгрузкой по 1С', checked?shipped+' из '+checked+' сверенных · '+percent(shipped,checked):'—',
+          'Доля визитов с последующей отгрузкой по 1С среди визитов с полностью сверенным периодом.',
+          'Полностью сверено · '+checked+' из '+visits+'.'),
+        reportMetric('Визиты с записью', covered+' из '+visits,
+          'Визиты, к которым привязана запись переговоров. Кнопка «С записью» фильтрует список визитов, сохраняя общие показатели.'));
       results.append(metrics);
-      results.append(node('p','Заказы берём из отчётов менеджеров. Отгрузки 1С сверяем по карточке клиента и её известным названиям со следующего дня после визита, до 7 дней или до следующего визита. В процент 1С входят только полностью сверенные периоды.','nt-muted'));
-      results.append(node('p','Руководитель может проверить, чем закончился визит. Менеджер может открыть запись, взять рекомендацию ИИ и сверить результат после визита.','nt-muted'));
-      if (with_forecast) results.append(node('p','Прогноз ИИ по '+with_forecast+' визитам с записью · интерес '+interest+' · следующий контакт согласован '+agreed+' · по остальным исход не подтверждён или клиент отказался.','nt-muted'));
-      else results.append(node('p','Прогноз ИИ появится после разбора записей, привязанных к визитам.','nt-muted'));
-      results.append(node('p',positive_checked
-        ?'Прогноз и факт 1С · отгрузка после '+positive_shipped+' из '+positive_checked+' сверенных визитов с интересом или согласованным шагом.'
-        :'Пока нет визитов с подтверждённым интересом и завершённой сверкой отгрузок.','nt-muted'));
+      notes.append(node('p', with_forecast
+        ? 'Прогноз ИИ по визитам с записью · '+with_forecast+'. Интерес · '+interest+'. Следующий контакт согласован · '+agreed+'. По остальным исход не подтверждён или клиент отказался.'
+        : 'Прогноз ИИ появится после разбора записей, привязанных к визитам.'),
+      node('p', positive_checked
+        ? 'Прогноз и факт 1С · отгрузка после '+positive_shipped+' из '+positive_checked+' сверенных визитов с интересом или согласованным шагом.'
+        : 'Пока нет визитов с подтверждённым интересом или согласованным шагом и завершённой сверкой отгрузок.'));
       const listTabs=group();
       listTabs.classList.add('nt-tabs');
       for (const [only,label] of [[false,'Все визиты'],[true,'С записью']]) {
@@ -519,7 +556,7 @@
     }
     return labels;
   }
-  function chooseSpeaker(id, lines, labels, box, message, ticket, previous = []) {
+  function chooseSpeaker(id, lines, labels, box, message, ticket, owner, previous = []) {
     if (labels.size<2) {
       message.textContent='Ответ клиента по расшифровке пока не подтверждён. Можно разобрать беседу целиком.';
       const summary=button('Получить рекомендации ИИ',() => operation(summary,message,async () => {
@@ -530,8 +567,10 @@
       return;
     }
     const choices = node('fieldset', undefined, 'nt-speaker-choices');
-    choices.append(node('legend', 'Какие реплики ваши?'));
-    const hint = node('p', 'Отметьте группы со своими фразами. Если ваш голос попал в две группы, отметьте обе.', 'nt-muted');
+    choices.id = 'nt-workbook-speakers';
+    choices.tabIndex = -1;
+    choices.append(node('legend', owner ? 'Какие реплики ваши?' : 'Какие реплики принадлежат менеджеру?'));
+    const hint = node('p', 'Отметьте все группы с репликами менеджера. Оставьте хотя бы один голос клиента.', 'nt-muted');
     hint.id = 'nt-speaker-hint';
     choices.setAttribute('aria-describedby', hint.id);
     choices.append(hint);
@@ -539,21 +578,21 @@
     const progress = status();
     const refresh = previous.length > 0;
     const analyse = button(refresh ? 'Обновить разбор' : 'Запустить разбор', () => operation(analyse, progress, async () => {
-      const speakers = [...choices.querySelectorAll('[name="nt-speaker"]:checked')].map(choice => choice.value);
-      if (!speakers.length) return;
       await api({action:'analyse', id, speakers, refresh_review:refresh});
       if (ticket === layout) render('summary');
     }, 'ИИ анализирует реплики менеджера…'), true);
-    analyse.disabled = !refresh;
+    let speakers = previous;
+    const update = () => {
+      speakers = [...choices.querySelectorAll('[name="nt-speaker"]:checked')].map(choice => choice.value);
+      analyse.disabled = !speakers.length || speakers.length === labels.size;
+    };
     for (const [speaker, label] of labels) {
       const option = node('label', undefined, 'nt-speaker');
       const checkbox = input('checkbox');
       checkbox.name = 'nt-speaker';
       checkbox.value = speaker;
       checkbox.checked = previous.includes(speaker);
-      checkbox.addEventListener('change', () => {
-        analyse.disabled = !choices.querySelector('[name="nt-speaker"]:checked');
-      });
+      checkbox.addEventListener('change', update);
       const examples = lines.filter(line => line.speaker === speaker);
       const excerpts = examples.filter(line => line.text.length >= 18).slice(0, 2);
       const heading = node('span', label, 'nt-speaker-name');
@@ -565,6 +604,7 @@
       cards.append(option);
     }
     choices.append(cards, analyse, progress);
+    analyse.disabled = !speakers.length || speakers.length >= labels.size;
     box.append(choices);
   }
   function showPlayback(box,id,ticket) {
@@ -641,6 +681,13 @@
       if (row.audio_state === 'queued') {
         message.textContent = 'Запись обрабатывается. Можно закрыть карточку и вернуться позже.';
       }
+      const labels = speakerLabels(row.transcript || []);
+      const canCoach=owner || currentProfile?.role==='boss';
+      const canRefresh = canCoach && row.review && (row.review.summary_only ||
+        (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
+        row.review.cases.every(item => item.score === null && !item.task_id));
+      const canChoose = canCoach && (!row.review || canRefresh) && row.audio_state === 'ready' && labels.size >= 2;
+      renderWorkbookAssessment(row,box,{canCoach,canChoose,voices:labels.size});
       const guidance=node('div');
       if (row.audio_state==='ready' && row.followup_state) {
         box.append(guidance);
@@ -680,10 +727,6 @@
           box.append(retry);
         }
       }
-      const canCoach=owner || currentProfile?.role==='boss';
-      const canRefresh = canCoach && row.review && (row.review.summary_only ||
-        (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
-        row.review.cases.every(item => item.score === null && !item.task_id));
       if (row.review) {
         message.textContent = '';
         if (canRefresh) {
@@ -694,7 +737,6 @@
         } else renderReview(row, box, owner);
       }
       if (row.transcript?.length) {
-        const labels = speakerLabels(row.transcript);
         if (row.audio_state==='ready' && labels.size<2) {
           const warning=node('div',undefined,'nt-speaker-note');
           warning.append(node('p','Записан один голос или голоса слились. Ответ клиента по тексту не подтверждён.','nt-muted'));
@@ -713,7 +755,7 @@
         if (canCoach && (!row.review || canRefresh) && row.audio_state === 'ready' && (labels.size>=2||!row.followup_state)) {
           message.textContent = '';
           if (canRefresh) box.append(node('p', 'Обновите разбор, чтобы он опирался на реплики менеджера.', 'nt-muted'));
-          chooseSpeaker(id, row.transcript, labels, box, message, ticket,
+          chooseSpeaker(id, row.transcript, labels, box, message, ticket, owner,
             canRefresh ? row.review.manager_speakers || [row.manager_speaker].filter(Boolean) : []);
         }
         const transcript = node('details');
@@ -788,7 +830,6 @@
       box.append(heading,node('p',review.summary),items);
       return;
     }
-    renderWorkbookAssessment(row,box,owner);
     const brief = review.visit_brief;
     if (!row.visit_followup && (brief || (owner && row.manager_speaker && row.audio_state === 'ready'))) {
       const panel = card('К следующему визиту');
@@ -896,26 +937,28 @@
       box.append(panel);
     }
   }
-  function renderWorkbookAssessment(row,box,owner) {
-    const workbook=row.review.workbook;
-    if (!workbook && (!row.manager_speaker || !(owner||currentProfile?.role==='boss'))) return;
+  function renderWorkbookAssessment(row,box,{canCoach,canChoose,voices}) {
+    const workbook=row.review?.workbook;
     const panel=card('Оценка по тетради «Искусство переговоров»');
-    if (!workbook) {
-      const message=status();
-      const score=button('Оценить по тетради',()=>operation(score,message,async()=>{
-        await api({action:'assess_workbook',id:row.id});
-        if (selectedId===row.id) render('summary');
-      },'ИИ оценивает пять этапов…'));
-      panel.append(score,message);
-    } else {
-      panel.append(node('strong',workbook.overall==null?'Для общей оценки нужно минимум 3 этапа':gradeLabel(workbook.overall)),
-        node('p','Оценено этапов '+workbook.scored+' из 5.','nt-muted'));
+    panel.classList.add('nt-assessment');
+    panel.dataset.ntFocus='summary';
+    cardHelp(panel, 'Шкала оценки переговоров',
+      '1 — существенная ошибка. 2 — попытка с существенным пробелом. 3 — базовый приём выполнен. 4 — приём выполнен уверенно, с небольшим пробелом. 5 — этап выполнен полно и уместно.',
+      'ИИ оценивает контакт, выявление потребностей, аргументацию, работу с возражениями и завершение контакта. Балл за этап опирается на реплики из записи. Итог — среднее по оценённым этапам, если их минимум три.');
+    panel.append(node('strong', workbook?.overall==null?'— из 5':gradeLabel(workbook.overall), 'nt-overall-grade'));
+    if (workbook) {
+      panel.append(node('p','Оценено этапов '+workbook.scored+' из 5'+
+        (workbook.overall==null?' · Для итогового балла нужны минимум 3 этапа.':'.'),'nt-muted'));
+      const overview=node('ul',undefined,'nt-stage-grades');
       const steps=node('details');
-      steps.append(node('summary','Пять этапов и реплики из записи'));
-      steps.append(node('p','1 — существенная ошибка, 3 — базовый приём выполнен, 5 — этап выполнен полно. Для оценки нужна подтверждающая реплика.','nt-muted'));
+      steps.append(node('summary','Основания оценки и реплики из записи'));
       for (const stage of workbook.stages) {
+        const score=stage.score==null?'Без оценки':gradeLabel(stage.score);
+        const item=node('li');
+        item.append(node('span',stage.name),node('strong',score,stage.score==null?'nt-muted':undefined));
+        overview.append(item);
         const section=node('div');
-        section.append(node('h4',stage.name+' · '+(stage.score==null?'Без оценки':gradeLabel(stage.score))));
+        section.append(node('h4', stage.name));
         if (stage.evidence) {
           section.append(node('p',stage.reason),node('blockquote',
             'Менеджер · '+timeLabel(stage.evidence.time)+' · '+stage.evidence.text));
@@ -923,11 +966,40 @@
         if (stage.client_evidence) section.append(node('blockquote',
           'Клиент · '+timeLabel(stage.client_evidence.time)+' · '+stage.client_evidence.text));
         if (stage.practice) section.append(labelled('Что улучшить',stage.practice));
+        if (stage.score==null) section.append(node('p','Недостаточно реплик для оценки этапа.','nt-muted'));
         steps.append(section);
       }
+      panel.append(overview);
       const practice=workbook.stages.filter(stage=>stage.score!=null&&stage.practice).sort((a,b)=>a.score-b.score)[0];
       if (practice) panel.append(labelled('Что отработать перед визитом',practice.practice));
       panel.append(steps);
+    } else if (row.audio_state!=='ready' || !row.transcript?.length) {
+      panel.append(node('p','Оценка появится после расшифровки и разбора записи.','nt-muted'));
+    } else if (voices<2) {
+      panel.append(node('p',row.speaker_retry==='queued'
+        ?'Разделяем голоса. Для оценки нужны реплики менеджера и клиента.'
+        :'Оценка недоступна. В расшифровке нужен различимый голос менеджера и клиента.','nt-muted'));
+    } else if (canChoose) {
+      panel.append(node('p','Подтвердите голос менеджера и запустите разбор.','nt-muted'));
+      const choose=node('a','К выбору голоса');
+      choose.href='#nt-workbook-speakers';
+      choose.addEventListener('click',event=>{
+        event.preventDefault();
+        const field=box.querySelector('#nt-workbook-speakers');
+        field?.focus({preventScroll:true});
+        field?.scrollIntoView?.({block:'nearest'});
+      });
+      panel.append(choose);
+    } else if (canCoach && !row.review?.summary_only && row.manager_speaker) {
+      panel.append(node('p','Для этой записи ещё нет оценки по пяти этапам.','nt-muted'));
+      const message=status();
+      const score=button('Оценить по тетради',()=>operation(score,message,async()=>{
+        await api({action:'assess_workbook',id:row.id});
+        if (selectedId===row.id) render('summary');
+      },'ИИ оценивает пять этапов…'),true);
+      panel.append(score,message);
+    } else {
+      panel.append(node('p','Для оценки нужны подтверждённые реплики менеджера и клиента.','nt-muted'));
     }
     box.append(panel);
   }
