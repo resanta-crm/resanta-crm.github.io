@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.56.0';
 import { applyAnswer, briefInstruction, clean, initialInstruction, initialReview, isReportedGap, report, visitBrief } from './coach.mjs';
 import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scribe.mjs';
 import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
-import { followupDialogue, followupInstruction, followupResult, speakerCount } from './followup.mjs';
+import { followupDialogue, followupInstruction, followupResult, reviewedFollowupInstruction, speakerCount } from './followup.mjs';
 
 const table = 'crm_negotiation_training_v1';
 const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
@@ -23,6 +23,7 @@ function outputRow(row: any) {
   const safe = Object.fromEntries(Object.entries(row).filter(([key]) => !privateFields.includes(key)));
   safe.audio_available = !!row.audio_parts;
   safe.followup_stalled = row.followup_state==='working' && row.busy_until<=now();
+  if (row.visit_followup && !row.visit_followup.client_evidence) safe.visit_followup={...row.visit_followup,recap:''};
   if (Array.isArray(row.transcript)) safe.transcript = row.transcript.map(normalizedLine);
   if (row.review) safe.review = {
     ...row.review,
@@ -294,7 +295,7 @@ Deno.serve(async (req: Request) => {
         previous,
         last_review: lastReview && {
           id: lastReview.id, created_at: lastReview.created_at,
-          recap: clean(brief?.recap || followup?.recap || lastReview.review?.summary, 230),
+          recap: clean(brief?.recap || (followup?.client_evidence?followup.recap:'') || lastReview.review?.summary, 230),
           open: clean(brief?.open || followup?.check, 240),
           action: clean(brief?.action || plan?.action || followup?.action, 340),
           phrase: clean(brief?.phrase || followup?.phrase, 240),
@@ -539,12 +540,11 @@ Deno.serve(async (req: Request) => {
           return {review: {...row.review, visit_brief: brief}};
         }
         const visitContext = await coachingContext(row);
-        const value = await coach(svc, actor.id, initialInstruction, {dialogue: payload, visit_context: visitContext}, 2800);
+        const value = await coach(svc, actor.id, initialInstruction+'\n'+reviewedFollowupInstruction,
+          {dialogue: payload, visit_context: visitContext}, 3300);
         const review=initialReview(value, segments, speakers, undefined, visitContext);
-        const previous=row.visit_followup;
-        const evidence=review.visit_brief?.client_evidence;
-        const followup=previous && evidence ? {...previous,client_evidence:evidence} : previous;
-        return {manager_speaker: speakers[0], visit_followup:followup, review: {
+        const followup=followupResult(value.sales_followup,followupDialogue(segments,speakers));
+        return {manager_speaker: speakers[0], ...(followup?{visit_followup:followup,followup_state:'ready'}:{}), review: {
           ...review, manager_speakers: speakers, coach_version: 4,
           ...(replacing ? {previous_review: row.review} : {}),
         }};

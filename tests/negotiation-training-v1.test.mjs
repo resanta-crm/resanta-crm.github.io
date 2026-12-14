@@ -206,6 +206,7 @@ test('A coach forecast cannot attribute a single unidentified voice to the clien
   const single=followupResult(value,followupDialogue([manager],[]));
   assert.equal(single.outlook,'unknown');
   assert.equal(single.client_evidence,null);
+  assert.equal(single.recap,'');
   const two=followupResult({...value,client_line:1},followupDialogue([manager,client],['manager']));
   assert.equal(two.outlook,'agreed_next_step');
   assert.deepEqual(two.client_evidence,{time:2,text:client.text});

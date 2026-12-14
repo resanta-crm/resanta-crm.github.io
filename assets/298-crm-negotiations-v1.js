@@ -689,10 +689,13 @@
     panel.classList.add('nt-next-step');
     if (brief) {
       const reviewed=row.review?.visit_brief;
-      panel.append(labelled('Что сделать',reviewed?.action || brief.action),labelled('Что зафиксировать',brief.check),
-        labelled('Итог визита',reviewed?.recap || brief.recap));
+      panel.append(labelled('Что сделать',reviewed?.action || brief.action),labelled('Что зафиксировать',brief.check));
       const quoted=reviewed?.client_evidence || brief.client_evidence;
-      if (quoted) panel.append(labelled('Клиент · '+timeLabel(quoted.time),quoted.text));
+      if (quoted) {
+        const recap=reviewed?.recap || brief.recap;
+        if (recap) panel.append(labelled('Итог визита',recap));
+        panel.append(labelled('Клиент · '+timeLabel(quoted.time),quoted.text));
+      }
       else panel.append(node('p','Ответ клиента по записи не подтверждён.','nt-muted'));
       const phrase=reviewed?.phrase || brief.phrase;
       if (phrase) panel.append(node('blockquote','Можно сказать · «'+phrase+'»'));

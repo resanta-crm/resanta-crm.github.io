@@ -354,6 +354,7 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
   assert.match(root.textContent,/К следующему визиту · рекомендация ИИ.*Уточнить потребность/);
   assert.match(root.textContent,/Ответ клиента по записи не подтверждён/);
+  assert.doesNotMatch(root.textContent,/Прозвучало предложение/);
   assert.doesNotMatch(root.textContent,/Запустить разбор|Приложить исходную запись/);
   click('Прослушать запись');
   await settle();
