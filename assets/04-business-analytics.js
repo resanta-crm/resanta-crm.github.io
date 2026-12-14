@@ -1592,7 +1592,7 @@ function guardRender(name,page,extra){
   const base=window[name]||globalThis[name];if(typeof base!=='function')return;
   const wrapped=function(){
     if(page==='abc'&&window.RESANTA_ABC360)return base.apply(this,arguments);
-    if((page==='abc'&&window.crmFastAbcCurrentReady?.())||fullHistoryReady())return base.apply(this,arguments);
+    if((page==='abc'&&window.crmFastAbcCurrentReady?.())||(page==='falling'&&window.crmFastFallingCurrentReady?.())||fullHistoryReady())return base.apply(this,arguments);
     const args=arguments;pageStatus(page,'Загружаю аналитику 1С… Можно продолжать работу в других разделах.');
     ensureForPage(page).then(ok=>{if(ok&&currentPage()===page){try{base.apply(this,args);}catch(e){console.warn(VERSION+' render '+page,e);}}});
   };

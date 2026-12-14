@@ -10,6 +10,9 @@ const baseEnsure=window.v22722EnsureHistory;
 const cache=new Map(),pending=new Map(),abcCompiled=new Map();
 let abcRequestVersion=0,lastAbcKey='',lastAbcRows=null;
 let lastAbcScope=null;
+let fallingSnapshot=null;
+let fallingGeneration=0;
+const fallingPending=new Map();
 
 function active(){try{return typeof crmActivePage==='function'?crmActivePage():(document.getElementById('app')?.dataset?.activePage||'')}catch(_){return''}}
 function keyName(v){try{return typeof canonicalSalesClientName==='function'?canonicalSalesClientName(v):String(v||'').toLowerCase().replace(/[^a-zа-я0-9]+/gi,'')}catch(_){return String(v||'').toLowerCase()}}
@@ -240,12 +243,27 @@ function crmClientForSummary(r){
   });
   return matches.length===1?matches[0]:null;
 }
-async function prepareFalling(force=false){
-  const p=fallingPeriod(), pk=p.current.join(',')+'|'+p.previous.join(',');
-  const summary=await cached('fall:summary|'+pk,async()=>{
-    const {data,error}=await db.rpc('crm_falling_summary_v236342',{p_current_months:p.current,p_previous_months:p.previous});
-    if(error)throw error;return data||{};
+function fallingContext(){
+  const p=fallingPeriod(),profile=currentProfile;
+  const manager=profile?.role==='boss'?(document.getElementById('falling-manager')?.value||'all'):(profile?.name||'');
+  let stamp='';
+  try{stamp=String(crmImportStatus('sales')?.last_success_at||'')}catch(_){}
+  const viewer=profile?.id||profile?.email||profile?.name||'';
+  return {p,manager,key:JSON.stringify([viewer,profile?.role,manager,stamp,p.current,p.previous])};
+}
+window.crmFastFallingContextKey=()=>fallingContext().key;
+window.crmFastFallingCurrentReady=()=>fallingSnapshot?.key===fallingContext().key&&fallingSnapshot.rows===allPurchaseHistory;
+
+async function loadFalling({p,manager,key},force,generation){
+  const current=()=>active()==='falling'&&generation===fallingGeneration&&key===fallingContext().key;
+  const args={p_current_months:p.current,p_previous_months:p.previous};
+  const summary=await cached('fall:summary|'+key,async()=>{
+    const {data,error}=await db.rpc('crm_falling_summary_v236342',args);
+    if(error)throw error;
+    if(data?.ok!==true||!Array.isArray(data.rows))throw new Error('Не получена сводка продаж из 1С');
+    return data;
   },force);
+  if(!current())return false;
   const totals=new Map();
   (summary.rows||[]).forEach(r=>{
     const c=crmClientForSummary(r),k=legalKey(c?.name||r.client_name);
@@ -255,20 +273,38 @@ async function prepareFalling(force=false){
   });
   const declining=new Set([...totals].filter(([,x])=>x.prev>0&&x.cur<x.prev-0.005).map(([k])=>k));
   let clients=(allClients||[]).filter(c=>declining.has(legalKey(c.name)));
-  const mgr=currentProfile?.role==='boss'?(document.getElementById('falling-manager')?.value||'all'):(currentProfile?.name||'');
-  if(mgr&&mgr!=='all')clients=clients.filter(c=>c.manager_name===mgr);
+  if(manager!=='all')clients=clients.filter(c=>c.manager_name===manager);
   const ids=[...new Set(clients.map(c=>String(c.id||'')).filter(Boolean))];
   const names=[...new Set(clients.flatMap(c=>{try{return clientNameVariants(c)}catch(_){return[c.name]}}).filter(Boolean))];
-  if(!ids.length&&!names.length){setRows([],'Falling aggregate empty');return true;}
-  const dk='fall:detail|'+pk+'|'+ids.sort().join(',');
-  const detail=await cached(dk,async()=>{
-    const {data,error}=await db.rpc('crm_falling_detail_v236342',{
-      p_current_months:p.current,p_previous_months:p.previous,p_client_ids:ids,p_client_names:names
-    });
-    if(error)throw error;return data||{};
-  },force);
-  setRows(detail.rows||[],'Falling aggregate');
+  const dk='fall:detail|'+key+'|'+JSON.stringify([ids.sort(),names.sort()]);
+  const rows=ids.length||names.length?await cached(dk,async()=>{
+    const {data,error}=await db.rpc('crm_falling_detail_v236342',{...args,p_client_ids:ids,p_client_names:names});
+    if(error)throw error;
+    if(data?.ok!==true||!Array.isArray(data.rows))throw new Error('Не получена детализация продаж из 1С');
+    return data.rows;
+  },force):[];
+  if(!current())return false;
+  if(allPurchaseHistory!==rows)setRows(rows,'Falling aggregate');
+  fallingSnapshot={key,rows,loadedAt:Date.now()};
   return true;
+}
+async function prepareFalling(force=false){
+  if(active()!=='falling')return false;
+  const context=fallingContext(),generation=fallingGeneration;
+  const seen=fallingPending.get(context.key);
+  if(seen){
+    if(!force||seen.force)return seen.promise;
+    // A regular load may use cached data. A manual refresh must still reach 1C data on the server.
+    await seen.promise.catch(()=>false);
+    if(generation!==fallingGeneration||context.key!==fallingContext().key)return false;
+    return prepareFalling(true);
+  }
+  if(!force&&window.crmFastFallingCurrentReady()&&Date.now()-fallingSnapshot.loadedAt<TTL)return true;
+  const promise=loadFalling(context,force,generation).finally(()=>{
+    if(fallingPending.get(context.key)?.promise===promise)fallingPending.delete(context.key);
+  });
+  fallingPending.set(context.key,{promise,force});
+  return promise;
 }
 window.crmFastAnalyticsEnsure=async function(page,force=false){
   if(page==='abc')return prepareAbc(force);
@@ -282,6 +318,6 @@ window.v22722EnsureHistory=async function(options={}){
   if(typeof baseEnsure==='function')return baseEnsure(options);
   return allPurchaseHistory||[];
 };
-window.crmFastAnalyticsInvalidateV236342=function(){cache.clear();pending.clear();abcCompiled.clear();lastAbcKey='';lastAbcRows=null;abcRequestVersion++;};
+window.crmFastAnalyticsInvalidateV236342=function(){cache.clear();pending.clear();abcCompiled.clear();lastAbcKey='';lastAbcRows=null;abcRequestVersion++;fallingSnapshot=null;fallingPending.clear();fallingGeneration++;};
 window.RESANTA_ANALYTICS_AGGREGATES_V236342=Object.freeze({version:V,abcServerAggregate:true,fallingServerAggregate:true,noFullHistoryOnAbc:true,noFullHistoryOnFalling:true,cacheTtlMs:TTL});
 })();

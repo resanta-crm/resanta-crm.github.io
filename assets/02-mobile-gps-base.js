@@ -1283,7 +1283,7 @@ function v20InstallUi(){
   const salesPage=document.getElementById('page-sales');
   if(salesPage&&!document.getElementById('page-falling')){
     salesPage.insertAdjacentHTML('afterend',`<div class="page" id="page-falling">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px"><div><div class="page-title" style="margin-bottom:3px">📉 Падающие клиенты</div><div style="font-size:12px;color:var(--sub)">Сравнение одинаковых календарных периодов текущего и прошлого года. Продажи — с НДС.</div></div><button class="btn-primary" onclick="renderFallingClients()">↻ Пересчитать</button></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px"><div><div class="page-title" style="margin-bottom:3px">📉 Падающие клиенты</div><div style="font-size:12px;color:var(--sub)">Сравнение одинаковых календарных периодов текущего и прошлого года. Продажи — с НДС.</div></div><button class="btn-primary" onclick="if(window.crmRefreshFallingSales)window.crmRefreshFallingSales();else renderFallingClients()">↻ Пересчитать</button></div>
       <div id="falling-freshness"></div>
       <div class="card" style="margin-bottom:12px"><div class="v20-filter-grid">
         <div><label class="form-label">Период</label><select id="falling-period-mode" class="form-input" onchange="v20FallingPeriodChanged()"><option value="ytd_full">С начала года по последний полный месяц</option><option value="ytd_selected">С начала года включая выбранный месяц</option><option value="month">Один выбранный месяц</option></select></div>
@@ -1319,7 +1319,7 @@ function v20DefaultEndMonth(){const months=v20Months();return months.length?mont
 function v20FallingPeriod(){
   const mode=document.getElementById('falling-period-mode')?.value||'ytd_full';
   let end=document.getElementById('falling-end-month')?.value||v20DefaultEndMonth();
-  if(mode==='ytd_full'&&end===TODAY.slice(0,7))end=abcMonthShift(end,-1);
+  if(mode==='ytd_full'&&end>=TODAY.slice(0,7))end=abcMonthShift(TODAY.slice(0,7),-1);
   const start=mode==='month'?end:end.slice(0,4)+'-01';
   const current=v20MonthRange(start,end),previous=current.map(v20MonthMinusYear);
   return {mode,start,end,current,previous,label:(mode==='month'?monthLabel(end):monthLabel(start)+' — '+monthLabel(end)),previousLabel:(mode==='month'?monthLabel(v20MonthMinusYear(end)):monthLabel(v20MonthMinusYear(start))+' — '+monthLabel(v20MonthMinusYear(end)))};

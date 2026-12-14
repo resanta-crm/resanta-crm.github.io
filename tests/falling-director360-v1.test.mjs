@@ -127,7 +127,7 @@ test('director dashboard renders exact KPI values and both years from known clie
  assert.match(html,/Потерянный оборот/);
  assert.match(html,/2,4 тыс./);
  assert.match(html,/Критические клиенты/);
- assert.match(html,/Снижение более 30%/);
+ assert.match(html,/Снижение от 30%/);
  assert.match(html,/янв — окт 2026/);
  assert.match(html,/янв — окт 2025/);
  assert.match(html,/Тестовый Клиент А/);
@@ -187,4 +187,120 @@ test('Falling360 offers only the current client detail and hides the legacy list
  assert.doesNotMatch(f.nodes['falling360-root'].innerHTML,/data-f360-legacy|Раскрыть прежние карточки/);
  assert.match(src,/#page-falling\.f360-installed #falling-list\{display:none\}/);
  assert.equal(f.nodes['falling-list'].innerHTML,'EXISTING CLIENT DETAILS');
+});
+
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('Пересчитать waits for the real summary and details RPCs, then redraws the list and an open card',async()=>{
+ const f=fixture();
+ let repoRows=f.context.allPurchaseHistory;
+ let pendingDetail;
+ const calls=[];
+ const originalRender=f.window.renderFallingClients;
+ // The legacy computation consumes the prepared source, as in the actual page.
+ f.window.renderFallingClients=function(){
+  if(f.window.crmFastFallingCurrentReady()){
+   const client=f.rows[0].client;
+   const now=f.context.allPurchaseHistory.find(x=>x.month==='2026-10-01')?.revenue||0;
+   f.context.v20FallingRows=[{...f.rows[0],client,cur:now,prev:3000,loss:3000-now,pct:(3000-now)/30}];
+  }
+  return originalRender();
+ };
+ f.context.currentProfile.id='director';
+ f.context.crmActivePage=()=> 'falling';
+ f.context.crmImportStatus=()=>({last_success_at:'same-import'});
+ f.context.allClients=[f.rows[0].client];
+ f.context.clientNameVariants=c=>[c.name];
+ const client=f.rows[0].client;
+ f.context.db={rpc:async(name,args)=>{
+  calls.push([name,args]);
+  if(name==='crm_falling_summary_v236342')return {data:{ok:true,rows:[{client_id:client.id,client_name:client.name,previous_revenue:3000,current_revenue:1000}]}};
+  if(name==='crm_falling_detail_v236342'){
+   if(pendingDetail)await pendingDetail.promise;
+   return {data:{ok:true,rows:repoRows}};
+  }
+  return {data:{rows:[]}};
+ }};
+ vm.runInContext(read('assets/113-analytics-aggregates-v236342.js'),f.context);
+ f.window.renderFallingClients();
+ await flush();
+ press(f,'button',{'data-f360-focus':'client-1'});
+ assert.match(f.nodes['falling360-root'].innerHTML,/1\s000,00/);
+ assert.equal(calls.filter(([name])=>name.startsWith('crm_falling_')).length,2);
+
+ const current={...repoRows[4],month:'2026-10-01',revenue:-190.78};
+ repoRows=[current,{...repoRows[5],month:'2025-10-01',revenue:3000}];
+ let complete;
+ pendingDetail={promise:new Promise(resolve=>{complete=resolve})};
+ press(f,'button',{'data-f360-refresh':''});
+ press(f,'button',{'data-f360-refresh':''});
+ await flush();
+ assert.match(f.nodes['falling360-root'].innerHTML,/Пересчитываю…/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/1\s000,00/);
+ assert.equal(calls.filter(([name])=>name==='crm_falling_summary_v236342').length,2);
+ assert.equal(calls.filter(([name])=>name==='crm_falling_detail_v236342').length,2);
+ complete();
+ await flush();
+ assert.match(f.nodes['falling360-root'].innerHTML,/Продажи из 1С обновлены/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/<b>-190,78<\/b>/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/<b class="f360-red">-3\s190,78<\/b>/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/Свернуть/);
+});
+
+test('period changes reject a late older result and a successful empty period displays zero',async()=>{
+ const f=fixture();
+ let selected='2026-11',callCount=0,resolveNovember;
+ f.context.crmActivePage=()=> 'falling';
+ f.context.currentProfile.id='director';
+ f.context.v20FallingPeriod=()=>({end:selected,mode:'month',label:selected,current:[selected],previous:[selected.replace(/^2026/,'2025')]});
+ f.context.clientNameVariants=c=>[c.name];
+ const client=f.rows[0].client;
+ f.context.db={rpc:async(name,args)=>{
+  if(name==='crm_falling_summary_v236342'){
+   callCount++;
+   if(args.p_current_months[0]==='2026-11')await new Promise(resolve=>{resolveNovember=resolve});
+   return {data:{ok:true,rows:args.p_current_months[0]==='2026-11'?[{client_id:client.id,client_name:client.name,previous_revenue:200,current_revenue:30}]:[]}};
+  }
+  assert.notEqual(name,'crm_falling_detail_v236342','late November must not overwrite December');
+  return {data:{rows:[]}};
+ }};
+ vm.runInContext(read('assets/113-analytics-aggregates-v236342.js'),f.context);
+ const render=f.window.renderFallingClients;
+ f.window.renderFallingClients=()=>{if(f.window.crmFastFallingCurrentReady())f.context.v20FallingRows=[];return render();};
+ f.window.renderFallingClients();
+ await flush();
+ assert.doesNotMatch(f.nodes['falling360-root'].innerHTML,/Тестовый Клиент А/);
+ selected='2026-12';
+ f.window.renderFallingClients();
+ await flush();
+ resolveNovember();
+ await flush();
+ assert.equal(callCount,2);
+ assert.equal(f.window.crmFastFallingCurrentReady(),true);
+ assert.equal(f.context.allPurchaseHistory.length,0);
+ assert.match(f.nodes['falling360-root'].innerHTML,/2026-12/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/Падающие клиенты<\/span><strong>0/);
+});
+
+test('a failed manual recalculation reports the error and keeps the last confirmed figures',async()=>{
+ const f=fixture();
+ f.window.crmFastFallingContextKey=()=> 'same';
+ f.window.crmFastFallingCurrentReady=()=>true;
+ f.window.crmFastAnalyticsEnsure=async()=>{throw new Error('RPC failed');};
+ f.context.console={...console,warn(){}};
+ f.window.renderFallingClients();
+ press(f,'button',{'data-f360-refresh':''});
+ await flush();
+ assert.match(f.nodes['falling360-root'].innerHTML,/role="alert">Не удалось получить свежие продажи/);
+ assert.match(f.nodes['falling360-root'].innerHTML,/2,4 тыс./);
+ assert.match(f.nodes['falling360-root'].innerHTML,/data-f360-refresh>Пересчитать/);
+});
+
+test('the 30% boundary is identical in critical KPI and client filter',()=>{
+ const f=fixture();
+ Object.assign(f.rows[1],{cur:1680,prev:2400,loss:720,pct:30,severity:'critical'});
+ f.window.renderFallingClients();
+ assert.match(f.nodes['falling360-root'].innerHTML,/Критические клиенты<\/span><strong class="f360-red">2/);
+ press(f,'button',{'data-f360-filter':'critical'});
+ assert.match(f.nodes['falling360-root'].innerHTML,/Тестовый Клиент Б/);
 });
