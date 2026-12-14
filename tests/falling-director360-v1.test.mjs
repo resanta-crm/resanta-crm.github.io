@@ -191,6 +191,46 @@ test('Falling360 offers only the current client detail and hides the legacy list
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
+test('field loss share uses comparable 1C turnover and respects the selected manager',async()=>{
+ const f=fixture();
+ const calls=[];
+ const originalRpc=f.window.db.rpc;
+ const turnover={'Ачинович':10000,'Руднев':20000,'Шкуран':10000};
+ f.context.v20FallingPeriod=()=>({
+  start:'2026-01',end:'2026-10',previous:['2025-01','2025-10'],previousLabel:'янв — окт 2025'
+ });
+ f.rows.push({...f.rows[1],client:{id:'other',name:'Другой канал',manager_name:'Офис'},loss:9100});
+ f.window.db.rpc=async(name,args)=>{
+  if(name!=='crm_branch_sales_periods_v1')return originalRpc(name,args);
+  calls.push(args);
+  return {data:{periods:[{field:turnover[args.p_manager],total:90000}]}};
+ };
+ f.window.renderFallingClients();
+ await flush();
+ const html=()=>f.nodes['falling360-root'].innerHTML;
+ assert.match(html(),/Доля потерь в обороте ТП<\/span><strong[^>]*>6\s*%/);
+ assert.equal(calls.length,3);
+ assert.ok(calls.every(args=>args.p_from==='2025-01-01'&&args.p_to==='2025-10-31'&&args.p_previous_to===args.p_to));
+ press(f,'button',{'data-f360-field-loss':''});
+ assert.match(html(),/aria-expanded="true" aria-controls="f360-field-loss"/);
+ assert.match(html(),/<th scope="row">Руднев<\/th>.*>10\s*%/);
+ assert.match(html(),/<th scope="row">Шкуран<\/th>.*>0\s*%/);
+
+ f.nodes['falling-manager'].value='Ачинович';
+ f.window.renderFallingClients();
+ await flush();
+ assert.match(html(),/Доля потерь в обороте ТП<\/span><strong[^>]*>4\s*%/);
+ assert.doesNotMatch(html(),/<th scope="row">Руднев<\/th>/);
+
+ turnover['Ачинович']=0;
+ f.window.crmFastAnalyticsEnsure=async()=>true;
+ f.window.crmFastFallingCurrentReady=()=>true;
+ press(f,'button',{'data-f360-refresh':''});
+ await flush();
+ assert.match(html(),/Доля потерь в обороте ТП<\/span><strong[^>]*>—/);
+ assert.equal(calls.length,5);
+});
+
 test('Пересчитать waits for the real summary and details RPCs, then redraws the list and an open card',async()=>{
  const f=fixture();
  let repoRows=f.context.allPurchaseHistory;

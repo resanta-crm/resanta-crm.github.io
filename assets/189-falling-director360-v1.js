@@ -18,11 +18,15 @@ const shift=(v,delta)=>{const a=String(v||'').split('-').map(Number);if(a.length
 const fromYear=v=>String(Number(v.slice(0,4))-1)+v.slice(4);
 const money=fmt;
 const exactMoney=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+const lossPercent=new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:2});
+// Same field team as the Sales 360 report.
+const fieldManagers=['Ачинович','Руднев','Шкуран'];
 const isBoss=()=>{try{return currentProfile?.role==='boss'}catch(_){return false}};
 const asArray=v=>Array.isArray(v)?v:[];
 let wrapped=false,root=null,segment='all',showMore=false,focus='',rendering=false,desk='clients',taskLimit=20;
 let routesFlight=null,deskActor='',assigning=false,taskNotice='',assignedTask='';
 let salesRefresh=null,salesNotice=null;
+let fieldTurnover=null,showFieldLoss=false;
 const confirmedCache=new Map(),confirmedPending=new Map();
 let lastPaintKey='',lastList=null;
 let chartCache={source:null,length:0,rowsKey:'',end:'',data:null};
@@ -43,6 +47,7 @@ function refreshSales(force){
   if(!ready)return;
   if(force){
    confirmedCache.delete(confirmedKey(period()||{}));
+   fieldTurnover=null;
    salesNotice={key,text:'Продажи из 1С обновлены. Итоги пересчитаны.'};
   }
  }).catch(error=>{
@@ -97,6 +102,66 @@ function groupManagers(rows){
   s.count++;s.loss+=n(x.loss);if(!x.recoveryTask)s.without++;
  }
  return [...m.values()].sort((a,b)=>b.loss-a.loss);
+}
+function fieldLossManagers(){
+ const selected=isBoss()?($('falling-manager')?.value||'all'):currentProfile?.name;
+ if(isBoss()&&selected==='all')return fieldManagers;
+ return fieldManagers.filter(name=>norm(name)===norm(selected));
+}
+function fieldTurnoverFor(p,names){
+ const months=asArray(p.previous);
+ const first=months[0],last=months[months.length-1];
+ if(!names.length||!/^\d{4}-\d{2}$/.test(first)||!/^\d{4}-\d{2}$/.test(last))return null;
+ const key=JSON.stringify([salesKey(),currentProfile?.id,currentProfile?.name,first,last,names]);
+ if(fieldTurnover?.key===key)return fieldTurnover;
+ const snapshot={key};
+ fieldTurnover=snapshot;
+ const client=typeof db!=='undefined'?db:w.db;
+ const from=first+'-01',to=new Date(shift(last,1)+'-01T00:00:00Z');
+ to.setUTCDate(0);
+ const end=to.toISOString().slice(0,10);
+ Promise.all(names.map(async name=>{
+  const {data,error}=await client.rpc('crm_branch_sales_periods_v1',{
+   p_from:from,p_to:end,p_previous_from:from,p_previous_to:end,p_manager:name
+  });
+  if(error)throw error;
+  const amount=data?.periods?.[0]?.field;
+  return [name,amount==null||!Number.isFinite(Number(amount))?null:Number(amount)];
+ })).then(entries=>{
+  snapshot.values=new Map(entries);
+ }).catch(error=>{
+  console.warn('Falling field turnover',error);
+  snapshot.error=true;
+ }).finally(()=>{
+  if(fieldTurnover===snapshot&&$(PAGE)?.classList.contains('active')&&desk==='clients')render();
+ });
+ return snapshot;
+}
+function fieldLossMarkup(p,managers,hasSource){
+ const names=fieldLossManagers();
+ const snapshot=hasSource?fieldTurnoverFor(p,names):null;
+ const amounts=names.map(name=>{
+  const loss=managers.filter(group=>norm(group.name)===norm(name)).reduce((sum,group)=>sum+group.loss,0);
+  return {name,loss,turnover:snapshot?.values?.get(name)??null};
+ });
+ const totalLoss=amounts.reduce((sum,row)=>sum+row.loss,0);
+ const complete=amounts.every(row=>row.turnover!==null);
+ const totalTurnover=complete?amounts.reduce((sum,row)=>sum+row.turnover,0):null;
+ const percent=(loss,turnover)=>turnover>0?lossPercent.format(loss/turnover):'—';
+ const card='<button type="button" class="f360-kpi'+(showFieldLoss?' selected':'')+'" id="f360-field-loss-button" data-f360-field-loss aria-expanded="'+showFieldLoss+'" aria-controls="f360-field-loss">'+
+  '<span>Доля потерь в обороте ТП</span><strong class="f360-red">'+percent(totalLoss,totalTurnover)+'</strong><small>От оборота за тот же период год назад</small></button>';
+ if(!showFieldLoss)return {card,panel:'<div id="f360-field-loss" hidden></div>'};
+ const message=!names.length?'В выбранной выборке нет торговых представителей.':
+  !hasSource?'Продажи за выбранный период пока не загружены.':
+  !snapshot||snapshot.error?'Оборот за прошлый год недоступен. Повторите пересчёт.':
+  !snapshot.values?'Загружаю оборот из 1С…':'';
+ const breakdown=message?'<p role="status">'+esc(message)+'</p>':
+  '<p class="f360-muted">Потери клиентов из текущей выборки делятся на оборот всех клиентов торгового представителя за '+esc(p.previousLabel)+'.</p>'+
+  '<div class="f360-loss-table"><table><thead><tr><th scope="col">Торговый представитель</th><th scope="col">Потери, BYN</th><th scope="col">Оборот год назад, BYN</th><th scope="col">Доля</th></tr></thead><tbody>'+
+  amounts.map(row=>'<tr><th scope="row">'+esc(row.name)+'</th><td>'+esc(exactMoney.format(row.loss))+'</td><td>'+
+   (row.turnover===null?'—':esc(exactMoney.format(row.turnover)))+'</td><td>'+percent(row.loss,row.turnover)+'</td></tr>').join('')+
+  '</tbody></table></div>';
+ return {card,panel:'<section id="f360-field-loss" class="f360-panel" aria-label="Доля потерь по торговым представителям">'+breakdown+'</section>'};
 }
 function confirmedKey(p){let stamp='';try{stamp=String(crmImportStatus('sales')?.last_success_at||'')}catch(_){}return String(currentProfile?.id||currentProfile?.name||'')+'|'+p.end+'|'+p.mode+'|'+($('falling-manager')?.value||'all')+'|'+stamp}
 function confirmedFor(p){
@@ -378,8 +443,8 @@ function render(){
  const container=mount();if(!container||rendering)return false;
  rendering=true;
  try{
-  const actor=currentProfile?.id||'';
-  if(deskActor!==actor){deskActor=actor;desk='clients';taskLimit=20;taskNotice='';assignedTask='';}
+  const actor=currentProfile?.id||currentProfile?.name||'';
+  if(deskActor!==actor){deskActor=actor;desk='clients';taskLimit=20;taskNotice='';assignedTask='';showFieldLoss=false;fieldTurnover=null;}
   const nav='<div class="f360-filterchips" role="group" aria-label="Падающие клиенты">'+[['clients','Продажи и клиенты'],['tasks','Задачи по возврату']].map(([key,title])=>
    '<button type="button" class="f360-chip'+(desk===key?' active':'')+'" aria-pressed="'+(desk===key)+'" data-f360-desk="'+key+'">'+title+'</button>').join('')+'</div>';
   const key=salesKey(),loading=desk==='clients'&&salesRefresh?.key===key;
@@ -389,6 +454,8 @@ function render(){
   const hasSource=w.crmFastFallingCurrentReady?.()??salesRows().length>0;
   const all=hasSource?clientData(sourceRows()):[],rows=visible(all),subset=filtered(rows),p=period()||{start:'',end:'',label:'—',previousLabel:'—'},end=p.end||'';
   const managers=groupManagers(rows),loss=rows.reduce((a,x)=>a+n(x.loss),0),critical=rows.filter(x=>x.severity==='critical').length;
+  const fieldLoss=fieldLossMarkup(p,managers,hasSource);
+  const fieldLossFocused=d.activeElement?.id==='f360-field-loss-button';
   if(hasSource&&focus&&!rows.some(x=>String(x.client?.id||'')===focus))focus='';
   const totalRows=all.length,notice=salesNotice?.key===key?salesNotice:null;
   if(hasSource)loadConfirmed(p);
@@ -403,7 +470,8 @@ function render(){
     !hasSource?'<div class="f360-panel" role="status">Продажи за выбранный период пока не загружены.</div>':'')+
    '<div class="f360-kpis">'+makeCard('Падающие клиенты',hasSource?String(rows.length):'—','Сравнимые продажи','','all')+
     makeCard('Критические клиенты',hasSource?String(critical):'—','Снижение от 30%','f360-red','critical')+
-    makeCard('Потерянный оборот',hasSource?short(loss):'—','Текущий период к сопоставимому','f360-red','all')+'</div>'+
+    makeCard('Потерянный оборот',hasSource?short(loss):'—','Текущий период к сопоставимому','f360-red','all')+fieldLoss.card+'</div>'+
+   fieldLoss.panel+
    '<div class="f360-panel"><div class="f360-sectiontitle">Клиенты с падением</div>'+
    '<div class="f360-filterchips">'+[['all','Все'],['critical','Критические']].map(([k,t])=>'<button class="f360-chip'+(segment===k?' active':'')+'" type="button" data-f360-filter="'+k+'">'+t+'</button>').join('')+'</div>'+
    (hasSource?clientsTable(subset,end):'<p>Нет подтверждённых данных.</p>')+'</div>'+
@@ -411,6 +479,7 @@ function render(){
    (w.crmWorkspaceHelp?.('Кого показывает этот список','Здесь клиенты, у которых по 1С была отгрузка после шести полных месяцев без закупок. Продажи после более короткого перерыва видны в карточке клиента.')||'')+'</div>'+
    managerCards(managers,p)+'</div>':'');
   const page=$(PAGE);
+  if(fieldLossFocused)$('f360-field-loss-button')?.focus({preventScroll:true});
   page.classList.add('f360-installed');
   lastPaintKey=[p.start,p.end,rows.length,totalRows,segment].join('|');lastList=rows;
   return true;
@@ -430,6 +499,7 @@ function onClick(event){
   void refreshSales(true);return;
  }
  if(node.hasAttribute('data-f360-desk')){desk=node.getAttribute('data-f360-desk')==='tasks'?'tasks':'clients';taskLimit=20;if(desk==='clients')w.renderFallingClients();else render();return;}
+ if(node.hasAttribute('data-f360-field-loss')){showFieldLoss=!showFieldLoss;render();return;}
  if(node.hasAttribute('data-f360-task-more')){taskLimit+=20;render();return;}
  if(node.hasAttribute('data-f360-filter')){
   const next=node.getAttribute('data-f360-filter');if(['all','critical','no-recovery','with-recovery'].includes(next)){segment=next;showMore=false;focus='';render();}return;
@@ -492,7 +562,11 @@ const styles=[
 '#'+ID+' .f360-period b{color:var(--text)}',
 '#'+ID+' .f360-pill{border:1px solid var(--border);border-radius:100px;padding:6px 10px;background:var(--card);font-size:11px;color:var(--sub)}',
 '#'+ID+' .f360-pill.warn{background:var(--amb,#fffbeb);border-color:#fcd34d;color:var(--am,#92400e)}',
-'#'+ID+' .f360-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}',
+'#'+ID+' .f360-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}',
+'#'+ID+' .f360-loss-table{overflow-x:auto}',
+'#'+ID+' .f360-loss-table table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}',
+'#'+ID+' .f360-loss-table th,#'+ID+' .f360-loss-table td{padding:8px;text-align:right;border-bottom:1px solid var(--border)}',
+'#'+ID+' .f360-loss-table th:first-child{text-align:left}',
 '#'+ID+' .f360-kpi{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;min-width:0;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:12px;padding:14px;cursor:pointer}',
 '#'+ID+' .f360-kpi.selected{border-color:var(--a);background:var(--ab)}',
 '#'+ID+' .f360-kpi>span{font-size:11px;color:var(--sub)}',
@@ -583,11 +657,11 @@ const styles=[
 '#'+ID+' .f360-noteedit button{justify-self:start}',
 '#page-falling.f360-installed #falling-kpi,#page-falling.f360-installed #falling-period-note{display:none}',
 '#page-falling.f360-installed #falling-list{display:none}',
-'@media(max-width:1100px){#'+ID+' .f360-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#'+ID+' .f360-topgrid,#'+ID+' .f360-bottomgrid{grid-template-columns:1fr}}',
+'@media(max-width:1100px){#'+ID+' .f360-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#'+ID+' .f360-topgrid,#'+ID+' .f360-bottomgrid{grid-template-columns:1fr}}',
 '@media(max-width:650px){#'+ID+' .f360-kpis{grid-template-columns:1fr}#'+ID+' .f360-manager-cards{grid-template-columns:1fr}#'+ID+' h2{font-size:19px}#'+ID+' .f360-chartrow{grid-template-columns:58px minmax(65px,1fr) 86px;gap:5px}#'+ID+' .f360-clientrow{grid-template-columns:19px minmax(90px,1fr) 68px;gap:5px}#'+ID+' .f360-clientrow .f360-quiet{grid-column:2 / 4;justify-self:start}#'+ID+' .f360-dual,#'+ID+' .f360-detail-kpis{grid-template-columns:1fr}#'+ID+' .f360-product{grid-template-columns:1fr 1fr}}'
 ].join('\n');
 w.crmRefreshFallingSales=()=>refreshSales(true);
-w.RESANTA_FALLING360_V1=Object.freeze({version:'20261214.1',readOnly:false,usesLegacyFallingEngine:true,isRecoveryTask,monthsFor,taskOpen});
+w.RESANTA_FALLING360_V1=Object.freeze({version:'20261214.2',readOnly:false,usesLegacyFallingEngine:true,isRecoveryTask,monthsFor,taskOpen});
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',install,{once:true});
 else install();
 })(window,document);
