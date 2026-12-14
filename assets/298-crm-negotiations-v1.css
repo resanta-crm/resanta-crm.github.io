@@ -46,6 +46,7 @@
 #page-negotiations .nt-metric {padding:10px;background:var(--bg);border-radius:8px;display:grid;gap:3px}
 #page-negotiations .nt-metric strong {font-size:1.2rem}
 #page-negotiations .nt-next-step {border-left:3px solid var(--a)}
+#page-negotiations .nt-speaker-note {margin:10px 0;padding:8px 12px;background:var(--bg);border-radius:8px}
 
 .nt-point:not([hidden]) {
   margin:0 0 12px;padding:14px;border:1px solid var(--border);

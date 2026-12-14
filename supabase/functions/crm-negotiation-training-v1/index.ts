@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.56.0';
 import { applyAnswer, briefInstruction, clean, initialInstruction, initialReview, isReportedGap, report, visitBrief } from './coach.mjs';
 import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scribe.mjs';
 import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
+import { followupDialogue, followupInstruction, followupResult, speakerCount } from './followup.mjs';
 
 const table = 'crm_negotiation_training_v1';
 const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
@@ -9,7 +10,7 @@ const pilotDirector = '544fb1e2-ef70-44de-bc62-e0e1596a4bfc';
 const origins = new Set([pilot, 'https://resanta-crm.by', 'https://www.resanta-crm.by']);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review';
-const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures'];
+const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures', 'transcript_previous'];
 const fail = (code: string, status = 400) => Object.assign(Error(code), {status});
 const epoch = '1970-01-01T00:00:00.000Z';
 const now = () => new Date().toISOString();
@@ -21,6 +22,7 @@ const addressKey = (value: string) => value.toLowerCase().replace(/ё/g, 'е').r
 function outputRow(row: any) {
   const safe = Object.fromEntries(Object.entries(row).filter(([key]) => !privateFields.includes(key)));
   safe.audio_available = !!row.audio_parts;
+  safe.followup_stalled = row.followup_state==='working' && row.busy_until<=now();
   if (Array.isArray(row.transcript)) safe.transcript = row.transcript.map(normalizedLine);
   if (row.review) safe.review = {
     ...row.review,
@@ -73,6 +75,40 @@ async function coach(svc: any, userId: string, instruction: string, evidence: un
   return result;
 }
 
+async function prepareFollowup(svc: any) {
+  const row=check(await svc.from(table).select(
+    'id,owner_id,client_id,visit_id,created_at,transcript,manager_speaker,review,version'
+  ).eq('workspace','production').eq('audio_state','ready').eq('followup_state','pending')
+    .or('speaker_retry.is.null,speaker_retry.neq.queued')
+    .lte('busy_until',now())
+    .order('created_at',{ascending:false}).limit(1).maybeSingle());
+  if (!row) return;
+  const version=row.version+1;
+  const claimed=check(await svc.from(table).update({version,busy_until:after(105),followup_state:'working'})
+    .eq('id',row.id).eq('followup_state','pending').eq('version',row.version).lte('busy_until',now())
+    .select('id').maybeSingle());
+  if (!claimed) return;
+  let followup=null;
+  try {
+    const lines=Array.isArray(row.transcript)?row.transcript.map(normalizedLine):[];
+    const speakers=row.review?.manager_speakers || (row.manager_speaker?[row.manager_speaker]:[]);
+    const dialogue=followupDialogue(lines,speakers);
+    if (!dialogue.length || JSON.stringify(dialogue).length>150_000) throw fail('missing_or_long_transcript');
+    const resultFields='date,result,agreements,open_questions,next_contact_date';
+    const visit = row.visit_id && row.client_id ? check(await svc.from('visits').select(resultFields)
+      .eq('id',row.visit_id).eq('manager_id',row.owner_id).eq('client_id',row.client_id).maybeSingle()) : null;
+    const value=await coach(svc,row.owner_id,followupInstruction,{
+      dialogue, visit,
+      contact_context:row.review?.mode || (row.client_id?'card_linked':'first_visit'),
+    },900);
+    followup=followupResult(value,dialogue);
+  } catch (error) {
+    console.warn('negotiation_followup_failed',(error as Error).message);
+  }
+  check(await svc.from(table).update({visit_followup:followup,followup_state:followup?'ready':'failed',busy_until:epoch})
+    .eq('id',row.id).eq('version',version));
+}
+
 const answerInstruction = `Ты Лера, тренер торговых представителей. Оцени одно предложенное действие менеджера в контексте конкретного эпизода и предыдущих попыток. Спроси только об одном выполнимом шаге за раз. Менеджер — сотрудник, который продавал, а не покупатель.
 Ответ JSON {"verdict":"clarification|improve|accept","feedback":"конкретная обратная связь","followup":"уточняющий вопрос менеджеру о его следующем действии либо пустая строка","action":"","result":"","check":""}.
 clarification только если менеджер задал уточняющий вопрос тренеру. Если reported_gap=true или ответ «не выявил», «не уточнил», «не знаю», менеджер сообщил о пробеле в работе. В таком случае верни improve и признай, чего сотрудник пока не знает. Спроси в followup, что именно и как он уточнит у этого клиента на следующем контакте. Не проси менеджера самому отвечать, какой товар ему нужен. При конкретном выполнимом решении с ожидаемым результатом и способом контроля верни accept, объясни почему и зафиксируй action, result и check; допускай альтернативы. Срок вводится отдельно после согласия.
@@ -108,7 +144,10 @@ Deno.serve(async (req: Request) => {
         throw fail('forbidden', 403);
       }
       if (!scribeKey) throw fail('scribe_not_configured', 503);
-      return reply(await processQueue(svc,scribe));
+      const [audio,followup] = await Promise.allSettled([processQueue(svc,scribe),prepareFollowup(svc)]);
+      if (followup.status==='rejected') console.warn('negotiation_followup_queue_failed');
+      if (audio.status==='rejected') throw audio.reason;
+      return reply(audio.value);
     }
     const auth = await svc.auth.getUser(token!);
     if (auth.error || !auth.data.user || auth.data.user.is_anonymous) throw fail('not_authorized', 401);
@@ -242,20 +281,23 @@ Deno.serve(async (req: Request) => {
       const selected = await client(body.client_id);
       const route = await selectedRoute(selected);
       const {addr, city, singlePoint, point, previous, tasks} = await visitNotes(selected, route);
-      let meetings = scope(svc.from(table).select('id,created_at,address,review'))
-        .eq('client_id', selected.id).not('review', 'is', null);
+      let meetings = scope(svc.from(table).select('id,created_at,address,review,visit_followup'))
+        .eq('client_id', selected.id).or('review.not.is.null,visit_followup.not.is.null');
       if (!singlePoint) meetings = point && addr ? meetings.eq('address', addr).eq('city', city) : null;
       const lastReview = meetings ? check(await meetings.order('created_at', {ascending:false}).limit(1).maybeSingle()) : null;
-      const plan = lastReview?.review.cases.find((item: any) => item.plan?.source === 'manager')?.plan
-        ?? lastReview?.review.cases.find((item: any) => item.plan)?.plan;
-      const brief = lastReview?.review.visit_brief;
+      const plan = lastReview?.review?.cases.find((item: any) => item.plan?.source === 'manager')?.plan
+        ?? lastReview?.review?.cases.find((item: any) => item.plan)?.plan;
+      const brief = lastReview?.review?.visit_brief;
+      const followup=lastReview?.visit_followup;
       return reply({
         address: addr, city,
         previous,
         last_review: lastReview && {
           id: lastReview.id, created_at: lastReview.created_at,
-          recap: clean(brief?.recap || lastReview.review.summary, 230), open: clean(brief?.open, 200),
-          action: clean(brief?.action || plan?.action, 260), phrase: clean(brief?.phrase, 240),
+          recap: clean(brief?.recap || followup?.recap || lastReview.review?.summary, 230),
+          open: clean(brief?.open || followup?.check, 240),
+          action: clean(brief?.action || plan?.action || followup?.action, 340),
+          phrase: clean(brief?.phrase || followup?.phrase, 240),
         },
         task: tasks[0] ?? null,
       });
@@ -295,6 +337,19 @@ Deno.serve(async (req: Request) => {
       }
       return reply({report: report(rows, tasks), managers});
     }
+    if (body.action === 'effectiveness') {
+      if (workspace!=='production') throw fail('forbidden',403);
+      if (!date(body.from) || !date(body.to) || body.from>body.to ||
+          Date.parse(body.to)-Date.parse(body.from)>366*864e5) throw fail('invalid_period');
+      if (body.manager_id && !ownerIds.includes(body.manager_id)) throw fail('forbidden',403);
+      const page=Number.isSafeInteger(body.page)&&body.page>=0&&body.page<=3000?body.page:0;
+      const {data,error}=await svc.rpc('crm_negotiation_visit_effectiveness_v1',{
+        p_actor:actor.id,p_manager:body.manager_id || null,p_from:body.from,p_to:body.to,p_offset:page*30,
+      });
+      if (error?.code==='42501') throw fail('forbidden',403);
+      if (error) throw fail('storage_unavailable',503);
+      return reply({...data,rows:data.rows.slice(0,30),more:data.rows.length>30});
+    }
     if (!uuid.test(body.id ?? '')) throw fail('invalid_id');
 
     if (body.action === 'create') {
@@ -316,7 +371,7 @@ Deno.serve(async (req: Request) => {
       try { return reply({audio:await signedParts(svc.storage.from(bucket),row)}); }
       catch { throw fail('audio_storage_unavailable',503); }
     }
-    if (!owner && body.action !== 'poll') throw fail('forbidden', 403);
+    if (!owner && !['poll','retry_followup','retry_speakers'].includes(body.action)) throw fail('forbidden', 403);
     const update = async (patch: Record<string, unknown>) => {
       const result = check(await svc.from(table).update(patch).eq('id', row.id).eq('version', row.version).select().maybeSingle());
       if (!result) throw fail('busy', 409);
@@ -415,6 +470,28 @@ Deno.serve(async (req: Request) => {
         scribe_next_part:0,scribe_failures:0,next_poll_at:now(),
       })));
     }
+    if (body.action === 'retry_speakers') {
+      if (row.speaker_retry==='queued') return reply({row:outputRow(row)});
+      if (row.audio_state!=='ready' || !row.audio_parts || !Array.isArray(row.transcript) ||
+          speakerCount(row.transcript)>=2 || row.manager_speaker || row.speaker_retry==='unchanged') {
+        throw fail('speaker_retry_unavailable',409);
+      }
+      if (!scribeKey) throw fail('scribe_not_configured',503);
+      if (row.job_id) throw fail('busy',409);
+      return reply(await leased(async()=>({
+        speaker_retry:'queued',upload_id:null,upload_part_size:null,
+        scribe_next_part:0,scribe_failures:0,next_poll_at:now(),
+      })));
+    }
+    if (body.action === 'retry_followup') {
+      if (workspace!=='production' || row.audio_state!=='ready' || !Array.isArray(row.transcript)) {
+        throw fail('transcript_pending',409);
+      }
+      if (row.followup_state==='ready' || (row.followup_state==='working' && row.busy_until>now())) {
+        return reply({row:outputRow(row)});
+      }
+      return reply(await leased(async()=>({followup_state:'pending'})));
+    }
     if (body.action === 'poll') {
       if (row.audio_state === 'queued' && scribeKey) await processOne(svc,scribe,row);
       const fresh=check(await scope(svc.from(table).select('*')).eq('id',row.id).maybeSingle());
@@ -430,7 +507,7 @@ Deno.serve(async (req: Request) => {
       if (row.audio_state !== 'ready' || !Array.isArray(row.transcript)) throw fail('transcript_pending', 409);
       const segments = row.transcript.map(normalizedLine);
       const available = new Set(segments.map((line: any) => line.speaker).filter(Boolean));
-      if (!briefOnly && !available.size && body.summary_only === true) {
+      if (!briefOnly && available.size<2 && body.summary_only === true) {
         if (JSON.stringify(segments).length > 150_000) throw fail('transcript_too_long',422);
         return reply(await leased(async () => {
           const value=await coach(svc,actor.id,
@@ -463,8 +540,12 @@ Deno.serve(async (req: Request) => {
         }
         const visitContext = await coachingContext(row);
         const value = await coach(svc, actor.id, initialInstruction, {dialogue: payload, visit_context: visitContext}, 2800);
-        return {manager_speaker: speakers[0], review: {
-          ...initialReview(value, segments, speakers, undefined, visitContext), manager_speakers: speakers, coach_version: 4,
+        const review=initialReview(value, segments, speakers, undefined, visitContext);
+        const previous=row.visit_followup;
+        const evidence=review.visit_brief?.client_evidence;
+        const followup=previous && evidence ? {...previous,client_evidence:evidence} : previous;
+        return {manager_speaker: speakers[0], visit_followup:followup, review: {
+          ...review, manager_speakers: speakers, coach_version: 4,
           ...(replacing ? {previous_review: row.review} : {}),
         }};
       }));

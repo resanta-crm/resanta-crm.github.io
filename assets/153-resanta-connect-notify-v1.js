@@ -88,7 +88,7 @@ async function refresh(){
   counts=next;total=newTotal;seenFirst=true;
   paint();
   if(!realtimeReady){
-   for(const row of changed){const latest=await database().from('connect_messages_v1').select('id,room_id,sender_id,body,created_at,call_id').eq('room_id',row.room_id).neq('sender_id',id).order('created_at',{ascending:false}).limit(1);if(account===id&&!latest.error&&latest.data?.[0])onRealtimeMessage(latest.data[0]);}
+   for(const row of changed){const latest=await database().from('connect_messages_v1').select('id,room_id,sender_id,body,created_at,call_id').eq('room_id',row.room_id).or('sender_id.is.null,sender_id.neq.'+id).order('created_at',{ascending:false}).limit(1);if(account===id&&!latest.error&&latest.data?.[0])onRealtimeMessage(latest.data[0]);}
   }
 
  }catch(e){

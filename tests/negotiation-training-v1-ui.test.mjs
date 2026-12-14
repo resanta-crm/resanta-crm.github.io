@@ -321,7 +321,9 @@ test('A director can open a private player and read the manager transcript',asyn
   const root=document.getElementById('page-negotiations');
   const director={id:'boss',role:'boss',access_scope:'standard',region:'Витебск'};
   const row={id:'record',owner_id:'manager',prospect_name:'Учебная запись',manager_name:'Менеджер',
-    audio_state:'ready',audio_available:true,created_at:'2026-12-09T12:00:00Z',
+    audio_state:'ready',audio_available:true,created_at:'2026-12-09T12:00:00Z',followup_state:'ready',
+    visit_followup:{action:'Уточнить потребность при следующем визите.',recap:'Прозвучало предложение.',
+      check:'Записать ответ клиента.',outlook:'unknown'},
     transcript:[{time:1,speaker:'one',text:'Тестовый разговор'}]};
   const link='https://fixture.invalid/storage/v1/object/sign/recordings/0?token=example';
   const actions=[];
@@ -335,6 +337,10 @@ test('A director can open a private player and read the manager transcript',asyn
       const action=JSON.parse(opts.body).action;
       actions.push(action);
       if (action==='list') return Response.json({rows:[row],more:false,managers:[]});
+      if (action==='effectiveness') return Response.json({managers:[{id:'manager',name:'Менеджер'}],more:false,
+        metrics:{visits:2,covered:1,orders:1,forecasts:0},
+        rows:[{day:'2026-12-09',client_name:row.prospect_name,manager_name:row.manager_name,
+          result:'Переговоры',recording_id:row.id,forecast:row.visit_followup}]});
       if (action==='playback') return Response.json({audio:{urls:[link],size:8,type:'audio/mp4'}});
       return Response.json({row});
     },
@@ -346,9 +352,21 @@ test('A director can open a private player and read the manager transcript',asyn
   click('Открыть');
   await settle();
   assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
+  assert.match(root.textContent,/К следующему визиту · рекомендация ИИ.*Уточнить потребность/);
+  assert.match(root.textContent,/Ответ клиента по записи не подтверждён/);
   assert.doesNotMatch(root.textContent,/Запустить разбор|Приложить исходную запись/);
   click('Прослушать запись');
   await settle();
   assert.equal(root.querySelector('audio').src,link);
   assert.deepEqual(actions,['list','get','playback']);
+  click('Эффективность продаж');
+  await settle();
+  assert.match(root.textContent,/50%Доля визитов с заказом/);
+  assert.match(root.textContent,/Пока не подтверждён.*На следующем визите.*Уточнить потребность/);
+  click('Открыть запись');
+  await settle();
+  assert.match(root.textContent,/К эффективности продаж/);
+  click('К эффективности продаж');
+  await settle();
+  assert.match(root.textContent,/Эффективность продаж по визитам/);
 });

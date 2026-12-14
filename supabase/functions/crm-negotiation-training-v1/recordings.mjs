@@ -1,4 +1,5 @@
 import { audioTypes, normalizeTranscript } from './scribe.mjs';
+import { speakerCount } from './followup.mjs';
 
 export const bucket = 'crm-negotiation-audio-v1';
 export const partSize = 4 * 1024 * 1024;
@@ -50,18 +51,20 @@ async function providerPart(storage,row,index) {
 }
 
 export async function completeProvider(scribe,row) {
-  const name = 'crm-' + row.id + '.' + audioTypes.get(row.audio_type);
+  const name = providerName(row);
   try {
     const job = await scribe.complete(row.upload_id);
     if (!/^[a-f0-9]{32}$/i.test(job.id ?? '')) throw Error('invalid_provider_job');
     return job.id;
   } catch (error) {
     const jobs = await scribe.jobs().catch(() => null);
-    const job = jobs?.jobs?.find(one => one.name === name || String(one.name).startsWith('crm-' + row.id + '.'));
+    const job = jobs?.jobs?.find(one => one.name === name ||
+      (row.speaker_retry!=='queued' && String(one.name).startsWith('crm-' + row.id + '.')));
     if (!/^[a-f0-9]{32}$/i.test(job?.id ?? '')) throw error;
     return job.id;
   }
 }
+const providerName = row => 'crm-' + row.id + (row.speaker_retry==='queued'?'-speakers':'') + '.' + audioTypes.get(row.audio_type);
 
 async function preserveLegacy(storage,scribe,row) {
   const audio = await scribe.audio(row.job_id);
@@ -78,7 +81,7 @@ async function advance(storage,scribe,row) {
   if (!row.job_id) {
     if (!row.audio_parts || !row.audio_storage_id) throw Error('audio_parts_missing');
     if (!row.upload_id) {
-      const result = await scribe.start('crm-'+row.id+'.'+audioTypes.get(row.audio_type),row.upload_size,row.audio_type);
+      const result = await scribe.start(providerName(row),row.upload_size,row.audio_type);
       if (!result.upload_id || !Number.isInteger(result.chunk_size) || result.chunk_size < 1 ||
           result.chunk_size > 5*1024*1024 || result.total_parts !== Math.ceil(row.upload_size/result.chunk_size)) {
         throw Error('invalid_provider_upload');
@@ -93,14 +96,23 @@ async function advance(storage,scribe,row) {
     }
     return {job_id:await completeProvider(scribe,row),upload_id:null};
   }
-  if (row.audio_state === 'queued') {
+  if (row.audio_state === 'queued' || row.speaker_retry==='queued') {
     const status = (await scribe.status(row.job_id)).status;
     if (status === 'done' || status === 'completed') {
       const transcript = normalizeTranscript(await scribe.result(row.job_id));
+      if (row.speaker_retry==='queued') {
+        const previous = row.transcript || [];
+        const improved = speakerCount(transcript) > Math.max(1,speakerCount(previous)) &&
+          transcript.length >= Math.ceil(previous.length/2);
+        return improved?{
+          transcript,transcript_previous:row.transcript_previous || previous,speaker_retry:'improved',
+          visit_followup:null,followup_state:'pending',processing_error:null,
+        }:{speaker_retry:'unchanged'};
+      }
       return {audio_state:transcript.length?'ready':'error',transcript,processing_error:transcript.length?null:'no_speech'};
     }
     if (status === 'error' || status === 'failed' || status === 'cancelled') {
-      return {audio_state:'error',processing_error:'scribe_failed'};
+      return row.speaker_retry==='queued'?{speaker_retry:'failed'}:{audio_state:'error',processing_error:'scribe_failed'};
     }
     return {};
   }
@@ -131,9 +143,12 @@ export async function processOne(svc,scribe,row) {
     const gone=error?.upstream===404;
     const retrySeconds=Math.min(900,30*2**Math.min(failures,5));
     patch={scribe_failures:failures,next_poll_at:after(retrySeconds)};
-    if (row.audio_state==='queued' && (gone || failures>=8)) {
-      patch.audio_state='error';
-      patch.processing_error=gone?'scribe_job_missing':'scribe_unavailable';
+    if (gone || failures>=8) {
+      if (row.speaker_retry==='queued') patch.speaker_retry='failed';
+      else if (row.audio_state==='queued') {
+        patch.audio_state='error';
+        patch.processing_error=gone?'scribe_job_missing':'scribe_unavailable';
+      }
       if (gone) patch.job_id=null;
     }
   }
@@ -143,7 +158,7 @@ export async function processOne(svc,scribe,row) {
 
 export async function processQueue(svc,scribe) {
   const rows=checked(await svc.from(table).select('*')
-    .or('audio_state.eq.queued,and(audio_state.in.(ready,error),job_id.not.is.null)')
+    .or('audio_state.eq.queued,speaker_retry.eq.queued,and(audio_state.in.(ready,error),job_id.not.is.null)')
     .lte('next_poll_at',after(0)).lte('busy_until',after(0))
     .order('next_poll_at').order('created_at').limit(8),'processing_list_failed');
   const results=await Promise.allSettled(rows.map(row=>processOne(svc,scribe,row)));

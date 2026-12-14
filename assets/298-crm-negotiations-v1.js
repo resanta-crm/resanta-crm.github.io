@@ -7,6 +7,7 @@
     ogg:'audio/ogg', webm:'audio/webm', wav:'audio/wav', flac:'audio/flac'};
   const statuses = {draft:'Черновик', uploading:'Загрузка записи', queued:'Транскрибируется',
     ready:'Готово к разбору', error:'Расшифровка не готова'};
+  const outlooks = {unknown:'Пока не подтверждён',possible:'Есть интерес',agreed_next_step:'Следующий контакт согласован',declined:'Клиент отказался'};
   const errors = {
     pilot_disabled:'Переговоры ещё не подключены в этой сборке.',
     scribe_not_configured:'Транскрибатор не подключён.',
@@ -24,6 +25,7 @@
     audio_parts_missing:'Запись загрузилась не полностью. Повторите отправку.',
     audio_storage_unavailable:'Хранилище записи временно недоступно. Повторите попытку.',
     task_details_required:'Сначала привяжите карточку клиента и укажите срок.',
+    speaker_retry_unavailable:'Повторное разделение голосов для этой записи недоступно.',
   };
   let userId, tab = 'history', listPage = 0, layout = 0, pollTimer, selectedId;
   let capture, playback;
@@ -31,6 +33,7 @@
   let people = [];
   let historyFilter = {};
   let reportFilter = {};
+  let effectivenessFilter = {}, effectivenessPage = 0;
   let pointContext;
 
   const allowedOrigins = new Set([
@@ -219,7 +222,9 @@
     page.replaceChildren();
     if (!permitted()) return;
     const tabs = node('div', undefined, 'nt-actions nt-tabs');
-    for (const [id, text] of [['history','История'], ['new','Новый клиент'], ['report','Сводка обучения']]) {
+    const views = [['history','История'], ['new','Новый клиент'], ['report','Сводка обучения']];
+    if (!window.location?.hostname.includes('chatgpt.site')) views.push(['effectiveness','Эффективность продаж']);
+    for (const [id, text] of views) {
       const el = button(text, () => { tab = id; selectedId = null; listPage = 0; render(); });
       el.setAttribute('aria-pressed', id === tab);
       tabs.append(el);
@@ -228,6 +233,7 @@
     if (tab === 'new') renderNew();
     else if (tab === 'report') renderReport();
     else if (selectedId) renderDetail(ticket, selectedId, focusTarget);
+    else if (tab === 'effectiveness') renderEffectiveness(ticket);
     else renderList(ticket);
   }
   function renderNew() {
@@ -358,6 +364,64 @@
       }
     }).catch(error => {if (ticket === layout) message.textContent = errorText(error);});
   }
+
+  function renderEffectiveness(ticket) {
+    const box=card('Эффективность продаж по визитам');
+    const today=localDate();
+    if (!effectivenessFilter.from) effectivenessFilter={from:today.slice(0,7)+'-01',to:today};
+    const form=node('form'), results=node('div',undefined,'nt-report'), message=status();
+    const populate=filters(form,effectivenessFilter,selection=>{
+      effectivenessFilter=selection;
+      effectivenessPage=0;
+      render();
+    });
+    for (const date of form.querySelectorAll('input[type=date]')) date.required=true;
+    box.append(form,message,results);
+    page.append(box);
+    message.textContent='Сверяем визиты и записи…';
+    api({action:'effectiveness',...effectivenessFilter,page:effectivenessPage}).then(data=>{
+      if (ticket!==layout) return;
+      people=data.managers;
+      populate();
+      const {visits,covered,orders,forecasts}=data.metrics;
+      const metrics=node('div',undefined,'nt-report-metrics');
+      metrics.append(reportMetric('Визиты с клиентами',visits),reportMetric('Визиты с записью',covered+' из '+visits),
+        reportMetric('Заказы по отчётам о визитах',orders),
+        reportMetric('Доля визитов с заказом',visits?Math.round(100*orders/visits)+'%':'—'),
+        reportMetric('Интерес или согласованный шаг по прогнозу ИИ',forecasts));
+      results.append(metrics);
+      message.textContent=data.rows.length?'':'За этот период визитов и записей нет.';
+      for (const row of data.rows) {
+        const content=node('div');
+        content.append(node('b',row.client_name),node('p',[
+          row.day.split('-').reverse().join('.'),row.manager_name,row.result || 'Запись без визита в выборке',
+        ].join(' · '),'nt-muted'));
+        const followup=row.forecast;
+        if (followup) {
+          content.append(labelled('Прогноз ИИ',outlooks[followup.outlook] || outlooks.unknown));
+          if (followup.reason) content.append(node('p',followup.reason,'nt-muted'));
+        }
+        const action=row.coaching_action || followup?.action;
+        if (action) content.append(labelled('На следующем визите',action));
+        else if (row.recording_id) content.append(node('p','Рекомендация ещё не готова.','nt-muted'));
+        else content.append(node('p','Нет привязанной записи переговоров.','nt-muted'));
+        const item=node('div',undefined,'nt-row');
+        item.append(content);
+        if (row.recording_id) item.append(button('Открыть запись',()=>{
+          selectedId=row.recording_id;
+          render();
+        }));
+        results.append(item);
+      }
+      if (effectivenessPage>0 || data.more) {
+        const controls=group();
+        if (effectivenessPage>0) controls.append(button('Назад',()=>{effectivenessPage--;render();}));
+        controls.append(node('span','Страница '+(effectivenessPage+1),'nt-muted'));
+        if (data.more) controls.append(button('Далее',()=>{effectivenessPage++;render();}));
+        results.append(controls);
+      }
+    }).catch(error=>{if (ticket===layout) message.textContent=errorText(error);});
+  }
   function clientLink(row, box) {
     if (row.client_id || row.owner_id !== currentUser?.id) return;
     const details = node('details');
@@ -402,8 +466,8 @@
     return labels;
   }
   function chooseSpeaker(id, lines, labels, box, message, ticket, previous = []) {
-    if (!labels.size) {
-      message.textContent='Голоса не разделены. Можно разобрать разговор целиком.';
+    if (labels.size<2) {
+      message.textContent='Ответ клиента по расшифровке пока не подтверждён. Можно разобрать беседу целиком.';
       const summary=button('Получить рекомендации ИИ',() => operation(summary,message,async () => {
         await api({action:'analyse',id,summary_only:true});
         if (ticket===layout) render('summary');
@@ -499,7 +563,7 @@
 
   async function renderDetail(ticket,id,focusTarget) {
     const box = card('Запись переговоров'), message = status();
-    page.append(button('К истории',() => {selectedId = null; render();}), box);
+    page.append(button(tab==='effectiveness'?'К эффективности продаж':'К истории',() => {selectedId = null; render();}), box);
     box.append(message); message.textContent = 'Загружаем…';
     try {
       const {row} = await api({action:'get',id});
@@ -521,15 +585,31 @@
       else if (owner && row.client_id) visitLink(row,box);
       if (row.audio_state === 'queued') {
         message.textContent = 'Запись обрабатывается. Можно закрыть карточку и вернуться позже.';
+      }
+      const guidance=node('div');
+      if (row.audio_state==='ready' && row.followup_state) {
+        box.append(guidance);
+        renderVisitFollowup(row,guidance,ticket);
+      }
+      if (row.audio_state==='queued' || row.speaker_retry==='queued' ||
+          (!row.followup_stalled && ['pending','working'].includes(row.followup_state) && row.audio_state==='ready')) {
         const poll=async () => {
           if (ticket !== layout || !page.classList.contains('active')) return;
           try {
             const {row:updated}=await api({action:'get',id});
             if (ticket!==layout || !page.classList.contains('active')) return;
-            if (updated.audio_state!==row.audio_state && (playback?.audio?.paused ?? true)) {
+            if ((updated.audio_state!==row.audio_state || updated.speaker_retry!==row.speaker_retry) &&
+                (playback?.audio?.paused ?? true)) {
               render();
               return;
             }
+            if (updated.followup_state!==row.followup_state || updated.followup_stalled) {
+              renderVisitFollowup(updated,guidance,ticket);
+              row.followup_state=updated.followup_state;
+            }
+            if (updated.audio_state===row.audio_state&&updated.speaker_retry===row.speaker_retry&&
+                updated.audio_state!=='queued'&&updated.speaker_retry!=='queued'&&
+                (updated.followup_stalled||!['pending','working'].includes(updated.followup_state))) return;
           } catch (e) {message.textContent=errorText(e);}
           if (ticket===layout) pollTimer=setTimeout(poll,15_000);
         };
@@ -558,7 +638,22 @@
       }
       if (row.transcript?.length) {
         const labels = speakerLabels(row.transcript);
-        if (owner && (!row.review || canRefresh) && row.audio_state === 'ready') {
+        if (row.audio_state==='ready' && labels.size<2) {
+          const warning=node('div',undefined,'nt-speaker-note');
+          warning.append(node('p','Записан один голос или голоса слились. Ответ клиента по тексту не подтверждён.','nt-muted'));
+          if (row.speaker_retry==='queued') warning.append(node('p','Повторно разделяем голоса по исходной записи.','nt-muted'));
+          else if (row.speaker_retry==='unchanged') warning.append(node('p','Повторная обработка не выделила голос клиента. Можно прослушать исходную запись.','nt-muted'));
+          else if ((owner||currentProfile?.role==='boss')&&row.audio_available&&!row.manager_speaker) {
+            const retryStatus=status();
+            const retry=button('Повторно разделить голоса',()=>operation(retry,retryStatus,async()=>{
+              await api({action:'retry_speakers',id});
+              if (ticket===layout) render();
+            }));
+            warning.append(retry,retryStatus);
+          }
+          box.append(warning);
+        }
+        if (owner && (!row.review || canRefresh) && row.audio_state === 'ready' && (labels.size>=2||!row.followup_state)) {
           message.textContent = '';
           if (canRefresh) box.append(node('p', 'Обновите разбор, чтобы он опирался на реплики менеджера.', 'nt-muted'));
           chooseSpeaker(id, row.transcript, labels, box, message, ticket,
@@ -566,8 +661,12 @@
         }
         const transcript = node('details');
         const lines = node('div', undefined, 'nt-transcript');
+        const managerVoices=new Set(row.review?.manager_speakers || (row.manager_speaker?[row.manager_speaker]:[]));
         for (const line of row.transcript) {
-          const label = labels.get(line.speaker) || 'Голос не определён';
+          const voice=labels.get(line.speaker);
+          const label=voice&&labels.size>managerVoices.size&&managerVoices.size
+            ? (managerVoices.has(line.speaker)?'Менеджер':'Клиент')+' · '+voice
+            : voice || 'Голос не определён';
           lines.append(node('p', timeLabel(line.time) + ' · ' + label + ' · ' + line.text));
         }
         transcript.append(node('summary', 'Вся расшифровка'), lines);
@@ -583,6 +682,29 @@
         }
       }
     } catch (error) {if (ticket === layout) message.textContent = errorText(error);}
+  }
+  function renderVisitFollowup(row,host,ticket) {
+    const brief=row.visit_followup;
+    const panel=card('К следующему визиту · рекомендация ИИ');
+    panel.classList.add('nt-next-step');
+    if (brief) {
+      const reviewed=row.review?.visit_brief;
+      panel.append(labelled('Что сделать',reviewed?.action || brief.action),labelled('Что зафиксировать',brief.check),
+        labelled('Итог визита',reviewed?.recap || brief.recap));
+      const quoted=reviewed?.client_evidence || brief.client_evidence;
+      if (quoted) panel.append(labelled('Клиент · '+timeLabel(quoted.time),quoted.text));
+      else panel.append(node('p','Ответ клиента по записи не подтверждён.','nt-muted'));
+      const phrase=reviewed?.phrase || brief.phrase;
+      if (phrase) panel.append(node('blockquote','Можно сказать · «'+phrase+'»'));
+    } else if (row.followup_state==='failed'||row.followup_stalled) {
+      const message=status();
+      const retry=button('Подготовить рекомендацию',()=>operation(retry,message,async()=>{
+        await api({action:'retry_followup',id:row.id});
+        if (ticket===layout) render();
+      }));
+      panel.append(node('p','ИИ пока не смог подготовить рекомендацию.','nt-muted'),retry,message);
+    } else panel.append(node('p','ИИ готовит следующий шаг по этому визиту.','nt-muted'));
+    host.replaceChildren(panel);
   }
   function visitLink(row,box) {
     const candidates = allVisits.filter(visit => visit.client_id === row.client_id && visit.manager_id === currentUser.id).slice(0,20);
@@ -607,7 +729,7 @@
       return;
     }
     const brief = review.visit_brief;
-    if (brief || (owner && row.manager_speaker && row.audio_state === 'ready')) {
+    if (!row.visit_followup && (brief || (owner && row.manager_speaker && row.audio_state === 'ready'))) {
       const panel = card('К следующему визиту');
       panel.classList.add('nt-next-step');
       panel.dataset.ntFocus = 'summary';
@@ -1056,7 +1178,7 @@
     userId = next; ++layout;
     clearTimeout(pollTimer);
     releasePlayback();
-    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {};
+    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {}; effectivenessFilter={}; effectivenessPage=0;
     const point = document.getElementById('nt-client-point');
     if (point) {point.hidden = true; point.replaceChildren();}
     page.replaceChildren();

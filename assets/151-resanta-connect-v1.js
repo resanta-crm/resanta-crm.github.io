@@ -31,7 +31,7 @@
  const roomLabel=r=>{
   if(r.kind!=='direct')return r.title||'Групповой чат';
   const other=members.find(x=>x.room_id===r.id&&x.user_id!==actor);
-  return other?staffName(other.user_id):'Личный чат';
+  return other?staffName(other.user_id):r.title||'Личный чат';
  };
  const textErr=e=>String(e?.message||e?.error_description||e||'Ошибка сервиса');
  function ensure(res){if(res.error)throw res.error;return res.data;}
@@ -135,7 +135,9 @@
   const bubble=node('article','c126-bubble'+(message.sender_id===actor?' mine':''));
   bubble.dataset.message=message.id;
   bubble.dataset.createdAt=message.created_at;
-  bubble.append(node('b','',staffName(message.sender_id)),node('div','',message.body),node('time','',dateTime(message.created_at)));
+  const sender=message.sender_id===null&&rooms.find(r=>r.id===message.room_id)?.title==='Контроль переговоров'
+   ?'Ресанта CRM':staffName(message.sender_id);
+  bubble.append(node('b','',sender),node('div','',message.body),node('time','',dateTime(message.created_at)));
   const incomingCall=!!message.call_id&&
     message.sender_id!==actor&&myPermissions?.video_enabled===true&&
     Date.now()-Date.parse(message.created_at||'')<4*60*1000&&

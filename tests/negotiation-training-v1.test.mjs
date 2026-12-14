@@ -183,4 +183,30 @@ test('Server queue saves the transcript before any provider cleanup', async () =
 
   await processOne(svc,{...scribe,audio:async()=>null},{...row,audio_state:'ready'});
   assert.equal(patches.at(-1).job_id,undefined);
+
+  const previous=[{time:1,speaker:'speaker',text:'Исходная речь'}];
+  const redo={...row,audio_state:'ready',speaker_retry:'queued',transcript:previous};
+  await processOne(svc,scribe,redo);
+  assert.equal(patches.at(-1).speaker_retry,'unchanged');
+  assert.equal(patches.at(-1).transcript,undefined);
+  await processOne(svc,{...scribe,result:async()=>({segments:[
+    {start:1,speaker:0,text:'Уточним ассортимент.'},{start:3,speaker:1,text:'Да, интересуют обогреватели.'},
+  ]})},redo);
+  assert.equal(patches.at(-1).speaker_retry,'improved');
+  assert.deepEqual(patches.at(-1).transcript_previous,previous);
+  assert.equal(patches.at(-1).followup_state,'pending');
+});
+
+test('A coach forecast cannot attribute a single unidentified voice to the client',async()=>{
+  const {followupDialogue,followupResult}=await import('../supabase/functions/crm-negotiation-training-v1/followup.mjs');
+  const manager={time:1,speaker:'manager',text:'Есть ли интерес к этой группе?'};
+  const client={time:2,speaker:'second',text:'Да, перезвоните в пятницу.'};
+  const value={action:'Уточнить удобное время звонка',recap:'Обсудили ассортимент',
+    check:'Записать договорённость',outlook:'agreed_next_step',client_line:0};
+  const single=followupResult(value,followupDialogue([manager],[]));
+  assert.equal(single.outlook,'unknown');
+  assert.equal(single.client_evidence,null);
+  const two=followupResult({...value,client_line:1},followupDialogue([manager,client],['manager']));
+  assert.equal(two.outlook,'agreed_next_step');
+  assert.deepEqual(two.client_evidence,{time:2,text:client.text});
 });

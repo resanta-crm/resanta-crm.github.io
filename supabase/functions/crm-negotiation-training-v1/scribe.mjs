@@ -95,7 +95,10 @@ export function normalizeTranscript(value) {
   const segments = (Array.isArray(value?.segments) ? value.segments : []).flatMap(segment => {
     const text = typeof segment?.text === 'string' ? segment.text.trim() : '';
     if (!text || !Number.isFinite(segment.start) || segment.start < 0) return [];
-    return [{time: segment.start, speaker: typeof segment.speaker === 'string' ? segment.speaker.slice(0, 50) : null, text: normalizeBrandText(text)}];
+    const rawSpeaker = segment.speaker ?? segment.speaker_id;
+    const speaker = typeof rawSpeaker === 'string' || Number.isSafeInteger(rawSpeaker)
+      ? String(rawSpeaker).trim().slice(0,50) || null : null;
+    return [{time: segment.start, speaker, text: normalizeBrandText(text)}];
   });
   return segments;
 }
