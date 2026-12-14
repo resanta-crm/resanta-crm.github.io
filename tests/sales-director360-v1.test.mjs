@@ -177,7 +177,8 @@ test('branch comparison shows the independent 1C total before both channels', as
  const click=target=>host.onclick({target:{closest:()=>target}});
  let now=1000000, tick, interval;
  class TestDate extends Date { static now(){return now;} }
- const window={setInterval:(fn,delay)=>{tick=fn;interval=delay;},RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
+ const window={addEventListener(){},setInterval:(fn,delay)=>{tick=fn;interval=delay;},RESANTA_YEAR_SALES_V1:{mount:(root,year)=>mountedYears.push([root,year])}};
+ vm.runInNewContext(read('assets/crm-workspace-help.js'),{window,document:{addEventListener(){}}});
  vm.runInNewContext(read('assets/sales-display-v1.js'),{window});
  vm.runInNewContext(read(branchFile),{window,Date:TestDate});
  const complete=(pos,month,end,field,triovist,full_months)=>({
@@ -209,7 +210,14 @@ test('branch comparison shows the independent 1C total before both channels', as
  assert.match(dialog.innerHTML,/data-calendar-month="2025-11" aria-pressed="true"/);
  assert.match(results.innerHTML,/Витебский филиал · все торговые точки/);
  assert.match(results.innerHTML,/Продажи по каналам/);
- assert.match(results.innerHTML,/Отчёт 1С по Витебскому филиалу.*10:40 по Минску/);
+ const help=()=>results.innerHTML.match(/<details class="crm-workspace-help">.*?<\/details>/)?.[0]||'';
+ const channelTable=()=>results.innerHTML.match(/<table aria-label="Сравнение продаж филиала по каналам">.*?<\/table>/)?.[0]||'';
+ assert.match(help(),/<summary aria-label="Источники продаж">✦<\/summary>/);
+ assert.match(help(),/Отчёт 1С по Витебскому филиалу.*10:40 по Минску/);
+ assert.match(help(),/Период 1<\/b><br>01\.11\.2026 — 26\.11\.2026/);
+ assert.match(help(),/Период 2<\/b><br>01\.11\.2025 — 26\.11\.2025/);
+ assert.doesNotMatch(results.innerHTML.replace(help(),''),/Отчёт 1С по Витебскому филиалу|01\.11\.202[56]/);
+ assert.match(channelTable(),/<th scope="col">Период 1<\/th><th scope="col">Период 2<\/th>/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>861\s855<\/td><td>—<\/td>/);
  assert.match(results.innerHTML,/<tbody><tr data-branch-total><th scope="row">Витебский филиал<\/th><td>1\s142\s215<\/td><td>—<\/td>/);
  assert.match(results.innerHTML,/В том числе ИМВБРБ · Период 1 · 50\s000/);
@@ -224,6 +232,8 @@ test('branch comparison shows the independent 1C total before both channels', as
   p_manager:null,p_from:'2026-10-01',p_to:'2026-10-31',p_previous_from:'2025-10-01',p_previous_to:'2025-10-31'
  }]);
  assert.doesNotMatch(results.innerHTML,/s360-compare-grid|Нет полного среза 1С/);
+ assert.match(help(),/Период 1<\/b><br>01\.10\.2026 — 31\.10\.2026/);
+ assert.match(help(),/Период 2<\/b><br>01\.10\.2025 — 31\.10\.2025/);
  assert.match(results.innerHTML,/<th scope="row">Триовист<\/th><td>798\s476<\/td><td>522\s520<\/td>/);
  assert.match(monthRows.innerHTML,/Окт 2026.*Окт 2025.*data-sales-trend="up".*↑.* \+6(?:,\d)?\s*%/s);
  const args=calls.at(-1);

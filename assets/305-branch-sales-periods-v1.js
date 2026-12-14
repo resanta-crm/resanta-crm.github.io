@@ -17,11 +17,13 @@
   const cut = new Intl.DateTimeFormat('ru-RU', {
    dateStyle:'short', timeStyle:'short', timeZone:'Europe/Minsk'
   });
-  const stamps=data.include_triovist
-   ? [['Последняя выгрузка по всем ТТ',data.branch_source_message_at]]
-   : [['Полевые продажи 1С',data.source_message_at]];
+  const reportName=data.include_triovist?'Отчёт 1С по Витебскому филиалу':'Полевые продажи 1С';
+  const reportDate=data.include_triovist?data.branch_source_message_at:data.source_message_at;
+  const stamp=reportDate?'<p>'+reportName+' · '+esc(cut.format(new Date(reportDate)))+(data.include_triovist?' по Минску':'')+'</p>':'';
+  const ranges=data.include_triovist?'<div class="s360-source-periods">'+data.periods.map(p=>
+   '<p><b>Период '+esc(p.pos)+'</b><br>'+esc(rangeLabel(p.from_date,p.to_date))+'</p>').join('')+'</div>':'';
   const imvbrb=data.periods.filter(p=>p.imvbrb!=null).map(p=>'Период '+p.pos+' · '+amount(p.imvbrb));
-  const source=esc(scope)+stamps.filter(([,date])=>date).map(([label,date])=>'<p>'+label+' · '+esc(cut.format(new Date(date)))+'</p>').join('')+
+  const source='<p>'+esc(scope)+'</p>'+stamp+ranges+
    (data.include_triovist?'<p>Первая строка берётся из «Итого» отчёта 1С по подразделению Витебск. Триовист, полевые продажи и ИМВБРБ входят в общий оборот. Срезы детализации по клиентам обновляются отдельной загрузкой.</p>'+
     (imvbrb.length?'<p>В том числе ИМВБРБ · '+esc(imvbrb.join(' / '))+'</p>':''):'');
   const gapsNote=missing.filter(slice=>!slice.field||!slice.triovist||slice.branch===false).slice(0,3).map(slice=>
@@ -37,11 +39,9 @@
    const growth=comparable?change(current,previous,first,second):'—';
    return '<tr'+(key==='total'?' data-branch-total':'')+'><th scope="row">'+label+'</th><td>'+esc(amount(current))+'</td><td>'+esc(amount(previous))+'</td><td>'+growth+'</td></tr>';
   }).join('');
-  const stamp=data.branch_source_message_at
-   ? '<p class="s360-muted">Отчёт 1С по Витебскому филиалу · '+esc(cut.format(new Date(data.branch_source_message_at)))+' по Минску</p>' : '';
-  return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+stamp+
+  return '<div class="s360-branch-channels"><div class="s360-head-actions"><h3>Продажи по каналам</h3>'+help+'</div>'+
    '<table aria-label="Сравнение продаж филиала по каналам"><thead><tr><th scope="col">Показатель</th>'+
-   data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'<small>'+esc(rangeLabel(p.from_date,p.to_date))+'</small></th>').join('')+
+   data.periods.map(p=>'<th scope="col">Период '+esc(p.pos)+'</th>').join('')+
    '<th scope="col" title="Более поздний период к более раннему">Изменение</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
  }
 
