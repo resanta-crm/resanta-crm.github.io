@@ -405,5 +405,15 @@ function relatedPoints(client){
  return [client,...getData().clients.filter(c=>c.id!==client.id&&activeClient(c)&&c.manager_name===client.manager_name&&
   (entity?legalEntities.get(String(c.id))===entity:company&&pointCompany(c)===company&&Boolean(c.city&&c.address)))];
 }
-w.RESANTA_ROUTE_DIRECTOR_360_V1=Object.freeze({version:'1.1.0',readOnly:true,install,refresh:render,snapshot,showPreparedDay,relatedPoints});
+function showActionMonth(month,manager){
+ if(!boss()||!validMonth(month)||!scopeManagers().includes(manager))return;
+ S.manager=manager;
+ if(typeof rbMgrFilter!=='undefined')rbMgrFilter=S.manager;
+ chooseMonth(month);
+ const first=getData().plans.filter(row=>row.manager_name===manager&&row.visit_date?.startsWith(month)&&
+  !row.approved&&!row.removed&&!row.visited&&row.review_status!=='approved')
+  .map(row=>row.visit_date).sort()[0];
+ if(first)showPreparedDay(first,manager);
+}
+w.RESANTA_ROUTE_DIRECTOR_360_V1=Object.freeze({version:'1.1.0',readOnly:true,install,refresh:render,snapshot,showPreparedDay,relatedPoints,showActionMonth});
 })(window);

@@ -62,6 +62,7 @@ function inject(path,marker,guard){
     if(/^(?:assets\/13-triovist-seasonal-stock|assets\/61-triovist-task-month)/.test(path))s.src+='&crmReview=20261201';
     if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201':'&workspace=20261201-2';
     if(/^assets\/(?:19-triovist-stock-upload|36-warehouse-control|37-warehouse-weekly|39-office-manager|48-warehouse-freshness|51-warehouse-compact|76-payment-executor)/.test(path))s.src+='&warehouseDemand=20261203-2';
+    if(/^assets\/(?:36-warehouse-control|38-payment-registry|39-office-manager|61-triovist-task-month|74-markdown|75-service-manager|76-payment-executor|94-warehouse-receiving|95-warehouse-orders)\b/.test(path))s.src+='&actionCounts=20261214';
     s.async=false;
     s.setAttribute(attrName(marker),'1');
     s.onload=async()=>resolve(await waitGuard(guard,1400));

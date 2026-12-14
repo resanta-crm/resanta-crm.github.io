@@ -17,7 +17,7 @@ function lockMenus(){
     el.style.display=['nav-payment-registry','nav-warehouse-control'].includes(el.id)?'flex':'none';
   });
   document.querySelectorAll('.nav-section,.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{
-    el.style.display=['bn-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none';
+    el.style.display=['bn-all-sections','bn-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none';
   });
 }
 

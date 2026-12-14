@@ -13,6 +13,7 @@ function load(path,guard){
    const v=path.startsWith('assets/268-stands360-uniai-unix-v2.js')?'20261112-stands360-feedback-v3':path==='assets/106-triovist-competitors-v236218.js'?'20261214-market-search-order':path==='assets/176-triovist-parser-uniai-unix-v1.js'?'20261123-parser-order1':path==='assets/82-triovist-group-dynamics-v236120.js'?'20261123-groups-sticky&review=20261202-sales-ops':path==='assets/104-safe-triovist-v236200.js'?'20261123-bonus-controls':path==='assets/80-triovist-21vek-control-v236107.js'?'20261123-parser-order1':V;
    const separator=path.includes('?')?'&':'?';
    s.src='./'+path+separator+'v='+v;
+   if(path.startsWith('assets/110-markdown-service-sales')||path.startsWith('assets/117-promotions-approval-sync'))s.src+='&actionCounts=20261214';
    if(/^(?:assets\/(?:83-promotions|114-promotions|119-promotions|115-stands|268-stands))/.test(path))s.src+='&branchReview=20261201';
    if(/^(?:assets\/130-route-month-ai-audit|assets\/132-route-ai-action)/.test(path))s.src+='&crmReview=20261201-followup';
    s.async=true;
@@ -22,6 +23,7 @@ function load(path,guard){
  }).finally(()=>flights.delete(path));
  flights.set(path,p);return p;
 }
+function loadMarkdownService(){return load('assets/110-markdown-service-sales-v236233.js','RESANTA_MARKDOWN_SERVICE_SALES_V236233');}
 function loadRouteAudit(){return load('assets/130-route-month-ai-audit-v1.js','RESANTA_ROUTE_MONTH_AI_AUDIT_V1');}
 function route(){
  try{
@@ -34,7 +36,7 @@ function route(){
    if(active('page-triovist')){load('assets/80-triovist-21vek-control-v236107.js','RESANTA_TRIOVIST_21VEK_CONTROL_V236403');load('assets/104-safe-triovist-v236200.js','RESANTA_SAFE_TRIOVIST_V236200');load('assets/106-triovist-competitors-v236218.js','RESANTA_TRIOVIST_COMPETITORS_V236218');load('assets/107-triovist-auth-export-v236221.js','RESANTA_TRIOVIST_AUTH_EXPORT_V236221');load('assets/108-triovist-plan-server-v236231.js','RESANTA_TRIOVIST_PLAN_SERVER_V236231');load('assets/109-triovist-task-target-v236232.js','RESANTA_TRIOVIST_TASK_TARGET_EDITOR_V236232');load('assets/111-triovist-db-queue-v236251.js','RESANTA_TRIOVIST_DB_QUEUE_V236251');load('assets/116-triovist-own-positions-v236351.js','RESANTA_TRIOVIST_OWN_POSITIONS_V236351');if(document.querySelector('#tr14-shell [data-tr14="parser"].on'))load('assets/176-triovist-parser-uniai-unix-v1.js','RESANTA_TRIOVIST_OWN_HOURLY_V1');}
    if(active('page-routes-boss')){load('assets/131-route-boss-toolbar-v1.js','RESANTA_ROUTE_BOSS_TOOLBAR_V1');loadRouteAudit();}
    if(active('page-gps-control'))load('assets/133-gps-unused-time-v1.js','RESANTA_GPS_UNUSED_TIME_V1');
-   if(active('page-markdown'))load('assets/110-markdown-service-sales-v236233.js','RESANTA_MARKDOWN_SERVICE_SALES_V236233');
+   if(active('page-markdown'))loadMarkdownService();
  }catch(e){console.warn('SAFE '+V+' route',e)}
 }
 function boot(){
@@ -45,5 +47,5 @@ function boot(){
  route();
 }
 if(document.readyState==='complete')setTimeout(boot,0);else window.addEventListener('load',boot,{once:true});
-window.RESANTA_SAFE_UPGRADES_LOADER_V236200=Object.freeze({version:V,lazy:true,noPolling:true,loadRouteAudit});
+window.RESANTA_SAFE_UPGRADES_LOADER_V236200=Object.freeze({version:V,lazy:true,noPolling:true,loadRouteAudit,loadMarkdownService});
 })();

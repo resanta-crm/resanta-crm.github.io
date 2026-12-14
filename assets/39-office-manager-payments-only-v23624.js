@@ -46,7 +46,7 @@ function lockMenus(){
   if(canOfficeWarehouse())allowed.add('nav-warehouse-control');
   document.querySelectorAll('.nav-item').forEach(el=>{el.style.display=allowed.has(el.id)?'flex':'none'});
   document.querySelectorAll('.nav-section').forEach(el=>el.style.display='none');
-  document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{el.style.display=['bn-markdown','bn-payment-registry','nav-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none'});
+  document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{el.style.display=['bn-all-sections','bn-markdown','bn-payment-registry','nav-payment-registry','bn-warehouse-control'].includes(el.id)?'flex':'none'});
   const onCalendar=!!document.getElementById('page-meeting-planner')?.classList.contains('active');
   const onMarkdown=!!document.getElementById('page-markdown')?.classList.contains('active');
   const onWarehouse=canOfficeWarehouse()&&!!document.getElementById('page-warehouse-control')?.classList.contains('active');

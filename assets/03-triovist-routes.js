@@ -924,6 +924,7 @@ install();
     if(error)throw error;
     v222Workflows=v222Workflows.filter(x=>!(x.manager_name===full.manager_name&&x.route_month===full.route_month));
     v222Workflows.push(data||full);
+    window.crmActionCounts?.refresh();
     return data||full;
   }
 

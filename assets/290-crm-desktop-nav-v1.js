@@ -3,8 +3,9 @@
  const app=d.getElementById('app');
  const legacy=app?.querySelector('.layout > .sidebar');
  if(!legacy)return;
- const groups=new Map([
-  ['Главная',['dashboard','alerts']],
+ const inbox=w.crmActionCounts;
+ const groups=inbox?.groups||new Map([
+  ['Главная',['dashboard','alerts','support']],
   ['Продажи',['vip','sales','falling','abc','triovist','managers','negotiations']],
   ['Клиенты',['clients','lpr-birthdays','lpr','networks','client360']],
   ['Рабочий день',['connect','meeting-planner','tasks','visits','my-routes','route','workday','control','gps-control','routes-boss','my-run']],
@@ -57,13 +58,14 @@
  }
  function rows(){
   return [...legacy.querySelectorAll('.nav-item[id]')].filter(visible).map(source=>{
-   const id=source.id.replace(/^(?:nav|bn)-/,'');
+   const id=source.id==='nav-support-v1'?'support':source.id.replace(/^(?:nav|bn)-/,'');
    const group=groupOf.get(id)||direct;
    const badge=source.querySelector('.alert-dot');
-   const notification=!!badge&&w.getComputedStyle(badge).display!=='none';
+   const actionCount=inbox?.countFor(id)??null;
+   const notification=actionCount===null&&!!badge&&w.getComputedStyle(badge).display!=='none';
    const count=notification?badge.textContent.trim():'';
-   const label=[...source.childNodes].filter(node=>node!==badge).map(node=>node.textContent).join('').trim().replace(/\s+/g,' ');
-   return {id,group,label,count,notification,source};
+   const label=[...source.childNodes].filter(node=>!node.matches?.('.alert-dot,.crma-count')).map(node=>node.textContent).join('').trim().replace(/\s+/g,' ');
+   return {id,group,label,count,notification,actionCount,source};
   });
  }
  function button(label,className,action,value){
@@ -91,7 +93,7 @@
   if(page!==lastPage){lastPage=page;if(active&&active.group!==direct)group=active.group}
   const availableGroups=[...groups.keys()].filter(value=>entries.some(row=>row.group===value));
   if(!availableGroups.includes(group))group=availableGroups[0]||'';
-  const next=JSON.stringify([group,active?.id,entries.map(({id,group,label,count,notification})=>[id,group,label,count,notification])]);
+  const next=JSON.stringify([group,active?.id,entries.map(({id,group,label,count,notification,actionCount})=>[id,group,label,count,notification,actionCount])]);
   if(next===signature)return;
   signature=next;
   const selected=d.activeElement;
@@ -100,12 +102,15 @@
    const node=button(value,'crm-desktop-nav-group','group',value);
    node.setAttribute('aria-expanded',String(group===value));
    node.setAttribute('aria-controls','crm-desktop-nav-section');
+   const count=entries.filter(row=>row.group===value).reduce((sum,row)=>sum+(row.actionCount||0),0);
+   if(count)node.append(inbox.badge(count));
    return node;
   }));
   const link=row=>{
    const node=button(row.label,'crm-desktop-nav-link','source',row.id);
    if(row===active)node.setAttribute('aria-current','page');
-   if(row.notification){
+   if(row.actionCount)node.append(inbox.badge(row.actionCount));
+   else if(row.notification){
     const badge=d.createElement('span');
     badge.textContent=row.count||'•';
     badge.className='crm-desktop-nav-badge';
@@ -143,6 +148,7 @@
    return;
   }
   const row=rows().find(entry=>entry.id===node.dataset.source);
+  if(row&&inbox?.openSection(row.id,node))return;
   row?.source.click();
   if(row?.id==='sales')w.RESANTA_SALES360_V1?.show();
  });
@@ -153,5 +159,6 @@
  observer.observe(d.body,{attributes:true,attributeFilter:['class']});
  observer.observe(d.documentElement,{attributes:true,attributeFilter:['class']});
  desktop.addEventListener('change',schedule);
+ if(inbox)w.addEventListener(inbox.changes,schedule);
  schedule();
 })(window,document);

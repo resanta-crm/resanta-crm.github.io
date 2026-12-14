@@ -61,7 +61,7 @@ function lockMenus(){
   });
   document.querySelectorAll('.nav-section').forEach(el=>el.style.display='none');
   document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{
-    el.style.display=el.id==='bn-markdown'?'flex':'none';
+    el.style.display=['bn-all-sections','bn-markdown'].includes(el.id)?'flex':'none';
   });
   const t=document.querySelector('.topbar-title');
   if(t)t.textContent=document.getElementById('page-meeting-planner')?.classList.contains('active')?'Календарь':'Уценка';

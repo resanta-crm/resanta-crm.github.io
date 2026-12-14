@@ -99,6 +99,7 @@ async function submitManager(id){
  }catch(e){console.warn(V+' audit',e)}
  mergeRows([data]);
  await refresh(true);
+ window.crmActionCounts?.refresh();
  try{openPromotionDetail(id)}catch(_){}
  repaint();
  return data;
@@ -122,7 +123,7 @@ function patchDecision(){
      }catch(e){alert('Не удалось проверить количество: '+safe(e?.message||e));return null}
    }
    const r=await base.apply(this,arguments);
-   if(['approve_df','approve_dfs','reject','accept'].includes(action))await refresh(true);
+   if(['approve_df','approve_dfs','reject','accept'].includes(action)){await refresh(true);window.crmActionCounts?.refresh();}
    return r;
  };
  wrapped.__approvalSyncV236373=true;

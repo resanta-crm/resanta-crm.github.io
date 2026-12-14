@@ -120,7 +120,7 @@ function render(data){
  (rows.length?rows.map(r=>{
    const cls=r.status==='resolved'?'done':r.service_review_status==='submitted'?'wait':['discrepancy','open'].includes(r.status)?'alert':'';
    const stock=r.observed_qty_before!=null?'<b>Проверка 1С:</b> '+qty(r.observed_qty_before)+' → '+qty(r.observed_qty_after)+' шт.':'';
-   return '<div class="md233-card '+cls+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:13px">'+esc(r.nomenclature)+'</b><br>Артикул: <b>'+esc(r.article)+'</b>'+(r.instance_code?' · '+esc(r.instance_code):'')+'</div>'+status(r)+'</div>'+
+   return '<div class="md233-card '+cls+'" data-md233-event="'+attr(r.id)+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:13px">'+esc(r.nomenclature)+'</b><br>Артикул: <b>'+esc(r.article)+'</b>'+(r.instance_code?' · '+esc(r.instance_code):'')+'</div>'+status(r)+'</div>'+
     '<div style="margin-top:7px">'+stock+' · <b>Текущий остаток 1С:</b> '+qty(r.current_1c_qty)+' шт.</div>'+
     (r.approved_unit_price!=null?'<div><b>Утверждённая цена:</b> '+money(r.approved_unit_price)+(r.reported_revenue!=null?' · <b>Сумма:</b> '+money(r.reported_revenue):'')+'</div>':'')+
     '<div><b>Сигнал:</b> '+date(r.reported_at)+'</div>'+
@@ -135,8 +135,9 @@ async function load(){
  try{const data=await rpc('markdown_sales_control_v1',{p_filter:S.filter,p_limit:150,p_offset:0});render(data);updateButton(data?.stats||{})}
  catch(e){body.innerHTML='<div style="color:#991b1b;padding:20px">Не удалось загрузить контроль: '+esc(e?.message||e)+'</div>'}
 }
-async function open(filter){
+async function open(filter,eventId){
  if(!canUse())return;S.filter=filter||(isService()?'service_needed':'alerts');ensure();$('md233-control').classList.add('open');await load();
+ if(eventId)[...$('md233-body').querySelectorAll('[data-md233-event]')].find(card=>card.dataset.md233Event===eventId)?.scrollIntoView?.({block:'center'});
 }
 function explainForm(id){
  const r=S.rows.find(x=>String(x.id)===String(id));if(!r)return;
@@ -159,7 +160,7 @@ async function submitExplain(id){
  if(!comment){alert('Комментарий обязателен');return}
  if(reason==='sold_local'&&(!counterparty||!q||!price||!saleDate)){alert('Для продажи укажите кому/где, количество, цену и дату');return}
  try{
-  await rpc('markdown_service_explain_sale_v236233',{p_event_id:id,p_reason:reason,p_counterparty:counterparty||null,p_qty:q||null,p_unit_price:price||null,p_sale_date:saleDate,p_document_no:doc,p_comment:comment});
+  await rpc('markdown_service_explain_sale_v236233',{p_event_id:id,p_reason:reason,p_counterparty:counterparty||null,p_qty:q||null,p_unit_price:price||null,p_sale_date:saleDate,p_document_no:doc,p_comment:comment});window.crmActionCounts?.refresh();
   $('md233-explain').classList.remove('open');await load();
   alert('✅ Пояснение сохранено. Теперь ждём следующий полный отчёт 1С.');
  }catch(e){alert('Не удалось сохранить пояснение: '+(e?.message||e))}
@@ -167,12 +168,12 @@ async function submitExplain(id){
 async function review(id,action){
  const promptText=action==='return'?'Почему возвращаем МСЦ на уточнение?':'Комментарий закрытия:';
  const c=prompt(promptText,'');if(c===null||!c.trim())return;
- try{await rpc('markdown_service_review_v236233',{p_event_id:id,p_action:action,p_comment:c.trim()});await load()}
+ try{await rpc('markdown_service_review_v236233',{p_event_id:id,p_action:action,p_comment:c.trim()});window.crmActionCounts?.refresh();await load()}
  catch(e){alert('Не удалось сохранить решение: '+(e?.message||e))}
 }
 async function oldResolve(id,action='resolve_anomaly'){
  const c=prompt('Обязательный комментарий решения:','');if(c===null||!c.trim())return;
- try{await rpc('markdown_resolve_sale_event_v1',{p_event_id:id,p_action:action,p_comment:c.trim()});await load()}
+ try{await rpc('markdown_resolve_sale_event_v1',{p_event_id:id,p_action:action,p_comment:c.trim()});window.crmActionCounts?.refresh();await load()}
  catch(e){alert('Не удалось сохранить решение: '+(e?.message||e))}
 }
 async function summary(){

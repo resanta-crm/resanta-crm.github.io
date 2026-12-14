@@ -438,6 +438,7 @@ async function submitPricing(){
  if(!S.current)return;
  try{
   await rpc('markdown_submit_for_pricing_v1',{p_item_id:S.current});
+  window.crmActionCounts?.refresh();
   alert('✅ Товар отправлен Александру Паюшину на оценку');
   await refreshDetail();await load(true);
  }catch(e){alert('Не удалось отправить на оценку: '+(e?.message||e))}
@@ -461,6 +462,7 @@ async function savePrice(){
  const disc=$('md-discount-v23687')?.value,fin=$('md-final-v23687')?.value,reason=$('md-price-reason-v23687')?.value||'';
  try{
   await rpc('markdown_set_price_v1',{p_item_id:S.current,p_discount_pct:disc===''?null:Number(disc),p_final_price:fin===''?null:Number(fin),p_reason:reason||null});
+  window.crmActionCounts?.refresh();
   await refreshDetail();await load(true)
  }catch(e){alert('Не удалось утвердить цену: '+(e?.message||e))}
 }
@@ -469,6 +471,7 @@ async function assign(){
  if(!manager||!due||target<=0){alert('Выберите менеджера, срок и план');return}
  try{
   await rpc('markdown_assign_v1',{p_item_id:S.current,p_manager_name:manager,p_target_qty:target,p_due_date:due,p_bonus_byn:bonus,p_penalty_byn:penalty,p_note:note||null});
+  window.crmActionCounts?.refresh();
   alert('✅ Задача по уценке поставлена менеджеру');await refreshDetail();await load(true)
  }catch(e){alert('Не удалось поставить задачу: '+(e?.message||e))}
 }

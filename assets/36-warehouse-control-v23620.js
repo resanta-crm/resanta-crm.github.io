@@ -226,5 +226,14 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 [300,800,1600,3000,6000].forEach(ms=>setTimeout(install,ms));
 window.addEventListener('focus',()=>{if(!$('page-warehouse-control')?.classList.contains('active'))return;try{window.crmWarehouseAfterRenderV23682?.()}catch(_){}});
 window.crmWarehouseControlV1={open,switchMode,activateTab,getMonth:()=>selectedMonth,getMonthDate:()=>monthArg(),getMonths:()=>months.slice()};
+window.crmWarehouseActionOpen=async function(tab,id){
+ if((tab!=='receiving'&&tab!=='orders')||!/^[a-f0-9-]{36}$/i.test(id))return;
+ goPage('warehouse-control','Склад');
+ await open();
+ await switchMode(tab);
+ if(!document.getElementById('page-warehouse-control')?.classList.contains('active'))return;
+ if(tab==='receiving')await window.crmWarehouseReceivingV236154?.refresh(id);
+ else await window.crmWarehouseOrdersV1?.refresh(id);
+};
 window.RESANTA_WAREHOUSE_CONTROL_V23620=Object.freeze({version:V,monthFilter:true,noMonthPolling:true,bossOnly:false,receivingEmails:['payushin_ar@resanta.ru','vitebsk@resanta.ru','sidarovich_kn@resanta.ru'],lazy:true,stableScreenDuringRefresh:true,focusDoesNotReload:true,dashboardTimeoutSeconds:12,autoOrderChekhov:true,officialOverlimitFormula:true,group900ReturnBlocked:true,fxFormula:'BYN / BYN_USD * RUB_USD'});
 })();

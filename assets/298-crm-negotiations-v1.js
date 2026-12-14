@@ -106,6 +106,7 @@
     const result = await response.json().catch(() => ({}));
     if (actor !== currentUser?.id) throw Error('forbidden');
     if (!response.ok) throw Error(result.error || 'unavailable');
+    if (['answer','analyse','retry_speakers'].includes(body.action)) window.crmActionCounts?.refresh();
     return result;
   }
 
@@ -1389,6 +1390,6 @@
     const notice = document.getElementById('nt-' + form + '-notice');
     if (notice) notice.textContent = '';
   }
-  window.crmNegotiations = {open, recordVisit, beginCheckin, mountPoint, resetVisit};
+  window.crmNegotiations = {open, openAction:openReview, recordVisit, beginCheckin, mountPoint, resetVisit};
   sync();
 })();
