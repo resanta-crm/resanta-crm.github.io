@@ -3,6 +3,7 @@ import { applyAnswer, briefInstruction, clean, initialInstruction, initialReview
 import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scribe.mjs';
 import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
 import { followupDialogue, followupInstruction, followupResult, reviewedFollowupInstruction, speakerCount } from './followup.mjs';
+import { workbookGrade, workbookInstruction } from './workbook.mjs';
 
 const table = 'crm_negotiation_training_v1';
 const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
@@ -326,12 +327,12 @@ Deno.serve(async (req: Request) => {
       if (!date(body.from) || !date(body.to) || body.from > body.to || Date.parse(body.to) - Date.parse(body.from) > 366 * 864e5) throw fail('invalid_period');
       const rows = [];
       for (let offset = 0; ; offset += 250) {
-        const page = check(await filtered(svc.from(table).select('owner_id,manager_name,review'))
-          .not('review', 'is', null).order('created_at').order('id').range(offset, offset + 249));
+        const page = check(await filtered(svc.from(table).select('id,owner_id,manager_name,prospect_name,created_at,audio_state,review'))
+          .neq('audio_state','draft').order('created_at',{ascending:false}).order('id').range(offset, offset + 249));
         rows.push(...page);
         if (page.length < 250) break;
       }
-      const ids = rows.flatMap(row => row.review.cases.map((item: any) => item.task_id).filter(Boolean));
+      const ids = rows.flatMap(row => (row.review?.cases || []).map((item: any) => item.task_id).filter(Boolean));
       const tasks = new Map();
       for (let offset = 0; offset < ids.length; offset += 100) {
         for (const task of check(await svc.from('tasks').select('id,done').in('id', ids.slice(offset, offset + 100)))) tasks.set(task.id, task);
@@ -344,8 +345,9 @@ Deno.serve(async (req: Request) => {
           Date.parse(body.to)-Date.parse(body.from)>366*864e5) throw fail('invalid_period');
       if (body.manager_id && !ownerIds.includes(body.manager_id)) throw fail('forbidden',403);
       const page=Number.isSafeInteger(body.page)&&body.page>=0&&body.page<=3000?body.page:0;
-      const {data,error}=await svc.rpc('crm_negotiation_visit_effectiveness_v1',{
+      const {data,error}=await svc.rpc('crm_negotiation_visit_effectiveness_v2',{
         p_actor:actor.id,p_manager:body.manager_id || null,p_from:body.from,p_to:body.to,p_offset:page*30,
+        p_recorded_only:body.recorded_only===true,
       });
       if (error?.code==='42501') throw fail('forbidden',403);
       if (error) throw fail('storage_unavailable',503);
@@ -372,7 +374,7 @@ Deno.serve(async (req: Request) => {
       try { return reply({audio:await signedParts(svc.storage.from(bucket),row)}); }
       catch { throw fail('audio_storage_unavailable',503); }
     }
-    if (!owner && !['poll','retry_followup','retry_speakers'].includes(body.action)) throw fail('forbidden', 403);
+    if (!owner && !['poll','retry_followup','retry_speakers','analyse','assess_workbook'].includes(body.action)) throw fail('forbidden', 403);
     const update = async (patch: Record<string, unknown>) => {
       const result = check(await svc.from(table).update(patch).eq('id', row.id).eq('version', row.version).select().maybeSingle());
       if (!result) throw fail('busy', 409);
@@ -499,10 +501,26 @@ Deno.serve(async (req: Request) => {
       return reply({row:outputRow(fresh || row)});
     }
 
+    if (body.action === 'assess_workbook') {
+      if (!row.review || row.review.summary_only || row.audio_state!=='ready' || !Array.isArray(row.transcript)) {
+        throw fail('speaker_required',409);
+      }
+      if (row.review.workbook) return reply({row:outputRow(row)});
+      const dialogue=followupDialogue(row.transcript.map(normalizedLine),row.review.manager_speakers || [row.manager_speaker].filter(Boolean));
+      if (!dialogue.some(line=>line.role==='manager') || !dialogue.some(line=>line.role==='client')) throw fail('speaker_required',409);
+      if (JSON.stringify(dialogue).length>150_000) throw fail('transcript_too_long',422);
+      return reply(await leased(async()=>{
+        const value=await coach(svc,actor.id,workbookInstruction,{dialogue},1800);
+        const workbook=workbookGrade(value.workbook,dialogue);
+        return {review:{...row.review,workbook}};
+      }));
+    }
+
     if (body.action === 'analyse' || body.action === 'prepare_visit_brief') {
       const briefOnly = body.action === 'prepare_visit_brief';
-      const replacing = body.refresh_review === true && row.review && (row.review.coach_version ?? 0) < 2 &&
-        row.review.cases.every((item: any) => item.score === null && !item.task_id);
+      const replacing = row.review && (row.review.summary_only && Array.isArray(body.speakers) && body.speakers.length ||
+        body.refresh_review === true && (row.review.coach_version ?? 0) < 2 &&
+        row.review.cases.every((item: any) => item.score === null && !item.task_id));
       if (briefOnly && !row.review) throw fail('transcript_pending', 409);
       if (row.review && (briefOnly ? row.review.visit_brief : !replacing)) return reply({row: outputRow(row)});
       if (row.audio_state !== 'ready' || !Array.isArray(row.transcript)) throw fail('transcript_pending', 409);
@@ -540,12 +558,15 @@ Deno.serve(async (req: Request) => {
           return {review: {...row.review, visit_brief: brief}};
         }
         const visitContext = await coachingContext(row);
-        const value = await coach(svc, actor.id, initialInstruction+'\n'+reviewedFollowupInstruction,
-          {dialogue: payload, visit_context: visitContext}, 3300);
+        const dialogue=followupDialogue(segments,speakers);
+        const canGrade=dialogue.some(line=>line.role==='manager')&&dialogue.some(line=>line.role==='client');
+        const value = await coach(svc, actor.id, initialInstruction+'\n'+reviewedFollowupInstruction+(canGrade?'\n'+workbookInstruction:''),
+          {dialogue, visit_context: visitContext}, canGrade?4300:3300);
         const review=initialReview(value, segments, speakers, undefined, visitContext);
-        const followup=followupResult(value.sales_followup,followupDialogue(segments,speakers));
+        const followup=followupResult(value.sales_followup,dialogue);
+        const workbook=workbookGrade(value.workbook,dialogue);
         return {manager_speaker: speakers[0], ...(followup?{visit_followup:followup,followup_state:'ready'}:{}), review: {
-          ...review, manager_speakers: speakers, coach_version: 4,
+          ...review, workbook, manager_speakers: speakers, coach_version: 5,
           ...(replacing ? {previous_review: row.review} : {}),
         }};
       }));

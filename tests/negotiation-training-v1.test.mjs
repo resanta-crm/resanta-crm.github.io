@@ -211,3 +211,25 @@ test('A coach forecast cannot attribute a single unidentified voice to the clien
   assert.equal(two.outlook,'agreed_next_step');
   assert.deepEqual(two.client_evidence,{time:2,text:client.text});
 });
+
+test('Workbook assigns five stages, cites real speakers and averages observed stages only',async()=>{
+  const {workbookGrade}=await import('../supabase/functions/crm-negotiation-training-v1/workbook.mjs');
+  const dialogue=[{time:5,role:'manager',text:'Зашёл обсудить ассортимент.'},
+    {time:10,role:'client',text:'Такие модели у нас долго лежат.'}];
+  const stages=[['contact',4,0],['needs',3,0],['proposal',5,0],['objections',2,0],['close',5,1]]
+    .map(([id,score,line])=>({id,score,line,reason:'Проверяемая причина'}));
+  const grade=workbookGrade({stages},dialogue);
+  assert.deepEqual(grade.stages.map(stage=>stage.score),[4,3,5,null,null]);
+  assert.equal(grade.overall,4);
+  assert.equal(grade.scored,3);
+  assert.equal(grade.stages[0].evidence.time,5);
+  const withObjection=workbookGrade({stages:stages.map(step=>({...step,client_line:1}))},dialogue);
+  assert.equal(withObjection.stages[3].client_evidence.time,10);
+  assert.equal(withObjection.overall,3.5);
+  assert.equal(workbookGrade({stages},dialogue.slice(0,1)).overall,null);
+  const [summary]=report([{owner_id:'manager',manager_name:'Менеджер',audio_state:'ready',id:'ready'},
+    {owner_id:'manager',manager_name:'Менеджер',audio_state:'ready',review:{quality:60,cases:[],workbook:grade}}],new Map());
+  assert.equal(summary.workbook_mean,4);
+  assert.equal(summary.ready_to_review,1);
+  assert.equal(summary.workbook_steps[0].name,'Выявление потребностей');
+});

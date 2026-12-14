@@ -338,9 +338,15 @@ test('A director can open a private player and read the manager transcript',asyn
       actions.push(action);
       if (action==='list') return Response.json({rows:[row],more:false,managers:[]});
       if (action==='effectiveness') return Response.json({managers:[{id:'manager',name:'Менеджер'}],more:false,
-        metrics:{visits:2,covered:1,orders:1,forecasts:0},
+        metrics:{visits:2,covered:1,orders:1,checked:1,shipped:1,with_forecast:1,interest:0,agreed:0},
         rows:[{day:'2026-12-09',client_name:row.prospect_name,manager_name:row.manager_name,
-          result:'Переговоры',recording_id:row.id,forecast:row.visit_followup}]});
+          result:'Переговоры',recording_id:row.id,forecast:row.visit_followup,
+          outcome:{state:'checked',shipped:true,turnover:240,from:'2026-12-10',to:'2026-12-16'}}]});
+      if (action==='report') return Response.json({managers:[{id:'manager',name:'Менеджер'}],report:[
+        {id:'manager',name:'Менеджер',recordings:2,ready_to_review:1,reviewed:1,waiting:0,
+          queue:[{id:row.id,name:row.prospect_name,created_at:row.created_at}],
+          workbook_mean:4.3,workbook_count:1,workbook_steps:[{name:'Выявление потребностей',count:1,mean:3}]},
+      ]});
       if (action==='playback') return Response.json({audio:{urls:[link],size:8,type:'audio/mp4'}});
       return Response.json({row});
     },
@@ -362,7 +368,9 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.deepEqual(actions,['list','get','playback']);
   click('Эффективность продаж');
   await settle();
-  assert.match(root.textContent,/50%Доля визитов с заказом/);
+  assert.match(root.textContent,/1 из 2 · 50%Визиты с заказом по отчёту/);
+  assert.match(root.textContent,/1 из 1 сверенных · 100%Визиты с отгрузкой по 1С/);
+  assert.match(root.textContent,/Итог визита по отчёту.*Отгрузки клиенту по 1С.*240 BYN/);
   assert.match(root.textContent,/Пока не подтверждён.*На следующем визите.*Уточнить потребность/);
   click('Открыть запись');
   await settle();
@@ -370,4 +378,19 @@ test('A director can open a private player and read the manager transcript',asyn
   click('К эффективности продаж');
   await settle();
   assert.match(root.textContent,/Эффективность продаж по визитам/);
+  click('Разбор переговоров');
+  await settle();
+  assert.match(root.textContent,/Ждут учебного разбора.*4,3 из 5.*Этап для совместной отработки.*Выявление потребностей/);
+  row.review={criteria:[],cases:[],quality:70,summary:'Оценка действий менеджера',
+    workbook:{overall:4.3,scored:3,stages:[
+      {name:'Выявление потребностей',score:3,reason:'Вопрос был, уточнения не прозвучали.',
+        practice:'Задать уточняющий вопрос об ассортименте.',evidence:{time:17,text:'Какие товары спрашивают?'}},
+      {name:'Работа с сомнениями и возражениями',score:null},
+    ]}};
+  click('Открыть расшифровку');
+  await settle();
+  assert.match(root.textContent,/К разбору переговоров.*Учебная запись/);
+  assert.match(root.textContent,/Оценка по тетради «Искусство переговоров».*4,3 из 5.*Задать уточняющий вопрос/);
+  assert.match(root.textContent,/Менеджер · 0:17 · Какие товары спрашивают?/);
+  assert.match(root.textContent,/Работа с сомнениями и возражениями · Без оценки/);
 });

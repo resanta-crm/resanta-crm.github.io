@@ -191,11 +191,31 @@ export function report(rows, tasks) {
     const entry = grouped.get(row.owner_id) ?? {
       id: row.owner_id, name: row.manager_name, reviewed: 0, waiting: 0, waiting_records: 0, to_assign: 0, completed: 0, points: 0,
       quality_count: 0, quality_sum: 0, first: 0, second: 0, third: 0, assisted: 0, tasks: 0, done: 0,
+      recordings: 0, audio_pending: 0, ready_to_review: 0, queue: [],
+      workbook_count: 0, workbook_sum: 0, workbook_steps: {},
     };
-    if (row.review) {
+    if (row.audio_state && row.audio_state!=='draft') entry.recordings++;
+    if (['uploading','queued','error'].includes(row.audio_state)) entry.audio_pending++;
+    if (row.audio_state==='ready' && (!row.review || row.review.summary_only)) {
+      entry.ready_to_review++;
+      if (entry.queue.length<5) entry.queue.push({id:row.id,name:row.prospect_name,created_at:row.created_at});
+    }
+    if (row.review && !row.review.summary_only) {
       entry.reviewed++;
+      const workbook=row.review.workbook;
+      if (Number.isFinite(workbook?.overall)) {
+        entry.workbook_count++;
+        entry.workbook_sum+=workbook.overall;
+      }
+      for (const step of workbook?.stages || []) {
+        if (!Number.isFinite(step.score)) continue;
+        const total=entry.workbook_steps[step.id] ?? {name:step.name,count:0,points:0};
+        total.count++;
+        total.points+=step.score;
+        entry.workbook_steps[step.id]=total;
+      }
       if (row.review.cases.some(item => item.score === null)) entry.waiting_records++;
-      if (row.review.quality !== null) {
+      if (Number.isFinite(row.review.quality)) {
         entry.quality_count++;
         entry.quality_sum += row.review.quality;
       }
@@ -220,6 +240,12 @@ export function report(rows, tasks) {
     const rate = entry.completed ? 100 * entry.points / (2 * entry.completed) : null;
     const independence = rate === null ? null : Math.round(rate * 10) / 10;
     const category = entry.completed < 10 ? 'Недостаточно данных' : rate >= 80 ? 'Лидер' : rate >= 50 ? 'Средний уровень' : 'Нужна поддержка';
-    return {...entry, independence, category, quality: entry.quality_count ? Math.round(entry.quality_sum / entry.quality_count) : null};
-  }).sort((a, b) => b.waiting_records - a.waiting_records || b.to_assign - a.to_assign || a.name.localeCompare(b.name, 'ru'));
+    const workbook_mean=entry.workbook_count?Math.round(10*entry.workbook_sum/entry.workbook_count)/10:null;
+    const workbook_steps=Object.values(entry.workbook_steps).map(stage=>({
+      name:stage.name,count:stage.count,mean:Math.round(10*stage.points/stage.count)/10,
+    })).sort((a,b)=>a.mean-b.mean||b.count-a.count);
+    return {...entry, independence, category, workbook_mean,workbook_steps,
+      quality: entry.quality_count ? Math.round(entry.quality_sum / entry.quality_count) : null};
+  }).sort((a, b) => b.ready_to_review - a.ready_to_review || b.waiting_records - a.waiting_records ||
+    b.to_assign - a.to_assign || a.name.localeCompare(b.name, 'ru'));
 }

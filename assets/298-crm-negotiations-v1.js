@@ -26,6 +26,7 @@
     audio_storage_unavailable:'Хранилище записи временно недоступно. Повторите попытку.',
     task_details_required:'Сначала привяжите карточку клиента и укажите срок.',
     speaker_retry_unavailable:'Повторное разделение голосов для этой записи недоступно.',
+    speaker_required:'Сначала подтвердите реплики менеджера. Для оценки нужен различимый голос клиента.',
   };
   let userId, tab = 'history', listPage = 0, layout = 0, pollTimer, selectedId;
   let capture, playback;
@@ -33,7 +34,7 @@
   let people = [];
   let historyFilter = {};
   let reportFilter = {};
-  let effectivenessFilter = {}, effectivenessPage = 0;
+  let effectivenessFilter = {}, effectivenessPage = 0, effectivenessRecorded = false;
   let pointContext;
 
   const allowedOrigins = new Set([
@@ -222,7 +223,7 @@
     page.replaceChildren();
     if (!permitted()) return;
     const tabs = node('div', undefined, 'nt-actions nt-tabs');
-    const views = [['history','История'], ['new','Новый клиент'], ['report','Сводка обучения']];
+    const views = [['history','История'], ['new','Новый клиент'], ['report','Разбор переговоров']];
     if (!window.location?.hostname.includes('chatgpt.site')) views.push(['effectiveness','Эффективность продаж']);
     for (const [id, text] of views) {
       const el = button(text, () => { tab = id; selectedId = null; listPage = 0; render(); });
@@ -231,8 +232,8 @@
     }
     page.append(node('h2', 'Переговоры', 'page-title'), tabs);
     if (tab === 'new') renderNew();
-    else if (tab === 'report') renderReport();
     else if (selectedId) renderDetail(ticket, selectedId, focusTarget);
+    else if (tab === 'report') renderReport();
     else if (tab === 'effectiveness') renderEffectiveness(ticket);
     else renderList(ticket);
   }
@@ -328,7 +329,9 @@
   }
 
   function renderReport() {
-    const box = card('Сводка обучения');
+    const box = card('Разбор переговоров');
+    box.append(node('p','Отметьте голос менеджера в расшифровке и запустите разбор. ИИ оценит пять этапов по тетради «Искусство переговоров» и подскажет, что отработать перед следующим визитом.','nt-muted'));
+    box.append(node('p','Руководитель видит, какие записи ждут разбора, где нужен ответ менеджера и какой этап стоит разобрать вместе.','nt-muted'));
     const today = localDate();
     if (!reportFilter.from) reportFilter = {from:today.slice(0,7) + '-01', to:today};
     const form = node('form');
@@ -343,23 +346,41 @@
     api({action:'report', ...dates}).then(data => {
       if (ticket !== layout) return;
       if (Array.isArray(data.managers)) {people = data.managers; populate();}
-      message.textContent = data.report.length ? '' : 'За этот период разборов пока нет.';
+      message.textContent = data.report.length ? '' : 'За этот период записей переговоров нет.';
       for (const item of data.report) {
         const panel = card(item.name);
         const metrics = node('div', undefined, 'nt-report-metrics');
         metrics.append(
-          reportMetric('Разобрано разговоров',item.reviewed),
-          reportMetric('Качество переговоров',item.quality === null ? '—' : item.quality + '%'),
+          reportMetric('Записей переговоров',item.recordings),
+          reportMetric('Ждут учебного разбора',item.ready_to_review),
+          reportMetric('Разборы запущены',item.reviewed),
+          reportMetric('Оценка по тетради',item.workbook_mean==null?'Пока нет оценки':gradeLabel(item.workbook_mean)),
           reportMetric('Переговоров ждут ответа',item.waiting_records ?? item.waiting),
-          reportMetric('Действий ожидают задачи',item.to_assign || 0),
-          reportMetric('Задач выполнено',item.tasks ? item.done + ' из ' + item.tasks : 'Пока нет задач'),
         );
         const details = node('details');
         details.append(node('summary','Ответы и подсказки'),
           node('p', 'Завершено ситуаций ' + item.completed + ' · С подсказкой ИИ ' + item.assisted),
           node('p', 'Самостоятельность · ' + (item.completed < 10 ? item.completed + ' из 10 ситуаций для оценки' : item.independence + '%')),
-          node('p', 'Удачные решения · с первой попытки ' + item.first + ', со второй ' + item.second + ', с третьей ' + item.third));
-        panel.append(metrics,button('Открыть переговоры',() => historyFromReport(item.id, dates)),details);
+          node('p', 'Удачные решения · с первой попытки ' + item.first + ', со второй ' + item.second + ', с третьей ' + item.third),
+          node('p', 'Действий ждут задачи · ' + item.to_assign + ' · Задач выполнено · ' + item.done + ' из ' + item.tasks));
+        panel.append(metrics);
+        if (item.workbook_count) panel.append(node('p','Средняя оценка по '+item.workbook_count+' разборам.','nt-muted'));
+        if (item.workbook_steps?.length) {
+          const weakest=item.workbook_steps[0];
+          panel.append(labelled('Этап для совместной отработки',weakest.name+' · '+gradeLabel(weakest.mean)+' по '+weakest.count+' разборам'));
+        }
+        if (item.audio_pending) panel.append(node('p','Записей без готовой расшифровки · '+item.audio_pending,'nt-muted'));
+        if (item.queue?.length) {
+          panel.append(node('h4','Записи для разбора'));
+          for (const recording of item.queue) {
+            const row=node('div',undefined,'nt-row');
+            row.append(node('span',recording.name+' · '+stamp(recording.created_at)),
+              button('Открыть расшифровку',()=>{selectedId=recording.id;render();}));
+            panel.append(row);
+          }
+        }
+        if (item.reviewed) panel.append(details);
+        panel.append(group(button('Все записи менеджера',() => historyFromReport(item.id, dates))));
         results.append(panel);
       }
     }).catch(error => {if (ticket === layout) message.textContent = errorText(error);});
@@ -379,23 +400,45 @@
     box.append(form,message,results);
     page.append(box);
     message.textContent='Сверяем визиты и записи…';
-    api({action:'effectiveness',...effectivenessFilter,page:effectivenessPage}).then(data=>{
+    api({action:'effectiveness',...effectivenessFilter,page:effectivenessPage,recorded_only:effectivenessRecorded}).then(data=>{
       if (ticket!==layout) return;
       people=data.managers;
       populate();
-      const {visits,covered,orders,forecasts}=data.metrics;
+      const {visits,covered,orders,checked,shipped,with_forecast,interest,agreed,positive_checked,positive_shipped}=data.metrics;
       const metrics=node('div',undefined,'nt-report-metrics');
-      metrics.append(reportMetric('Визиты с клиентами',visits),reportMetric('Визиты с записью',covered+' из '+visits),
-        reportMetric('Заказы по отчётам о визитах',orders),
-        reportMetric('Доля визитов с заказом',visits?Math.round(100*orders/visits)+'%':'—'),
-        reportMetric('Интерес или согласованный шаг по прогнозу ИИ',forecasts));
+      const percent=(part,total)=>Number(total)>0?Math.round(100*part/total)+'%':'—';
+      metrics.append(
+        reportMetric('Визиты с клиентами',visits),
+        reportMetric('Визиты с заказом по отчёту',orders+' из '+visits+' · '+percent(orders,visits)),
+        reportMetric('Визиты с отгрузкой по 1С',checked?shipped+' из '+checked+' сверенных · '+percent(shipped,checked):'Периоды ещё не сверены'),
+        reportMetric('Визиты с записью',covered+' из '+visits));
       results.append(metrics);
-      message.textContent=data.rows.length?'':'За этот период визитов и записей нет.';
+      results.append(node('p','Заказы берём из отчётов менеджеров. Отгрузки 1С сверяем по карточке клиента и её известным названиям со следующего дня после визита, до 7 дней или до следующего визита. В процент 1С входят только полностью сверенные периоды.','nt-muted'));
+      results.append(node('p','Руководитель может проверить, чем закончился визит. Менеджер может открыть запись, взять рекомендацию ИИ и сверить результат после визита.','nt-muted'));
+      if (with_forecast) results.append(node('p','Прогноз ИИ по '+with_forecast+' визитам с записью · интерес '+interest+' · следующий контакт согласован '+agreed+' · по остальным исход не подтверждён или клиент отказался.','nt-muted'));
+      else results.append(node('p','Прогноз ИИ появится после разбора записей, привязанных к визитам.','nt-muted'));
+      results.append(node('p',positive_checked
+        ?'Прогноз и факт 1С · отгрузка после '+positive_shipped+' из '+positive_checked+' сверенных визитов с интересом или согласованным шагом.'
+        :'Пока нет визитов с подтверждённым интересом и завершённой сверкой отгрузок.','nt-muted'));
+      const listTabs=group();
+      listTabs.classList.add('nt-tabs');
+      for (const [only,label] of [[false,'Все визиты'],[true,'С записью']]) {
+        const changeList=button(label,()=>{
+          if (effectivenessRecorded!==only) {effectivenessRecorded=only;effectivenessPage=0;render();}
+        });
+        changeList.setAttribute('aria-pressed',effectivenessRecorded===only);
+        listTabs.append(changeList);
+      }
+      results.append(listTabs);
+      message.textContent=data.rows.length?'':effectivenessRecorded?'За этот период подходящих записей нет.':'За этот период визитов и записей нет.';
       for (const row of data.rows) {
         const content=node('div');
         content.append(node('b',row.client_name),node('p',[
-          row.day.split('-').reverse().join('.'),row.manager_name,row.result || 'Запись без визита в выборке',
+          row.day.split('-').reverse().join('.'),row.manager_name,
         ].join(' · '),'nt-muted'));
+        if (row.result) content.append(labelled('Итог визита по отчёту',row.result));
+        else content.append(node('p','Запись без визита в выборке.','nt-muted'));
+        if (row.outcome) content.append(labelled('Отгрузки клиенту по 1С',outcomeLabel(row.outcome)));
         const followup=row.forecast;
         if (followup) {
           content.append(labelled('Прогноз ИИ',outlooks[followup.outlook] || outlooks.unknown));
@@ -422,6 +465,17 @@
       }
     }).catch(error=>{if (ticket===layout) message.textContent=errorText(error);});
   }
+  function outcomeLabel(outcome) {
+    const date=value=>value.split('-').reverse().join('.');
+    const countPeriod=outcome.state==='unattributed'?'':' · '+date(outcome.from)+' — '+date(outcome.to);
+    const totals=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+    const marked=outcome.shipped?'Есть отгрузка'+(outcome.turnover!=null?' · '+totals.format(outcome.turnover)+' BYN с учётом возвратов':''):'';
+    if (outcome.state==='checked') return (marked || 'Отгрузок за период нет')+countPeriod;
+    if (outcome.state==='unattributed') return 'Для отдельного визита сверка недоступна';
+    const status=outcome.state==='observing'?'Период наблюдения ещё идёт':'Ждём полные данные 1С';
+    return [marked,status].filter(Boolean).join(' · ')+countPeriod;
+  }
+  const gradeLabel=value=>new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(value)+' из 5';
   function clientLink(row, box) {
     if (row.client_id || row.owner_id !== currentUser?.id) return;
     const details = node('details');
@@ -563,7 +617,8 @@
 
   async function renderDetail(ticket,id,focusTarget) {
     const box = card('Запись переговоров'), message = status();
-    page.append(button(tab==='effectiveness'?'К эффективности продаж':'К истории',() => {selectedId = null; render();}), box);
+    const back=tab==='effectiveness'?'К эффективности продаж':tab==='report'?'К разбору переговоров':'К истории';
+    page.append(button(back,() => {selectedId = null; render();}), box);
     box.append(message); message.textContent = 'Загружаем…';
     try {
       const {row} = await api({action:'get',id});
@@ -625,8 +680,10 @@
           box.append(retry);
         }
       }
-      const canRefresh = owner && row.review && (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
-        row.review.cases.every(item => item.score === null && !item.task_id);
+      const canCoach=owner || currentProfile?.role==='boss';
+      const canRefresh = canCoach && row.review && (row.review.summary_only ||
+        (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
+        row.review.cases.every(item => item.score === null && !item.task_id));
       if (row.review) {
         message.textContent = '';
         if (canRefresh) {
@@ -653,11 +710,11 @@
           }
           box.append(warning);
         }
-        if (owner && (!row.review || canRefresh) && row.audio_state === 'ready' && (labels.size>=2||!row.followup_state)) {
+        if (canCoach && (!row.review || canRefresh) && row.audio_state === 'ready' && (labels.size>=2||!row.followup_state)) {
           message.textContent = '';
           if (canRefresh) box.append(node('p', 'Обновите разбор, чтобы он опирался на реплики менеджера.', 'nt-muted'));
           chooseSpeaker(id, row.transcript, labels, box, message, ticket,
-            canRefresh ? row.review.manager_speakers || [row.manager_speaker] : []);
+            canRefresh ? row.review.manager_speakers || [row.manager_speaker].filter(Boolean) : []);
         }
         const transcript = node('details');
         const lines = node('div', undefined, 'nt-transcript');
@@ -731,6 +788,7 @@
       box.append(heading,node('p',review.summary),items);
       return;
     }
+    renderWorkbookAssessment(row,box,owner);
     const brief = review.visit_brief;
     if (!row.visit_followup && (brief || (owner && row.manager_speaker && row.audio_state === 'ready'))) {
       const panel = card('К следующему визиту');
@@ -783,7 +841,7 @@
       }
       box.append(panel);
     }
-    const heading = node('h4', review.quality === null ? 'Разбор работы менеджера' : 'Качество переговоров менеджера · ' + review.quality + '%');
+    const heading = node('h4', 'Разбор работы менеджера');
     if (!box.querySelector('[data-nt-focus="summary"]')) heading.dataset.ntFocus = 'summary';
     box.append(heading, node('p', review.summary));
     const modeLabel = {first_visit:'Первая встреча', repeat_visit:'Повторный визит', deescalation:'Реакция на напряжение или отказ'}[review.mode];
@@ -793,7 +851,7 @@
         node('blockquote','Менеджер · ' + timeLabel(review.strength.evidence.time) + ' · ' + review.strength.evidence.text));
     }
     const score = node('details');
-    score.append(node('summary','Оценки и основания'));
+    score.append(node('summary','Дополнительные наблюдения по разговору'));
     for (const item of review.criteria) {
       score.append(node('p',item.name + ' · ' + (item.score ?? 'Н/П') + (item.reason ? ' · ' + item.reason : '')));
       if (item.evidence && review.coach_version >= 2) {
@@ -837,6 +895,41 @@
       }
       box.append(panel);
     }
+  }
+  function renderWorkbookAssessment(row,box,owner) {
+    const workbook=row.review.workbook;
+    if (!workbook && (!row.manager_speaker || !(owner||currentProfile?.role==='boss'))) return;
+    const panel=card('Оценка по тетради «Искусство переговоров»');
+    if (!workbook) {
+      const message=status();
+      const score=button('Оценить по тетради',()=>operation(score,message,async()=>{
+        await api({action:'assess_workbook',id:row.id});
+        if (selectedId===row.id) render('summary');
+      },'ИИ оценивает пять этапов…'));
+      panel.append(score,message);
+    } else {
+      panel.append(node('strong',workbook.overall==null?'Для общей оценки нужно минимум 3 этапа':gradeLabel(workbook.overall)),
+        node('p','Оценено этапов '+workbook.scored+' из 5.','nt-muted'));
+      const steps=node('details');
+      steps.append(node('summary','Пять этапов и реплики из записи'));
+      steps.append(node('p','1 — существенная ошибка, 3 — базовый приём выполнен, 5 — этап выполнен полно. Для оценки нужна подтверждающая реплика.','nt-muted'));
+      for (const stage of workbook.stages) {
+        const section=node('div');
+        section.append(node('h4',stage.name+' · '+(stage.score==null?'Без оценки':gradeLabel(stage.score))));
+        if (stage.evidence) {
+          section.append(node('p',stage.reason),node('blockquote',
+            'Менеджер · '+timeLabel(stage.evidence.time)+' · '+stage.evidence.text));
+        }
+        if (stage.client_evidence) section.append(node('blockquote',
+          'Клиент · '+timeLabel(stage.client_evidence.time)+' · '+stage.client_evidence.text));
+        if (stage.practice) section.append(labelled('Что улучшить',stage.practice));
+        steps.append(section);
+      }
+      const practice=workbook.stages.filter(stage=>stage.score!=null&&stage.practice).sort((a,b)=>a.score-b.score)[0];
+      if (practice) panel.append(labelled('Что отработать перед визитом',practice.practice));
+      panel.append(steps);
+    }
+    box.append(panel);
   }
 
   function microphoneError(error) {
@@ -1181,7 +1274,7 @@
     userId = next; ++layout;
     clearTimeout(pollTimer);
     releasePlayback();
-    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {}; effectivenessFilter={}; effectivenessPage=0;
+    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {}; effectivenessFilter={}; effectivenessPage=0; effectivenessRecorded=false;
     const point = document.getElementById('nt-client-point');
     if (point) {point.hidden = true; point.replaceChildren();}
     page.replaceChildren();
