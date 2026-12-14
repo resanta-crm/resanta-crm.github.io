@@ -16,7 +16,7 @@ test('competitor script gets precisely one new version query, no old double quer
  assert.match(performanceLoader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261214-card-ordinal'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
- assert.match(market,/v23\.6\.416-card-ordinal/);
+ assert.match(market,/v23\.6\.417-market-search-order/);
 });
 test('index invalidates the old loader URL, retaining the existing navigation and other modules',()=>{
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
@@ -43,7 +43,7 @@ test('market and SKU cards keep the same compact layout and separate missing pri
   listing_state:'top120',position:40,trend:'up',position_delta:7,past_state:'top120',
   past_position:47,past_date:'2026-11-30',product_url:'https://www.21vek.by/heaters/resanta.html'
  }]]);
- const html=rowHtml(row,listing,7,7,1);
+ const html=rowHtml(row,listing,7,7);
  const [visible,facts]=html.split('<details class="tm224-facts"');
  const labels=['Позиция 21vek','Конкурент','Наш SKU и листинг','Цена конкурента','Наша цена / МРЦ','Сопоставимость','Итог'];
  assert.deepEqual([...visible.matchAll(/<small>([^<]+)<\/small>/g)].map(([,label])=>label),labels);
@@ -56,11 +56,11 @@ test('market and SKU cards keep the same compact layout and separate missing pri
  assert.doesNotMatch(visible,/\b0,0%|Проверка конкурента|было #47/);
  assert.match(facts,/Проверка конкурента.*было #47.*Источник МРЦ/s);
  assert.match(facts,/Характеристики и аргументы/);
- assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set(),1),/Наш SKU и листинг.*МРЦ нет в файле/s);
- assert.doesNotMatch(rowHtml({...row,product_url:'javascript:void(0)'},listing,7,7,1),/href="javascript:/);
- assert.doesNotMatch(rowHtml({...row,mrc_byn:160,mrc_delta_pct:0},listing,7,7,1),/Ниже МРЦ|Выше МРЦ/);
- assert.match(rowHtml({...row,mrc_byn:200,mrc_delta_pct:-20},listing,7,7,1),/Ниже МРЦ на 20,0%/);
- assert.match(rowHtml({...row,mrc_byn:125,mrc_delta_pct:28},listing,7,7,1),/Выше МРЦ на 28,0%/);
+ assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()),/Наш SKU и листинг.*МРЦ нет в файле/s);
+ assert.doesNotMatch(rowHtml({...row,product_url:'javascript:void(0)'},listing,7,7),/href="javascript:/);
+ assert.doesNotMatch(rowHtml({...row,mrc_byn:160,mrc_delta_pct:0},listing,7,7),/Ниже МРЦ|Выше МРЦ/);
+ assert.match(rowHtml({...row,mrc_byn:200,mrc_delta_pct:-20},listing,7,7),/Ниже МРЦ на 20,0%/);
+ assert.match(rowHtml({...row,mrc_byn:125,mrc_delta_pct:28},listing,7,7),/Выше МРЦ на 28,0%/);
 });
 
 test('all competitor card views show recorded position movement above the disclosure',()=>{
@@ -73,10 +73,10 @@ test('all competitor card views show recorded position movement above the disclo
   __positionWatch:{previous_state:'top120',previous_position:1,listing_state:'top120',position:3,movement:'down',position_delta:-2}
  };
  const listing=new Map();
- const marketCard=rowHtml(row,listing,7,7,1).split('<details')[0];
+ const marketCard=rowHtml(row,listing,7,7).split('<details')[0];
  assert.match(marketCard,/<small>Позиция 21vek<\/small>.*№1 → №3.*class="tm224-rank-change bad"> · ↓ 2/);
- assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set(),1).split('<details')[0],/№1 → №3.*↓ 2/);
- const review=priorityReviewRow(row,listing,1,false).split('<details')[0];
+ assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3.*↓ 2/);
+ const review=priorityReviewRow(row,listing,false).split('<details')[0];
  assert.match(review,/№1 → №3.*↓ 2/);
  assert.match(review,/№1 в выдаче на момент снимка/);
 
@@ -112,21 +112,34 @@ test('all competitor card views show recorded position movement above the disclo
  assert.deepEqual(Array.from(currentRankOrder(mixed),r=>r.id),['new-first','old-first','same-rank','outside','unknown']);
 });
 
-test('card numbers follow the displayed order across filters, pagination, SKU groups and review',()=>{
+test('unfiltered 21vek order shows actual own and competitor places from the same capture',()=>{
  const context={window:{},URL};
  vm.runInNewContext(market.replace(/\}\)\(\);\s*$/,'globalThis.applyFilters=applyFilters;})();'),context);
- const rows=Array.from({length:122},(_,i)=>({
-  scope_key:'convector', product_key:'product-'+i, position:132-i, snapshotPosition:i+11,
-  brand:i%2?'Ballu':'Oasis', our_sku:i%2?'67/4/2':'67/4/1', status:'ours_stronger',
-  analysis_state:i<7?'insufficient_data':'analog_found'
- }));
+ const scope='oil_radiator-72cef862', observedAt='2026-12-13T07:42:02Z';
+ const ownSkus=['67/3/1','67/3/3','67/3/8','67/3/9'];
+ const ownHits=ownSkus.map((sku,i)=>({sku,position:i+1,product_name:'Ресанта '+sku,current_price:116}));
+ const rivals=[
+  {scope_key:scope,product_key:'mini',position:5,snapshotPosition:5,model:'Engy Mini',brand:'Engy',
+   __positionWatch:{listing_state:'top120',position:5,previous_state:'top120',previous_position:5}},
+  {scope_key:scope,product_key:'classic',position:3,snapshotPosition:8,model:'Engy Classic',brand:'Engy',
+   __positionWatch:{listing_state:'top120',position:3,previous_state:'top120',previous_position:9,observed_at:'2026-12-14T05:55:29Z'}},
+  {scope_key:scope,product_key:'other',position:10,model:'Другой товар',brand:'Centek'}
+ ];
+ const data={rows:rivals,scopes:[{scope_key:scope,subgroup:'Масляные радиаторы'}],__rankedSnapshot:{
+  observed_at:observedAt,search_query:'масляный радиатор',
+  rows:[...ownHits,{position:5,product_key:'mini'},
+   {position:7,product_key:'unmatched',product_name:'Товар без сравнения'},
+   {position:8,product_key:'classic'},{position:9},{position:10,product_key:'other'}]
+ }};
+ const listing={rows:[{scope_key:scope,...ownHits[0],observed_at:observedAt,listing_state:'top120',
+  past_date:'2026-12-06',past_position:1,past_state:'top120'},
+ {scope_key:scope,...ownHits[1],position:5,observed_at:'2026-12-14T07:42:02Z',listing_state:'top120'}]};
  const holder={querySelectorAll:()=>[]};
  const elements=new Map([
   ['[data-tm224-rows]',holder],
-  ['[data-f-scope]',{value:'convector'}],
+  ['[data-f-scope]',{value:scope}],
   ['[data-f-brand]',{value:'',options:[]}],
-  ['[data-f-view]',{value:'market'}],
-  ['[data-f-analysis-state]',{value:'',options:[]}]
+  ['[data-f-view]',{value:'market'}]
  ]);
  const panel={
   dataset:{}, querySelectorAll:()=>[],
@@ -135,30 +148,18 @@ test('card numbers follow the displayed order across filters, pagination, SKU gr
    return elements.get(selector);
   }
  };
- const render=()=>{
-  context.applyFilters(panel,{rows,scopes:[{scope_key:'convector',subgroup:'Конвекторы'}]},{rows:[]});
-  return [...holder.innerHTML.matchAll(/data-tm224-product="([^"]+)"[^]*?class="tm224-card-ordinal">Карточка (\d+)/g)]
-   .map(([,product,ordinal])=>[product,Number(ordinal)]);
- };
- const marketCards=render();
- assert.equal(marketCards.length,120);
- assert.deepEqual(marketCards.slice(0,4),[['product-121',1],['product-120',2],['product-119',3],['product-118',4]]);
- assert.match(holder.innerHTML,/Позиция 21vek<\/small>.*№11/);
- panel.dataset.tm224Limit='240';
- assert.deepEqual(render().slice(119),[['product-2',120],['product-1',121],['product-0',122]]);
- panel.querySelector('[data-f-brand]').value='Oasis';
+ const render=()=>{context.applyFilters(panel,data,listing);return holder.innerHTML};
+ const full=render();
+ const ranks=html=>[...html.matchAll(/<small>Позиция 21vek<\/small><div class="tm224-rank"><b>([^<]+)/g)].map(([,value])=>value);
+ assert.deepEqual(ranks(full),['№1 → №1','№2','№3','№4','№5 → №5','№7','№8','№10']);
+ assert.match(full,/Наш товар.*Ресанта 67\/3\/1.*№5 → №5.*Engy Mini/s);
+ assert.match(full,/№6 · в снимке нет данных о товаре.*№7.*Товар без сравнения/s);
+ assert.match(full,/№8<\/b>.*Мониторинг.*№9 → №3.*№9 · в снимке нет данных о товаре/s);
+ assert.doesNotMatch(full,/tm224-card-ordinal|Карточка \d+/);
+ assert.match(panel.querySelector('[data-tm224-ranked-note]').textContent,/масляный радиатор.*наши товары и конкуренты/);
+ panel.querySelector('[data-f-brand]').value='Engy';
  const filtered=render();
- assert.equal(filtered.length,61);
- assert.deepEqual(filtered.slice(0,2),[['product-120',1],['product-118',2]]);
- panel.querySelector('[data-f-brand]').value='';
- panel.querySelector('[data-f-view]').value='ours';
- const grouped=render();
- assert.equal(grouped.length,122);
- assert.deepEqual(grouped.slice(60,62),[['product-0',61],['product-121',62]]);
- panel.querySelector('[data-f-view]').value='market';
- panel.querySelector('[data-f-analysis-state]').value='insufficient_data';
- delete panel.dataset.tm224Limit;
- assert.deepEqual(render(),Array.from({length:5},(_,i)=>['product-'+i,i+1]));
- panel.dataset.tm224Limit='10';
- assert.deepEqual(render().slice(5),[['product-5',6],['product-6',7]]);
+ assert.deepEqual(ranks(filtered),['№9 → №3','№5 → №5']);
+ assert.doesNotMatch(filtered,/Наш товар|tm224-ranked-gap/);
+ assert.equal(panel.querySelector('[data-tm224-ranked-note]').hidden,true);
 });
