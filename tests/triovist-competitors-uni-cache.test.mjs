@@ -14,7 +14,7 @@ test('competitor script gets precisely one new version query, no old double quer
  assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-listing-card-audit'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
- assert.match(market,/v23\.6\.414-card-movement/);
+ assert.match(market,/v23\.6\.415-rank-transitions/);
 });
 test('index invalidates the old loader URL, retaining the existing navigation and other modules',()=>{
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
@@ -47,7 +47,7 @@ test('market and SKU cards keep the same compact layout and separate missing pri
  assert.deepEqual([...visible.matchAll(/<small>([^<]+)<\/small>/g)].map(([,label])=>label),labels);
  assert.match(visible,/href="https:\/\/www\.21vek\.by\/heaters\/ballu\.html">Ballu Enzo<\/a>/);
  assert.match(visible,/href="https:\/\/www\.21vek\.by\/heaters\/resanta\.html">Ресанта ОК-1500<\/a>/);
- assert.match(visible,/№40.*↑ 7/);
+ assert.match(visible,/№47 → №40.*↑ 7/);
  assert.match(visible,/↑ 21,4%/);
  assert.match(visible,/↑ Мы сильнее/);
  assert.match(visible,/160,00 BYN.*МРЦ нет в файле/);
@@ -63,8 +63,8 @@ test('market and SKU cards keep the same compact layout and separate missing pri
 
 test('all competitor card views show recorded position movement above the disclosure',()=>{
  const context={window:{},URL};
- vm.runInNewContext(market.replace(/\}\)\(\);\s*$/,'globalThis.cards={rowHtml,ourSkuCardHtml,priorityReviewRow,cardPositionLabel};})();'),context);
- const {rowHtml,ourSkuCardHtml,priorityReviewRow,cardPositionLabel}=context.cards;
+ vm.runInNewContext(market.replace(/\}\)\(\);\s*$/,'globalThis.cards={rowHtml,ourSkuCardHtml,priorityReviewRow,competitorRank,ownRank,currentRankOrder};})();'),context);
+ const {rowHtml,ourSkuCardHtml,priorityReviewRow,competitorRank,ownRank,currentRankOrder}=context.cards;
  const row={
   scope_key:'convector', product_key:'ballu', position:3, snapshotPosition:1, snapshotPrice:227,
   our_sku:'67/4/23', model:'Ballu Enzo', competitor_price:227,
@@ -72,18 +72,40 @@ test('all competitor card views show recorded position movement above the disclo
  };
  const listing=new Map();
  const marketCard=rowHtml(row,listing,7,7).split('<details')[0];
- assert.match(marketCard,/<small>Позиция 21vek<\/small><b class="bad">№1 → №3 · ↓ 2<\/b>/);
- assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3 · ↓ 2/);
+ assert.match(marketCard,/<small>Позиция 21vek<\/small>.*№1 → №3.*class="tm224-rank-change bad"> · ↓ 2/);
+ assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3.*↓ 2/);
  const review=priorityReviewRow(row,listing,false).split('<details')[0];
- assert.match(review,/№1 → №3 · ↓ 2/);
+ assert.match(review,/№1 → №3.*↓ 2/);
  assert.match(review,/№1 в выдаче на момент снимка/);
 
- const withWatch=patch=>cardPositionLabel({...row,__positionWatch:{...row.__positionWatch,...patch}});
- assert.equal(withWatch({previous_position:9}), '№9 → №3 · ↑ 6');
- assert.equal(withWatch({previous_position:3}), '№3');
- assert.equal(withWatch({previous_state:null,previous_position:null}), '№3');
- assert.equal(withWatch({listing_state:'outside_top120',position:null}), '№1 → >120 · ↓');
- assert.equal(withWatch({previous_state:'outside_top120',previous_position:null}), '>120 → №3 · ↑');
- assert.equal(cardPositionLabel({position:3}), '№3');
- assert.equal(cardPositionLabel({}), '—');
+ const withWatch=patch=>competitorRank({...row,__positionWatch:{...row.__positionWatch,...patch}});
+ assert.equal(withWatch({previous_position:9}).rank, '№9 → №3');
+ assert.equal(withWatch({previous_position:9}).change, '↑ 6');
+ assert.equal(withWatch({previous_position:3}).rank, '№3 → №3');
+ assert.equal(withWatch({previous_position:3}).note, 'Без изменений');
+ assert.equal(withWatch({previous_state:null,previous_position:null}).note, 'Нет прошлого замера');
+ assert.equal(withWatch({listing_state:'outside_top120',position:null}).rank, '№1 → >120');
+ assert.equal(withWatch({listing_state:'outside_top120',position:null}).note, 'Вышел из TOP-120');
+ assert.equal(withWatch({previous_state:'outside_top120',previous_position:null}).rank, '>120 → №3');
+ assert.equal(competitorRank({position:3}).rank, '№3');
+ assert.equal(competitorRank({position:3}).note, 'Нет прошлого замера');
+ assert.equal(competitorRank({}).rank, 'Нет данных');
+
+ const own={listing_state:'top120',position:26,past_state:'top120',past_position:51,past_date:'2026-11-14'};
+ assert.equal(ownRank(own).rank,'№51 → №26');
+ assert.equal(ownRank(own).change,'↑ 25');
+ assert.equal(ownRank({...own,past_position:26}).note,'Без изменений');
+ assert.equal(ownRank({...own,past_date:null}).note,'Нет замера за период');
+ assert.equal(ownRank({...own,listing_state:'outside_top120',position:null}).change,'↓');
+ assert.equal(ownRank({...own,listing_state:'no_card',position:null}).rank,'№51 → Нет карточки');
+ assert.equal(ownRank({...own,listing_state:'outside_top120',past_state:'outside_top120'}).note,'Вне TOP-120 в обоих замерах');
+
+ const mixed=[
+  {id:'old-first',position:1,__positionWatch:{listing_state:'top120',position:5}},
+  {id:'outside',position:2,__positionWatch:{listing_state:'outside_top120',position:null}},
+  {id:'new-first',position:3,__positionWatch:{listing_state:'top120',position:1}},
+  {id:'unknown',position:null},
+  {id:'same-rank',position:5},
+ ];
+ assert.deepEqual(Array.from(currentRankOrder(mixed),r=>r.id),['new-first','old-first','same-rank','outside','unknown']);
 });
