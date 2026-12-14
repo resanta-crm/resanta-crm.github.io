@@ -11,15 +11,15 @@ test('competitor and lazy modules compile safely',()=>{
  assert.doesNotThrow(()=>new vm.Script(market));
 });
 test('competitor script gets precisely one new version query, no old double query',()=>{
- assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261207-listing-card-audit'/);
+ assert.match(loader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261214-rank-transitions'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
  assert.match(market,/v23\.6\.415-rank-transitions/);
 });
 test('index invalidates the old loader URL, retaining the existing navigation and other modules',()=>{
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
- assert.match(index,/100-safe-upgrades-loader[^"\n]+&competitorCards=20261207-2/);
- assert.match(index,/66-performance-root[^"\n]+&competitorCards=20261207-2/);
+ assert.match(index,/100-safe-upgrades-loader[^"\n]+&competitorCards=20261214/);
+ assert.match(index,/66-performance-root[^"\n]+&competitorCards=20261214/);
  assert.match(index,/173-triovist-native-sections-v1\.js/);
  assert.match(index,/34-triovist-root-v23614\.js/);
  assert.match(loader,/path==='assets\/82-triovist-group-dynamics-v236120\.js'\?'20261123-groups-sticky&review=20261202-sales-ops'/);
