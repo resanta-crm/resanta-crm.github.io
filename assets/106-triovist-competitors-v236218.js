@@ -3128,9 +3128,10 @@ function css(){
  .tm224-main{grid-template-columns:minmax(110px,.9fr) minmax(150px,1.2fr) minmax(170px,1.3fr) minmax(125px,1fr) repeat(3,minmax(110px,1fr))}
  .tm224-sku-competitor{grid-template-columns:minmax(105px,.8fr) minmax(150px,1.3fr) repeat(4,minmax(120px,1fr))}
  .tm224-workspace .tm224-rank{line-height:1.35;color:var(--text)}
- .tm224-workspace .tm224-rank b,.tm224-workspace .tm224-rank-change{display:inline;margin:0;font-weight:700}
- .tm224-workspace .tm224-rank-change{white-space:nowrap;font-size:inherit}
- .tm224-workspace .tm224-rank-note{display:block;color:var(--sub);margin-top:2px;font-size:12px}
+ .tm224-workspace .tm224-rank b,.tm224-workspace .tm224-rank .tm224-rank-change{display:inline;margin:0;font-weight:700}
+ .tm224-workspace .tm224-rank .tm224-rank-change{white-space:nowrap;font-size:inherit}
+ .tm224-workspace .tm224-rank .tm224-rank-note{display:block;color:var(--sub);margin-top:2px;font-size:12px}
+ .tm224-own-pos .tm224-rank{color:inherit}
  .tm224-main .tm224-product-link,.tm224-sku-head .tm224-product-link{color:var(--a);margin:0;text-decoration:underline;text-underline-offset:2px}
  .tm224-gapbox{grid-column:auto}
  .tm224-facts{padding:0 11px;border-top:1px solid var(--border);background:var(--bg)}
