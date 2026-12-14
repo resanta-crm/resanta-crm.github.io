@@ -420,7 +420,7 @@
     const box=card('Эффективность продаж по визитам');
     const notes=cardHelp(box, 'Как считать эффективность визитов',
       'Заказы берём из отчётов менеджеров. Отгрузки 1С сверяем по карточке клиента и её известным названиям со следующего дня после визита. Сверяем до семи дней, а если следующий визит раньше, то до него. В процент 1С входят только полностью сверенные периоды.',
-      'Руководитель может проверить, чем закончился визит. Менеджер может открыть запись, взять рекомендацию ИИ и сверить результат после визита.');
+      'Оценка ИИ показывает качество разговора по тетради «Искусство переговоров». Откройте запись, чтобы увидеть оценки по этапам и выбрать, что отработать с менеджером. Звёздочка в строке визита открывает отчёт, прогноз и рекомендацию для следующего контакта.');
     const today=localDate();
     if (!effectivenessFilter.from) effectivenessFilter={from:today.slice(0,7)+'-01',to:today};
     const form=node('form'), results=node('div',undefined,'nt-report'), message=status();
@@ -468,31 +468,7 @@
       }
       results.append(listTabs);
       message.textContent=data.rows.length?'':effectivenessRecorded?'За этот период подходящих записей нет.':'За этот период визитов и записей нет.';
-      for (const row of data.rows) {
-        const content=node('div');
-        content.append(node('b',row.client_name),node('p',[
-          row.day.split('-').reverse().join('.'),row.manager_name,
-        ].join(' · '),'nt-muted'));
-        if (row.result) content.append(labelled('Итог визита по отчёту',row.result));
-        else content.append(node('p','Запись без визита в выборке.','nt-muted'));
-        if (row.outcome) content.append(labelled('Отгрузки клиенту по 1С',outcomeLabel(row.outcome)));
-        const followup=row.forecast;
-        if (followup) {
-          content.append(labelled('Прогноз ИИ',outlooks[followup.outlook] || outlooks.unknown));
-          if (followup.reason) content.append(node('p',followup.reason,'nt-muted'));
-        }
-        const action=row.coaching_action || followup?.action;
-        if (action) content.append(labelled('На следующем визите',action));
-        else if (row.recording_id) content.append(node('p','Рекомендация ещё не готова.','nt-muted'));
-        else content.append(node('p','Нет привязанной записи переговоров.','nt-muted'));
-        const item=node('div',undefined,'nt-row');
-        item.append(content);
-        if (row.recording_id) item.append(button('Открыть запись',()=>{
-          selectedId=row.recording_id;
-          render();
-        }));
-        results.append(item);
-      }
+      for (const row of data.rows) results.append(visitOutcomeRow(row));
       if (effectivenessPage>0 || data.more) {
         const controls=group();
         if (effectivenessPage>0) controls.append(button('Назад',()=>{effectivenessPage--;render();}));
@@ -502,9 +478,61 @@
       }
     }).catch(error=>{if (ticket===layout) message.textContent=errorText(error);});
   }
+  const dateLabel=value=>value.split('-').reverse().join('.');
+  function visitOutcomeRow(row) {
+    const item=node('article',undefined,'nt-visit-result');
+    const identity=node('div',undefined,'nt-visit-identity');
+    identity.append(node('strong',row.client_name),node('span',dateLabel(row.day)+' · '+row.manager_name,'nt-muted'));
+    const followup=row.forecast;
+    const action=row.coaching_action || followup?.action;
+    identity.append(workspaceHelp('Подробности визита · '+row.client_name,
+      row.result ? 'Итог по отчёту · '+row.result : 'Запись без визита в выборке.',
+      ...(row.outcome ? ['Отгрузки по 1С · '+outcomeLabel(row.outcome)] : []),
+      ...(followup ? ['Прогноз продаж · '+(outlooks[followup.outlook] || outlooks.unknown),
+        ...(followup.reason ? [followup.reason] : [])] : []),
+      ...(action ? ['На следующем визите · '+action] : [])));
+    const assessment=row.assessment || {state:row.recording_id?'unavailable':'no_recording'};
+    const ratings={
+      scored:[assessment.overall==null?'—':gradeLabel(assessment.overall),'','Посмотреть разбор','summary'],
+      partial:['Без итогового балла','Оценено этапов · '+(assessment.scored ?? 0)+' из 5','Посмотреть этапы','summary'],
+      audio_error:['Без оценки','Ошибка расшифровки','Открыть запись','summary'],
+      processing:['Без оценки','Идёт обработка','Открыть запись','summary'],
+      separate_voices:['Без оценки','Голоса не разделены','К разделению голосов','speaker-note'],
+      no_dialogue:['Без оценки','Голоса не разделены',
+        assessment.audio_available?'Проверить аудио':'Открыть запись',assessment.audio_available?'recording-audio':'summary'],
+      needs_review:['Разбор не готов','','К разбору','summary'],
+      needs_score:['Без оценки','Есть разбор','К оценке','summary'],
+      unavailable:['—','','Открыть запись','summary'],
+      no_recording:['Нет записи','','',''],
+    };
+    const [rating,reason,label,target]=ratings[assessment.state] ?? ratings.unavailable;
+    const grade=node('div',undefined,'nt-visit-cell');
+    grade.append(node('span','Оценка ИИ','nt-muted'),
+      node('strong',rating,assessment.state==='scored'?'nt-visit-score':undefined));
+    if (reason) grade.append(node('span',reason,'nt-muted'));
+    const fulfillment=node('div',undefined,'nt-visit-cell');
+    const outcome=row.outcome;
+    const shipment=outcome?.shipped?'Есть отгрузка':{
+      checked:'Отгрузок нет',observing:'Сверка до '+(outcome?.to?dateLabel(outcome.to).slice(0,5):'окончания периода'),
+      incomplete:'Ждём данные',unattributed:'Сверка недоступна',
+    }[outcome?.state] ?? '—';
+    fulfillment.append(node('span','Отгрузка 1С','nt-muted'),node('strong',shipment));
+    item.append(identity,grade,fulfillment);
+    if (row.recording_id) {
+      const next=node('div',undefined,'nt-visit-next');
+      if (assessment.focus_stage) next.append(node('span','Отработать · '+assessment.focus_stage,'nt-muted'));
+      const open=button(label,()=>{
+        selectedId=row.recording_id;
+        render(target);
+      });
+      open.setAttribute('aria-label',label+' · '+row.client_name);
+      next.append(open);
+      item.append(next);
+    }
+    return item;
+  }
   function outcomeLabel(outcome) {
-    const date=value=>value.split('-').reverse().join('.');
-    const countPeriod=outcome.state==='unattributed'?'':' · '+date(outcome.from)+' — '+date(outcome.to);
+    const countPeriod=outcome.state==='unattributed'?'':' · '+dateLabel(outcome.from)+' — '+dateLabel(outcome.to);
     const totals=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
     const marked=outcome.shipped?'Есть отгрузка'+(outcome.turnover!=null?' · '+totals.format(outcome.turnover)+' BYN с учётом возвратов':''):'';
     if (outcome.state==='checked') return (marked || 'Отгрузок за период нет')+countPeriod;
@@ -652,6 +680,7 @@
       message.textContent='';
       player.play?.()?.catch(() => {});
     },'Открываем аудио…'),true);
+    start.dataset.ntFocus='recording-audio';
     box.append(start,message);
   }
 
@@ -665,7 +694,7 @@
       if (ticket !== layout) return;
       box.firstElementChild.textContent = row.prospect_name;
       box.insertBefore(node('p',[stamp(row.created_at),row.city,row.address].filter(Boolean).join(' · '),'nt-muted'),message);
-      message.textContent = statuses[row.audio_state] || '';
+      message.textContent = row.audio_state==='ready'?'Расшифровка готова':statuses[row.audio_state] || '';
       const owner = row.owner_id === currentUser?.id;
       if (row.audio_available) showPlayback(box,id,ticket);
       else if (row.audio_state==='ready') {
@@ -739,6 +768,7 @@
       if (row.transcript?.length) {
         if (row.audio_state==='ready' && labels.size<2) {
           const warning=node('div',undefined,'nt-speaker-note');
+          warning.dataset.ntFocus='speaker-note';
           warning.append(node('p','Записан один голос или голоса слились. Ответ клиента по тексту не подтверждён.','nt-muted'));
           if (row.speaker_retry==='queued') warning.append(node('p','Повторно разделяем голоса по исходной записи.','nt-muted'));
           else if (row.speaker_retry==='unchanged') warning.append(node('p','Повторная обработка не выделила голос клиента. Можно прослушать исходную запись.','nt-muted'));
@@ -775,7 +805,7 @@
       if (focusTarget) {
         const target = [...box.querySelectorAll('[data-nt-focus]')].find(el => el.dataset.ntFocus === focusTarget);
         if (target) {
-          target.tabIndex = -1;
+          if (target.tagName !== 'BUTTON') target.tabIndex = -1;
           target.focus({preventScroll:true});
           target.scrollIntoView?.({block:'nearest'});
         }
@@ -978,7 +1008,7 @@
     } else if (voices<2) {
       panel.append(node('p',row.speaker_retry==='queued'
         ?'Разделяем голоса. Для оценки нужны реплики менеджера и клиента.'
-        :'Оценка недоступна. В расшифровке нужен различимый голос менеджера и клиента.','nt-muted'));
+        :'Голоса менеджера и клиента не разделены.','nt-muted'));
     } else if (canChoose) {
       panel.append(node('p','Подтвердите голос менеджера и запустите разбор.','nt-muted'));
       const choose=node('a','К выбору голоса');

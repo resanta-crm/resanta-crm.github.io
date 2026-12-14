@@ -345,7 +345,7 @@ Deno.serve(async (req: Request) => {
           Date.parse(body.to)-Date.parse(body.from)>366*864e5) throw fail('invalid_period');
       if (body.manager_id && !ownerIds.includes(body.manager_id)) throw fail('forbidden',403);
       const page=Number.isSafeInteger(body.page)&&body.page>=0&&body.page<=3000?body.page:0;
-      const {data,error}=await svc.rpc('crm_negotiation_visit_effectiveness_v2',{
+      const {data,error}=await svc.rpc('crm_negotiation_visit_effectiveness_v3',{
         p_actor:actor.id,p_manager:body.manager_id || null,p_from:body.from,p_to:body.to,p_offset:page*30,
         p_recorded_only:body.recorded_only===true,
       });

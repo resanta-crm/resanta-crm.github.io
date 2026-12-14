@@ -349,7 +349,13 @@ test('A director can open a private player and read the manager transcript',asyn
         metrics:{visits:2,covered:1,orders:1,checked:1,shipped:1,with_forecast:1,interest:0,agreed:0},
         rows:[{day:'2026-12-09',client_name:row.prospect_name,manager_name:row.manager_name,
           result:'Переговоры',recording_id:row.id,forecast:row.visit_followup,
-          outcome:{state:'checked',shipped:true,turnover:240,from:'2026-12-10',to:'2026-12-16'}}]});
+          assessment:{state:'no_dialogue',audio_available:true},
+          outcome:{state:'checked',shipped:true,turnover:240,from:'2026-12-10',to:'2026-12-16'}},
+        {day:'2026-12-08',client_name:'Вторая точка',manager_name:row.manager_name,recording_id:'scored',
+          assessment:{state:'scored',overall:4.3,scored:4,focus_stage:'Выявление потребностей'},
+          outcome:{state:'observing',shipped:false,from:'2026-12-09',to:'2026-12-15'}},
+        {day:'2026-12-08',client_name:'Третья точка',manager_name:row.manager_name,recording_id:'review',
+          assessment:{state:'needs_review'}}]});
       if (action==='report') return Response.json({managers:[{id:'manager',name:'Менеджер'}],report:[
         {id:'manager',name:'Менеджер',recordings:2,ready_to_review:1,reviewed:1,waiting:0,audio_pending:1,
           queue:[{id:row.id,name:row.prospect_name,created_at:row.created_at}],
@@ -380,7 +386,7 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
   assert.match(root.textContent,/К следующему визиту · рекомендация ИИ.*Уточнить потребность/);
   assert.equal(root.querySelector('.nt-overall-grade').textContent,'— из 5');
-  assert.match(root.querySelector('.nt-assessment > p').textContent,/Оценка недоступна/);
+  assert.match(root.querySelector('.nt-assessment > p').textContent,/Голоса менеджера и клиента не разделены/);
   assert(root.textContent.indexOf('Оценка по тетради') < root.textContent.indexOf('К следующему визиту'));
   assert.match(help('Шкала оценки переговоров'),/1 — существенная ошибка.*5 — этап выполнен полно/);
   assert.match(root.textContent,/Ответ клиента по записи не подтверждён/);
@@ -397,11 +403,17 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.equal(metric('Визиты с отгрузкой по 1С'),'1 из 1 сверенных · 100%');
   assert.equal(metric('Визиты с записью'),'1 из 2');
   const method=help('Как считать эффективность визитов');
-  assert.match(method,/Заказы берём.*Руководитель может проверить.*Прогноз ИИ по визитам с записью.*Пока нет визитов/);
+  assert.match(method,/Заказы берём.*Оценка ИИ показывает качество разговора.*Прогноз ИИ по визитам с записью.*Пока нет визитов/);
   assert.doesNotMatch(root.querySelector('.nt-report').textContent,/Заказы берём|Руководитель может проверить|Пока нет визитов с подтверждённым интересом/);
-  assert.match(root.textContent,/Итог визита по отчёту.*Отгрузки клиенту по 1С.*240 BYN/);
-  assert.match(root.textContent,/Пока не подтверждён.*На следующем визите.*Уточнить потребность/);
-  click('Открыть запись');
+  const [unscored,scored,review]=root.querySelectorAll('.nt-visit-result');
+  assert.match(unscored.querySelector('.nt-visit-cell').textContent,/Оценка ИИБез оценкиГолоса не разделены/);
+  assert.match(unscored.textContent,/Отгрузка 1СЕсть отгрузка.*Проверить аудио/);
+  assert.match(scored.textContent,/Оценка ИИ4,3 из 5.*Сверка до 15.12.*Отработать · Выявление потребностей.*Посмотреть разбор/);
+  assert.match(review.textContent,/Разбор не готов.*К разбору/);
+  const logged=help('Подробности визита · Учебная запись');
+  assert.match(logged,/Итог по отчёту.*Отгрузки по 1С.*240 BYN/);
+  assert.match(logged,/Прогноз продаж.*Пока не подтверждён.*На следующем визите.*Уточнить потребность/);
+  click('Проверить аудио');
   await settle();
   assert.match(root.textContent,/К эффективности продаж/);
   click('К эффективности продаж');
