@@ -65,6 +65,15 @@
     element.setAttribute('aria-label', count + ' требуют действия');
     return element;
   }
+  function queueButton(id,count,label,open) {
+    const element=node('button',String(count),'crma-count crma-queue-trigger');
+    element.type='button';
+    const description=id==='tasks'?'Просроченные задачи · '+count:label+' · требуют действия: '+count;
+    element.setAttribute('aria-label',description);
+    element.title=description;
+    element.addEventListener('click',open);
+    return element;
+  }
   function putBadge(button,count) {
     if (!button) return;
     const mark = button.querySelector(':scope > .crma-count');
@@ -274,7 +283,10 @@
     const source=event.target.closest('.nav-item[id],.bn-item[id]');
     if (!source) return;
     const id=source.id==='nav-support-v1'?'support':source.id.replace(/^(nav|bn)-/,'');
-    if (openSection(id,source)) {event.preventDefault();event.stopImmediatePropagation();}
+    if (event.target.closest('.crma-count')&&openSection(id,source)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
   },true);
   window.addEventListener('crm-tasks-updated',paint);
   window.addEventListener('crm-action-inbox-refresh',()=>refresh(true));
@@ -294,6 +306,6 @@
     attributeFilter:['style','hidden','disabled','aria-hidden','aria-disabled']});
   setInterval(() => {const prior=actor;syncAccount();if(actor&&prior!==actor)onReturn();},2000);
   setInterval(() => {if(!document.hidden)onReturn();},60000);
-  window.crmActionCounts = {groups,rows,countFor,groupCount,badge,openSection,paint,refresh:()=>refresh(true),changes};
+  window.crmActionCounts = {groups,rows,countFor,groupCount,badge,queueButton,openSection,paint,refresh:()=>refresh(true),changes};
   onReturn();
 })();

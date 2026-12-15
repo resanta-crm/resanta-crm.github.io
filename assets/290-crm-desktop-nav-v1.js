@@ -97,7 +97,7 @@
   if(next===signature)return;
   signature=next;
   const selected=d.activeElement;
-  const keyboardFocus=side.contains(selected)?{group:selected.dataset.group,source:selected.dataset.source}:null;
+  const keyboardFocus=side.contains(selected)?{group:selected.dataset.group,source:selected.dataset.source,queue:selected.dataset.navQueue}:null;
   groupList.replaceChildren(...availableGroups.map(value=>{
    const node=button(value,'crm-desktop-nav-group','group',value);
    node.setAttribute('aria-expanded',String(group===value));
@@ -109,8 +109,15 @@
   const link=row=>{
    const node=button(row.label,'crm-desktop-nav-link','source',row.id);
    if(row===active)node.setAttribute('aria-current','page');
-   if(row.actionCount)node.append(inbox.badge(row.actionCount));
-   else if(row.notification){
+   if(row.actionCount){
+    const item=d.createElement('div');
+    item.className='crma-nav-row';
+    const badge=inbox.queueButton(row.id,row.actionCount,row.label,()=>inbox.openSection(row.id,badge));
+    badge.dataset.navQueue=row.id;
+    item.append(node,badge);
+    return item;
+   }
+   if(row.notification){
     const badge=d.createElement('span');
     badge.textContent=row.count||'•';
     badge.className='crm-desktop-nav-badge';
@@ -126,6 +133,7 @@
   extraItems.replaceChildren(...extraLinks.map(link));
   if(keyboardFocus){
    [...side.querySelectorAll('button')].find(node=>
+    keyboardFocus.queue?node.dataset.navQueue===keyboardFocus.queue:
     keyboardFocus.group?node.dataset.group===keyboardFocus.group:
     keyboardFocus.source&&node.dataset.source===keyboardFocus.source)?.focus({preventScroll:true});
   }
@@ -148,7 +156,6 @@
    return;
   }
   const row=rows().find(entry=>entry.id===node.dataset.source);
-  if(row&&inbox?.openSection(row.id,node))return;
   row?.source.click();
   if(row?.id==='sales')w.RESANTA_SALES360_V1?.show();
  });

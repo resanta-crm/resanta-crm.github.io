@@ -16,6 +16,7 @@ function fixture() {
     </aside></div><div class="bottom-nav"><button class="bn-item" id="bn-payment-registry">Оплаты</button></div>
   </main></body></html>`);
   const markers = [];
+  document.querySelector('#nav-payment-registry').onclick=()=>markers.push('payment-section');
   const snapshots = new Map([
     ['director', {'payment-registry':2,markdown:1}],
     ['executor', {'payment-registry':4}],
@@ -62,12 +63,17 @@ test('classic, grouped and APK menus show the same personal count and open the e
   window.crmMobileNavigationV1.openMenu();
   click(document.querySelector('[data-mobile-key="Деньги"]'));
   const tile=document.querySelector('[data-mobile-key="payment-registry"]');
-  assert.equal(badge(tile),'2');
   click(tile);
-  assert.deepEqual(markers,['payments']);
+  assert.deepEqual(markers,['payment-section']);
+  window.crmMobileNavigationV1.openMenu();
+  click(document.querySelector('[data-mobile-key="Деньги"]'));
+  const queue=document.querySelector('[data-mobile-key="queue:payment-registry"]');
+  assert.equal(queue.textContent,'2');
+  click(queue);
+  assert.deepEqual(markers,['payment-section','payments']);
   assert.equal(document.querySelector('.crm-mobile-menu'),null);
   assert.equal(window.crmActionCounts.openSection('tasks'),true);
-  assert.deepEqual(markers,['payments','overdue']);
+  assert.deepEqual(markers,['payment-section','payments','overdue']);
 });
 
 test('the list a badge opens contains the actionable record and its existing detail action',async () => {

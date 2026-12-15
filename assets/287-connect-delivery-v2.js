@@ -26,14 +26,28 @@ async function panel(){
  let overlay=$('c216-notification-panel');if(!overlay){overlay=document.createElement('div');overlay.id='c216-notification-panel';overlay.className='c216-notification-panel';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Уведомления CONNECT');$('app')?.append(overlay);}
  overlay.hidden=false;overlay.replaceChildren();overlay.addEventListener('keydown',e=>{if(e.key==='Escape')overlay.hidden=true;},{once:true});
  const title=document.createElement('h3');title.textContent='Уведомления CONNECT';overlay.append(title,button('Закрыть',()=>{overlay.hidden=true;}));
- const info=line('Проверяем подключение…');info.setAttribute('role','status');overlay.append(info);
+ const info=line('Проверяем подключение…');info.id='c216-notification-status';info.setAttribute('role','status');overlay.append(info);
  const actor=profile()?.id;
- overlay.append(button('Подключить этот браузер',async()=>{if(busy)return;busy=true;try{await enroll(true);await panel();}catch(e){info.textContent=e.message;}finally{busy=false;}}));
- overlay.append(button('Проверить на этом устройстве',async()=>{if(busy)return;busy=true;try{if(!deviceId||boundAccount!==actor)throw Error('Сначала подключите этот браузер');const r=await api('test',{device_id:deviceId});info.textContent='Проверка поставлена в очередь. Нажмите полученное уведомление, чтобы подтвердить получение.';pendingTest=r.delivery_id;}catch(e){info.textContent=e.message;}finally{busy=false;}}));
- overlay.append(button('Отключить этот браузер',async()=>{await cleanup();await panel();}));
+ const android=window.crmConnectPush138;
+ if(android?.native()){
+  if(android.supported())overlay.append(button('Подключить уведомления Android',()=>android.enable()));
+ }else if(supported()){
+  overlay.append(button('Подключить этот браузер',async()=>{if(busy)return;busy=true;try{await enroll(true);await panel();}catch(e){info.textContent=e.message;}finally{busy=false;}}));
+  overlay.append(button('Проверить на этом устройстве',async()=>{if(busy)return;busy=true;try{if(!deviceId||boundAccount!==actor)throw Error('Сначала подключите этот браузер');const r=await api('test',{device_id:deviceId});info.textContent='Проверка поставлена в очередь. Нажмите полученное уведомление, чтобы подтвердить получение.';pendingTest=r.delivery_id;}catch(e){info.textContent=e.message;}finally{busy=false;}}));
+  overlay.append(button('Отключить этот браузер',async()=>{await cleanup();await panel();}));
+ }
  const sound=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=localStorage.getItem('connect-sound:'+actor)==='on';input.addEventListener('change',()=>{localStorage.setItem('connect-sound:'+actor,input.checked?'on':'off');if(input.checked)playSound();});sound.append(input,document.createTextNode(' Звук входящих звонков при открытой CRM'));overlay.append(sound);
  const list=document.createElement('div');overlay.append(list);
- try{const data=await api('status');if(profile()?.id!==actor)return;info.textContent=!supported()?'Браузерный push не поддерживается здесь.':Notification.permission==='denied'?'Уведомления запрещены. Разрешите их для resanta-crm.by в настройках браузера.':deviceId&&data.devices.some(x=>x.id===deviceId)?'Этот браузер подключён. Показ также зависит от настроек уведомлений ОС и режима «Не беспокоить».':'Этот браузер не подключён к фоновым уведомлениям.';
+ try{const data=await api('status');if(profile()?.id!==actor)return;
+  if(info.textContent==='Проверяем подключение…'){
+   if(android?.native()){
+    info.textContent=android.isRegistered()?'Уведомления подключены на этом устройстве.':
+     android.supported()?'Уведомления на этом устройстве ещё не подключены.':
+     'В этой версии приложения нет подключения уведомлений. Откройте resanta-crm.by в Chrome и подключите уведомления в чатах.';
+   }else{
+    info.textContent=!supported()?'В этом браузере фоновые уведомления недоступны.':Notification.permission==='denied'?'Разрешите уведомления для resanta-crm.by в настройках браузера.':deviceId&&data.devices.some(x=>x.id===deviceId)?'Этот браузер подключён.':'Этот браузер не подключён к фоновым уведомлениям.';
+   }
+  }
   list.append(line('Android-устройств: '+data.native_devices));for(const d of data.devices)list.append(line(d.label+(d.id===deviceId?' · это устройство':'')));
   if(!data.deliveries.length)list.append(line('Отправок пока нет.'));
   for(const d of data.deliveries.slice(0,8)){const state=d.confirmed_at?'Получение теста подтверждено':({pending:'В очереди',sending:'Отправляется',sent:'Принято провайдером',failed:'Ошибка отправки',unknown:'Результат неизвестен',no_device:'Нет подключённого устройства',cancelled:'Отменено / срок истёк'}[d.status]||d.status);list.append(line(new Date(d.created_at).toLocaleString('ru-RU')+' · '+d.channel+' · '+state));}

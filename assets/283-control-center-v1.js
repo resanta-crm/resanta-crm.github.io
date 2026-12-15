@@ -261,7 +261,7 @@ function render(){
  const salesCut=sourceTime?'<p class="cc-muted">Срез 1С · '+esc(stamp(sourceTime))+
    (fact.status==='error'?' · последний импорт завершился ошибкой':'')+'</p>':'';
  const triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
- const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Рабочие задачи на '+dateLabel(day()):taskError||coreMessage(['tasks','absences']),'tasks')+
+ const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Срок истёк · все недели':taskError||coreMessage(['tasks','absences']),'tasks')+
   card('Просроченная задолженность',compact(pdz?.report_date?pdz.metrics?.amount:null),pdz?.report_date?'BYN · отчёт '+dateLabel(pdz.report_date):pdz?.no_data?'Отчётов ПДЗ пока нет':slotMessage('pdz'),'debt');
  const tierDetails=triRow&&triRow.actual!==null&&n(triRow.plan)>0
   ?'<div class="cc-panel-head"><span class="cc-muted">Триовист · Интернет-магазин</span>'+action('Триовист: проверить выполнение плана','triovist')+'</div>':'';

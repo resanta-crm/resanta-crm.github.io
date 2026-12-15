@@ -6,12 +6,17 @@
  'use strict';
  if(window.crmConnectPush138)return;
  const $=id=>document.getElementById(id);
- let setup=false,registered=false,registering=false,currentToken=null,registeredUser=null;
+ let setup=null,registered=false,registering=false,currentToken=null,registeredUser=null,registrationActor=null;
  const push=()=>window.Capacitor?.Plugins?.PushNotifications||null;
  const native=()=>window.Capacitor?.isNativePlatform?.()===true&&window.Capacitor?.getPlatform?.()==='android';
  const dbClient=()=>typeof db!=='undefined'?db:null;
  const profile=()=>typeof currentProfile!=='undefined'?currentProfile:null;
- const status=(s,bad)=>{const t=$('c138-status');if(t){t.textContent=String(s);t.style.color=bad?'#b42318':'#1763a3';}};
+ const status=(s,bad)=>{
+  for(const id of ['c138-status','c216-notification-status']){
+   const target=$(id);
+   if(target){target.textContent=String(s);target.style.color=bad?'#b42318':'#1763a3';}
+  }
+ };
  function buildButton(){
   if(!native()||!push()||$('c138-enable'))return;
   const bar=$('page-connect')?.querySelector('.c126-top');
@@ -32,12 +37,12 @@
   if(right.error||!right.data?.chat_enabled)throw Error('У вас нет права на чаты CONNECT.');
   return client;
  }
- async function saveToken(token){
-  const id=profile()?.id;
-  if(!token||!id)return;
+ async function saveToken(token,id){
+  if(!token||!id||id!==profile()?.id)return;
   const client=await checkRights(id);
   const result=await client.rpc('connect_push_register_v1',{p_token:token});
   if(result.error)throw result.error;
+  if(id!==profile()?.id||registrationActor!==id)return;
   registeredUser=id;currentToken=token;registered=true;
   status('Push-уведомления подключены к вашей учётной записи.');
  }
@@ -55,24 +60,24 @@
      description:'Сообщения и входящие вызовы',importance:4,visibility:1,
      vibration:true});
    status('Получаем разрешённый Firebase-токен устройства…');
+   registrationActor=id;
    await push().register();
   }catch(e){status(String(e?.message||e),true);}
   finally{registering=false;if(btn)btn.disabled=false;}
  }
- async function listeners(){
-  if(setup||!push())return;
-  setup=true;
-  await push().addListener('registration',async result=>{
-   try{await saveToken(result.value);}catch(e){status('Не удалось зарегистрировать устройство: '+String(e?.message||e),true);}
-  });
-  await push().addListener('registrationError',()=>status('Не удалось подключить Firebase на этом телефоне.',true));
-  await push().addListener('pushNotificationActionPerformed',result=>{
+ function listeners(){
+  if(setup||!push())return setup;
+  setup=Promise.all([push().addListener('registration',async result=>{
+   try{await saveToken(result.value,registrationActor);}catch(e){status('Не удалось зарегистрировать устройство: '+String(e?.message||e),true);}
+  }),push().addListener('registrationError',()=>status('Не удалось подключить Firebase на этом устройстве.',true)),
+  push().addListener('pushNotificationActionPerformed',result=>{
    const info=result?.notification?.data||{};
    const id=String(info.room_id||'');
    if(/^[0-9a-f-]{36}$/i.test(id)&&profile()?.id&&(!info.account_id||info.account_id===profile().id)){
-    window.crmConnectOpenRoom136?.(id,false); // Join remains an explicit action in the selected chat.
+    window.crmConnectOpenRoom136?.(id,false);
    }
-  });
+  })]).catch(error=>{setup=null;throw error;});
+  return setup;
  }
  async function beforeSignOut(){
   const token=currentToken;
@@ -80,7 +85,7 @@
    // Best-effort remove CRM server delivery target BEFORE Supabase revokes the JWT.
    try{await dbClient().rpc('connect_push_unregister_v1',{p_token:token});}catch(_){}
   }
-  registered=false;registeredUser=null;currentToken=null;
+  registered=false;registeredUser=null;currentToken=null;registrationActor=null;
   try{await push()?.unregister?.();}catch(_){}
   status('Push отключены после выхода из CRM.');
  }
@@ -91,7 +96,20 @@
  function init(){
   if(!native()||!push())return;
   buildButton();
-  const resume=async()=>{if(!profile()?.id||registered)return;try{await checkRights(profile().id);await listeners();const p=await push().checkPermissions();if(p.receive==='granted')await push().register();}catch(_){}};
+  const resume=async()=>{
+   const id=profile()?.id;
+   if(!id||registeredUser===id||registering)return;
+   registering=true;
+   try{
+    await checkRights(id);
+    await listeners();
+    const permission=await push().checkPermissions();
+    if(permission.receive==='granted'&&profile()?.id===id){
+     registrationActor=id;
+     await push().register();
+    }
+   }catch(_){}finally{registering=false;}
+  };
   void resume();
   // Register click handlers on every APK startup, not only after requesting permission.
   // This permits notification taps to open the chat when Android resumes a closed WebView.
@@ -99,12 +117,13 @@
   const app=$('app');
   if(app&&typeof MutationObserver!=='undefined'){
    const observer=new MutationObserver(()=>{if(app.style.display==='none')onSignedOut();else {buildButton();void resume();}});
-   observer.observe(app,{attributes:true,attributeFilter:['style']});
+   observer.observe(app,{attributes:true,attributeFilter:['style','data-active-page']});
   }
   const client=dbClient();
   if(client?.auth?.onAuthStateChange){
    client.auth.onAuthStateChange((event)=>{
-    if(event==='SIGNED_OUT')onSignedOut();else if(event==='SIGNED_IN')void resume();
+    if(event==='SIGNED_OUT')setTimeout(onSignedOut,0);
+    else if(event==='SIGNED_IN')setTimeout(resume,0);
    });
   }
  }
@@ -123,7 +142,8 @@
    return {ok:false,dispatched:0};
   }
  }
- window.crmConnectPush138={init,sendForMessage,beforeSignOut};
+ window.crmConnectPush138={init,sendForMessage,beforeSignOut,native,supported:()=>native()&&!!push(),enable,
+  isRegistered:()=>!!registeredUser&&registeredUser===profile()?.id};
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
  else init();
 })();

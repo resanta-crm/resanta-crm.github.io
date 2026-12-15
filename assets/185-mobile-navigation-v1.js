@@ -21,8 +21,7 @@ function drawMenu(){
   const b=document.createElement('button');b.type='button';b.textContent=label;b.dataset.mobileKey=id;
   b.className=source.classList.contains('active')?'selected':'';
   const count=inbox?.countFor(id);
-  if(count)b.append(inbox.badge(count));
-  else if(count==null){
+  if(count==null){
    const old=source.querySelector('.alert-dot');
    if(old&&getComputedStyle(old).display!=='none'&&/^\d+$/.test(old.textContent.trim()))b.append(inbox?.badge(Number(old.textContent))||document.createTextNode(' '+old.textContent));
   }
@@ -30,8 +29,18 @@ function drawMenu(){
   if(unread?.textContent.trim()){
    const copy=unread.cloneNode(true);copy.removeAttribute('id');b.append(copy);
   }
-  b.onclick=()=>{closeMenu();if(!inbox?.openSection(id,previousFocus))source.click();};
-  return b;
+  b.onclick=()=>{closeMenu();source.click();};
+  if(!count)return b;
+  const item=document.createElement('div');
+  item.className='crma-nav-row';
+  const badge=inbox.queueButton(id,count,label,()=>{
+   if(!inbox.countFor(id))return;
+   closeMenu();
+   inbox.openSection(id,previousFocus);
+  });
+  badge.dataset.mobileKey='queue:'+id;
+  item.append(b,badge);
+  return item;
  }
  for(const [group,ids] of groups){
   const items=ids.map(id=>entries.find(row=>row.id===id)).filter(Boolean);
