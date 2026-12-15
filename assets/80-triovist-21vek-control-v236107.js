@@ -289,15 +289,19 @@ async function recheckMrc(skus){
   root?.querySelectorAll('[data-mrc-sku],[data-mrc-recheck-all]').forEach(button=>button.disabled=true);
   const completed=[],failed=[];
   try{
-    for(let i=0;i<skus.length;i+=8){
+    for(let i=0;i<skus.length;i+=4){
       setFeedback('Проверяю карточки 21vek · '+i+' из '+skus.length);
-      const batch=skus.slice(i,i+8);
+      const batch=skus.slice(i,i+4);
       const {data,error}=await db.functions.invoke('triovist-mrc-card-recheck-v1',{body:{skus:batch}});
       if(error||!Array.isArray(data?.results)){
         failed.push(...batch.map(sku=>({sku,message:'проверка недоступна'})));
         continue;
       }
-      for(const row of data.results)(row.status==='error'?failed:completed).push(row);
+      for(const row of data.results)(['error','rate_limited'].includes(row.status)?failed:completed).push(row);
+      if(data.rate_limited){
+        failed.push(...skus.slice(i+batch.length).map(sku=>({sku,message:'21vek временно ограничил запросы'})));
+        break;
+      }
     }
     const first=completed[0];
     const single=skus.length===1&&first?
