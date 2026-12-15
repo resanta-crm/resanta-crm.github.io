@@ -7934,7 +7934,15 @@ def publish_comparisons(scope: str, observed: str, analyses: list[dict], gaps: l
 
 
 def recheck_saved_market() -> None:
-    scopes, own_matrix, _ = load_price_scope()
+    _, own_matrix, _ = load_price_scope()
+    scopes = rest_get_all("triovist_market_scopes_v1",{
+        "enabled":"eq.true","select":"scope_key,profile_key","order":"scope_key.asc",
+    },page_size=100)
+    saved_matrix = defaultdict(set)
+    for row in rest_get_all("triovist_market_own_positions_current_v1",{
+        "select":"scope_key,sku","order":"scope_key.asc,sku.asc",
+    },page_size=800):
+        saved_matrix[row["scope_key"]].add(row["sku"])
     own_specs = {r["sku"]:r for r in rest_get_all("triovist_market_own_specs_current_v1",{
         "select":"sku,current_price,mrc_byn,specs_normalized,error_text","order":"sku.asc",
     },page_size=500)}
@@ -7951,8 +7959,9 @@ def recheck_saved_market() -> None:
             "scope_key":"eq."+key,"select":"product_key,current_price,position,specs_normalized,error_text",
             "order":"product_key.asc",
         },page_size=500)
-        rows = [dict(own_specs[sku],mrc_byn=mrc.get(sku)) for sku in sorted(own_matrix[key]) if sku in own_specs]
-        analyses, gaps, audit = compare_market_scope(scope,rules,competitors,rows,own_matrix[key],observed)
+        expected = own_matrix.get(key) or saved_matrix[key]
+        rows = [dict(own_specs[sku],mrc_byn=mrc.get(sku)) for sku in sorted(expected) if sku in own_specs]
+        analyses, gaps, audit = compare_market_scope(scope,rules,competitors,rows,expected,observed)
         audit_rows.append((key,analyses,gaps,audit))
         for name,value in audit.items():
             totals[name] += value

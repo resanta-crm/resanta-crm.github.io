@@ -27,12 +27,14 @@ test('director uses all 34 existing server-authorized read domains; no writes',(
  assert.ok(caps.surfaces.find(x=>x.id==='nav-sales').available_read_domains.includes('sales'));
 });
 
-test('CRM menu coverage distinguishes the standalone Negotiations workspace',()=>{
+test('CRM menu coverage excludes standalone Negotiations and catalog-only routes',()=>{
  const source=fs.readFileSync('index.html','utf8');
  const nav=[...new Set([...source.matchAll(/id=["'](nav-[\w-]+)["']/g)].map(x=>x[1]))]
-  .filter(x=>!['nav-section-boss','nav-negotiations'].includes(x));
+  .filter(x=>!['nav-section-boss','nav-negotiations','nav-sales-price'].includes(x));
  assert.match(source,/id="nav-negotiations"[^>]+window\.crmNegotiations\?\.open\(\)/);
  assert.ok(!AGENT360_NAV_IDS.includes('nav-negotiations'));
+ assert.match(source,/id="nav-sales-price"[^>]+goPage\('sales-price'/);
+ assert.ok(!AGENT360_NAV_IDS.includes('nav-sales-price'));
  assert.equal(nav.length,24);
  assert.deepEqual([...nav].sort(),[...AGENT360_NAV_IDS].sort());
  assert.equal(new Set(AGENT360_SURFACES.map(x=>x.id)).size,AGENT360_SURFACES.length);
