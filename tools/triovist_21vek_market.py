@@ -30,7 +30,7 @@ from triovist_21vek_parser import next_state, parse_product, public_product_url
 
 SUPABASE_URL=os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY=os.environ["SUPABASE_KEY"].strip()
-PARSER_VERSION="market-auto-v6.46"
+PARSER_VERSION="market-auto-v6.47"
 RULESET_VERSION="rules-v5"
 SEARCH_ENDPOINT="https://gate.21vek.by/search-composer/api/v3/products"
 UA="ResantaCRM-21vekMarket/1.0 (+https://resanta-crm.by)"
@@ -1648,7 +1648,7 @@ def borehole_pump_directional(rule: dict,a: Any,b: Any) -> float|None:
 
 
 def surface_pump_water_tokens(v: Any) -> set[str]:
-    n=norm(v)
+    n=norm(str(v or "").replace("_"," "))
     out=set()
     if not n:return out
     if any(x in n for x in ("слабозагряз","малозагряз","слабо загряз","slightly dirty")):
@@ -1664,7 +1664,7 @@ def surface_pump_water_tokens(v: Any) -> set[str]:
 
 def surface_pump_water_family(v: Any) -> str:
     t=surface_pump_water_tokens(v)
-    return "+".join(sorted(t)) if t else (norm(v)[:120] or "")
+    return "+".join(sorted(t))
 
 
 def surface_pump_required_missing(ours: dict,comp: dict) -> bool:
@@ -7833,6 +7833,104 @@ PAIR_REQUIREMENTS = {
 }
 
 
+# Major working dimensions cannot be outweighed by price or optional features.
+WORKING_LIMITS = {
+    "convector": {"power_w"}, "infrared_heater": {"power_w"},
+    "heat_gun": {"power_w", "airflow_m3h"}, "fan_heater": {"power_w"},
+    "oil_radiator": {"power_w", "section_count", "sections"},
+    "humidifier": {"output_mlh", "area_m2", "tank_l"},
+    "snow_blower": {"clearing_width_cm", "clearing_height_cm"},
+    "agricultural_machine": {"cultivation_width_cm", "motor_power_w"},
+    "compressor": {"receiver_capacity_l", "pressure_bar"},
+    "circulation_pump": {"flow_rate_m3h", "max_head_m"},
+    "vibratory_plate": {"weight_kg", "compaction_depth_cm"},
+    "impact_wrench": {"max_torque_nm", "drive_size_in"},
+    "cordless_screwdriver": {"max_torque_nm"},
+    "planer": {"planing_depth_mm", "planing_width_mm"},
+    "circular_saw": {"cut_depth_90_mm", "cut_depth_45_mm", "blade_diameter_mm"},
+    "miter_saw": {"cut_depth_90_mm", "cut_depth_45_mm", "blade_diameter_mm"},
+}
+GRADE_ORDER = {"no_direct": 0, "conditional": 1, "close": 2, "direct": 3}
+
+
+def comparison_specs(raw: dict, profile: str) -> dict:
+    specs = dict(raw)
+    if "water_type" in specs:
+        specs["water_type"] = surface_pump_water_family(specs["water_type"]) or None
+    if profile == "convector":
+        text = norm(specs.get("heater_type"))
+        if any(word in text for word in ("игольч", "стич", "stitch")):
+            specs["heater_type"] = "игольчатый"
+        elif "монолит" in text:
+            specs["heater_type"] = "монолитный"
+    return specs
+
+
+def given(specs: dict, key: str) -> bool:
+    return specs.get(key) not in (None, "", [], {})
+
+
+def numeric_spec(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) and result >= 0 else None
+
+
+def technical_limits(ours: dict, competitor: dict, rules: list[dict], profile: str) -> tuple[str, list[str], float]:
+    limit = "direct"
+    reasons = []
+    worst_ratio = 0.0
+    fields = WORKING_LIMITS.get(profile, set())
+    for rule in rules:
+        key = rule["spec_key"]
+        if not (key in fields or (rule.get("critical") and rule.get("direction") not in ("boolean", "categorical"))):
+            continue
+        if key in ("flow_rate_lmin", "flow_rate_m3h") and profile == "compressor":
+            continue  # Compressor inlet and outlet figures are handled by the existing basis-aware comparison.
+        a = numeric_spec(ours.get(key))
+        b = numeric_spec(competitor.get(key))
+        if a is None or b is None or a==b:
+            continue
+        delta = abs(a-b)
+        ratio = delta / max(a,b)
+        # One unit of published precision on a working height or depth does not imply a different class.
+        if key in ("max_head_m","max_immersion_depth_m","max_pumping_depth_m","max_suction_depth_m") and delta<=1:
+            continue
+        if key=="well_diameter_mm" and delta<=5:
+            continue
+        worst_ratio = max(worst_ratio, ratio)
+        if ratio<=0.10:
+            continue
+        boundary = "conditional" if ratio>0.25 else "close"
+        if GRADE_ORDER[boundary]<GRADE_ORDER[limit]:
+            limit = boundary
+        if ratio>0.25:
+            unit=rule.get("unit")
+            reasons.append(f'{rule.get("label") or key}: наш {fmt(a,unit)}, конкурент {fmt(b,unit)}')
+    if profile == "impact_wrench":
+        ours_chuck=impact_wrench_chuck_family(ours.get("chuck_type"))
+        comp_chuck=impact_wrench_chuck_family(competitor.get("chuck_type"))
+        if {ours_chuck,comp_chuck}=={"square","hex"}:
+            return "no_direct", ["Квадрат и шестигранник требуют разной оснастки"], 1.0
+    if profile=="fecal_pump" and all(given(spec,"grinder_present") for spec in (ours,competitor)):
+        if ours["grinder_present"]!=competitor["grinder_present"]:
+            return "no_direct", ["Разная конструкция: измельчитель установлен только у одной модели"], 1.0
+    if profile=="convector":
+        heaters={ours.get("heater_type"),competitor.get("heater_type")}
+        if heaters=={"игольчатый","монолитный"}:
+            reasons.append("Разный тип нагревательного элемента — игольчатый и монолитный")
+            if GRADE_ORDER[limit]>GRADE_ORDER["close"]:
+                limit="close"
+    our_water,comp_water=(surface_pump_water_tokens(spec.get("water_type")) for spec in (ours,competitor))
+    if our_water and comp_water and not our_water.intersection(comp_water):
+        return "no_direct", ["Насосы рассчитаны на разные типы воды"], 1.0
+    return limit, reasons, worst_ratio
+
+
 def pair_data_incomplete(ours: dict, competitor: dict, rules: list[dict], profile: str) -> bool:
     required = PAIR_REQUIREMENTS.get(profile)
     if required:
@@ -7853,7 +7951,7 @@ def pair_data_incomplete(ours: dict, competitor: dict, rules: list[dict], profil
         for spec in (ours, competitor)
     ):
         keys.add("engine_start_type")
-    return not keys or any(ours.get(key) in (None, "") or competitor.get(key) in (None, "") for key in keys)
+    return not keys or any(not given(ours,key) or not given(competitor,key) for key in keys)
 
 
 def grade_pair(score: float, ours: dict, competitor: dict, rules: list[dict], profile: str) -> tuple[str, bool]:
@@ -7875,37 +7973,48 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
     audit = {
         "own_skus": len(expected_skus), "own_with_specs": len(covered_skus),
         "competitor_cards": len(competitors), "pairs_compared": 0, "confirmed_matches": 0,
-        "insufficient_products": 0, "confirmed_gaps": 0,
+        "insufficient_products": 0, "conditional_alternatives": 0, "confirmed_gaps": 0,
     }
     threshold = 60 if profile in ("convector", "chainsaw_gas", "infrared_heater") else 55
     for product in competitors:
-        competitor = product.get("specs_normalized") or {}
+        competitor = comparison_specs(product.get("specs_normalized") or {},profile)
         scored = []
         if competitor:
             for ours in candidates:
-                own_specs = ours["specs_normalized"]
+                own_specs = comparison_specs(ours["specs_normalized"],profile)
                 score = similarity(own_specs, competitor, rules, profile)
                 grade, incomplete = grade_pair(score, own_specs, competitor, rules, profile)
+                limit, reasons, variation = technical_limits(own_specs, competitor, rules, profile)
                 incomplete = incomplete or bool(ours.get("error_text")) or bool(product.get("error_text"))
+                if GRADE_ORDER[limit]<GRADE_ORDER[grade]:
+                    grade=limit
                 if incomplete and grade in ("direct", "close"):
                     grade = "conditional"
-                scored.append((score, grade, incomplete, ours))
+                special_scale = profile in ("convector", "chainsaw_gas", "infrared_heater")
+                if grade == "conditional":
+                    score = min(score, 74.0 if special_scale else 69.0)
+                elif grade == "close":
+                    score = min(score, 89.0 if special_scale else 84.0)
+                elif limit == "no_direct":
+                    score = 0.0
+                scored.append((score, grade, incomplete, variation, ours, own_specs, reasons))
         audit["pairs_compared"] += len(scored)
-        scored.sort(key=lambda pair: (pair[2], -pair[0], pair[3]["sku"]))
+        scored.sort(key=lambda pair: (pair[2], -GRADE_ORDER[pair[1]], -pair[0], pair[3], pair[4]["sku"]))
         eligible = [pair for pair in scored if pair[0] >= threshold and pair[1] != "no_direct"]
         best = max((x[0] for x in scored), default=0.0)
         if not eligible and matrix_checked and scored and not any(x[2] for x in scored):
             gaps.append({"scope_key":scope_id,"product_key":product["product_key"],"best_similarity":round(best,2),
-                         "reason":f"Матрица проверена полностью: сопоставимость ниже {threshold}%",
+                         "reason":"Проверены все SKU подгруппы. Подходящей пары по ключевым характеристикам нет.",
                          "computed_at":observed})
             audit["confirmed_gaps"] += 1
             continue
-        if eligible and not eligible[0][2]:
-            audit["confirmed_matches"] += 1
-        else:
+        if not eligible or eligible[0][2]:
             audit["insufficient_products"] += 1
-        for index, (score, grade, incomplete, ours) in enumerate(eligible[:3]):
-            own_specs = ours["specs_normalized"]
+        elif eligible[0][1] == "conditional":
+            audit["conditional_alternatives"] += 1
+        else:
+            audit["confirmed_matches"] += 1
+        for index, (score, grade, incomplete, _, ours, own_specs, limits) in enumerate(eligible[:3]):
             own_price = valid_price(ours.get("current_price"))
             competitor_price = valid_price(product.get("current_price"))
             mrc = valid_price(ours.get("mrc_byn"))
@@ -7921,7 +8030,13 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
             advice = recommendation(mrc_rate, score, "data_incomplete" if incomplete else status,
                                     own_price, competitor_price, profile)
             if incomplete:
+                rank, status = None, "data_incomplete"
                 advice = "Предварительное сравнение. " + advice
+            elif grade == "conditional":
+                rank, status = None, "conditional_alternative"
+                advice = "Альтернатива с отличиями. Сверьте ключевые характеристики с требованиями клиента."
+            if limits:
+                advice += " " + ". ".join(limits) + "."
             analyses.append({
                 "scope_key": scope_id, "product_key": product["product_key"], "our_sku": ours["sku"],
                 "similarity_score": round(score, 2), "analog_grade": grade, "is_primary": index == 0,

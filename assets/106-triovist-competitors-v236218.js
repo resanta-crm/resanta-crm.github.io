@@ -231,19 +231,21 @@ function statusLabel(s){
  if(s==='competitor_stronger')return['🔴 Конкурент сильнее','bad'];
  if(s==='parity')return['🟡 Паритет','warn'];
  if(s==='data_incomplete')return['🟡 Недостаточно данных','warn'];
+ if(s==='conditional_alternative')return['Альтернатива с отличиями','warn'];
  return['—',''];
 }
 function analysisState(r){
- if(r?.analysis_state)return String(r.analysis_state);
- if(r?.is_gap)return'confirmed_gap';
- if(!r?.our_sku||r?.data_incomplete)return'insufficient_data';
- return'analog_found';
+ if(r?.is_gap||r?.analysis_state==='confirmed_gap')return'confirmed_gap';
+ if(!r?.our_sku||r?.data_incomplete||r?.analog_grade==='no_direct')return'insufficient_data';
+ if(r?.analog_grade==='conditional'||r?.analysis_state==='conditional_alternative')return'conditional_alternative';
+ return r.analysis_state||'analog_found';
 }
 function analysisStateLabel(r){
  const s=analysisState(r);
  if(s==='confirmed_gap')return['🔴 Подтверждённый пробел','bad'];
  if(s==='insufficient_data'&&r?.profile_key==='vibratory_plate'&&!r?.our_sku)return['🟡 Тех. аналог не найден','warn'];
  if(s==='insufficient_data')return['🟡 Недостаточно данных','warn'];
+ if(s==='conditional_alternative')return['Альтернатива с отличиями','warn'];
  return['🟢 Аналог найден','good'];
 }
 function rowStatus(r){
@@ -268,7 +270,7 @@ function competitorBadge(r){
  return '';
 }
 function gradeLabel(g){
- return ({direct:'Прямой аналог',close:'Близкий аналог',conditional:'Условный аналог',no_direct:'Не аналог'})[g]||'—';
+ return ({direct:'Прямой аналог',close:'Близкий аналог',conditional:'Альтернатива с отличиями',no_direct:'Не аналог'})[g]||'—';
 }
 function specLine(k,v){
  if(v==null)return'';
@@ -2968,7 +2970,7 @@ function cardFacts(r,l,days,priceDays,open){
   '<dl>'+fields.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+E(label)+'</dt><dd>'+E(value)+'</dd></div>').join('')+'</dl>'+(r.__detailLoaded?details(r,l):lazyDetails(r))+'</details>';
 }
 function rowHtml(r,ownMap,days,priceDays,openFacts=false,snapshotRank=null){
- const state=analysisState(r),gap=state==='confirmed_gap',incomplete=state==='insufficient_data',noOwn=!r?.our_sku;
+ const state=analysisState(r),gap=state==='confirmed_gap',incomplete=state==='insufficient_data',alternative=state==='conditional_alternative',noOwn=!r?.our_sku;
  const [sl,sc]=rowStatus(r),pt=competitorPriceTrend(r,priceDays);
  const liveRank=competitorRank(r),differs=snapshotRank!==null&&livePosition(r)!==snapshotRank;
  const rank=differs?{rank:'№'+snapshotRank}:liveRank;
@@ -2990,7 +2992,7 @@ function rowHtml(r,ownMap,days,priceDays,openFacts=false,snapshotRank=null){
    (mrc?'<span class="'+(N(r.mrc_delta_pct)<0?'bad':'good')+'">'+E(mrc)+'</span>':'')+'</div>'+
    '<div><small>Сопоставимость</small><b>'+pct(r.similarity_score).replace('+','')+'</b><span>'+E(r.data_incomplete?'по доступным данным':gradeLabel(r.analog_grade))+'</span></div>'+
    '<div><small>Итог</small><b class="'+sc+'">'+E(verdict)+'</b></div>'))
-  +'</div>'+cardFacts(r,lp,days,priceDays,openFacts)+'</div>';
+  +'</div>'+(alternative&&r.recommendation?'<p class="tm224-match-reason">'+E(r.recommendation)+'</p>':'')+cardFacts(r,lp,days,priceDays,openFacts)+'</div>';
 }
 const REVIEW_PROFILES={
  humidifier:{value:humidifierValue,fields:[
@@ -3078,7 +3080,8 @@ function css(){
  .tm224-tip>span{display:block;margin:5px 0}
  .tm224-help:is(:hover,:focus-within) .tm224-tip{display:block}
  .tm224-workspace :is(button,summary,select,input):focus-visible{outline:2px solid var(--a);outline-offset:2px}
- .tm224-kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+ .tm224-kpi{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+ .tm224-match-reason{margin:0;padding:0 12px 10px;color:var(--sub);font-size:13px}
  .tm224-kpi>div,.tm224-results,.tm224-disclosure,.tm225{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:13px 14px;min-width:0}
  .tm224-kpi span{font-size:14px;color:var(--sub);display:block}
  .tm224-kpi b{font-size:clamp(20px,2vw,28px);display:block;margin-top:4px;font-variant-numeric:tabular-nums}
@@ -3182,6 +3185,7 @@ function marketCount(v){return v==null||v===''||N(v)==null?'—':N(v).toLocaleSt
 function marketMetrics(s){
  return [
   ['Товары конкурентов',s.products,''],['Аналог найден',s.analog_found,'good'],
+  ['Альтернативы',s.conditional_alternatives,'warn'],
   ['Подтверждённые пробелы',s.confirmed_gaps??s.gaps,'bad'],['Недостаточно данных',s.insufficient_data,'warn']
  ].map(([label,value,tone])=>'<div><span>'+E(label)+'</span><b class="'+tone+'">'+marketCount(value)+'</b></div>').join('');
 }
@@ -3461,12 +3465,13 @@ function render(panel,d,listing){
   'Подгрупп: '+marketCount(s.scopes)+'. Брендов: '+marketCount(s.brands)+'. Мы сильнее: '+marketCount(s.ours_stronger)+'. Конкурент сильнее: '+marketCount(s.competitor_stronger)+'. Ниже МРЦ: '+marketCount(s.below_mrc)+'.',
   'Сравнение использует первые две страницы выдачи 21vek по популярности. Для бензопил сравнение с нашей матрицей строится по прямым конкурентам. Остальные бренды видны в полном рынке.',
   'Монитор позиций проверяет первые 120 мест отдельно. Зелёный статус — до 4 часов, жёлтый — от 4 до 8 часов, красный — старше 8 часов.',
+  'Прямой и близкий аналоги проходят проверку типа, питания, размеров и рабочих параметров. Существенные отличия видны в карточке альтернативы.',
   'Подтверждённый пробел означает, что в нашей матрице не найден сопоставимый товар при достаточных данных. При неполных данных сначала уточните характеристики.',
   'Снижение цены само по себе не подтверждает акцию. Падение позиции не доказывает причину.'
  ]);
  panel.innerHTML='<div class="tm224-workspace"><header class="tm224-head"><div class="tm224-heading"><h2>Конкуренты 21vek</h2>'+source+'</div><div class="tm224-actions"><button type="button" class="tr14-refresh" data-tm224-export>Выгрузить Excel</button><button type="button" class="tr14-refresh" data-tm224-refresh>Обновить данные</button></div></header>'
   +'<div class="tm224-kpi" aria-label="Весь рынок">'+marketMetrics(s)+'</div>'
-  +'<div class="tm224-filters"><select data-f-category aria-label="Группа товаров"><option value="">Все группы товаров</option>'+categories.map(x=>'<option value="'+E(x)+'">'+E(x)+'</option>').join('')+'</select><input type="search" data-f-scope-search placeholder="Найти подгруппу" aria-label="Найти подгруппу"><select data-f-scope aria-label="Подгруппа"><option value="">Выберите подгруппу</option>'+scopes.map(x=>'<option value="'+E(x.scope_key)+'">'+E(x.subgroup)+'</option>').join('')+'</select><select data-f-view aria-label="Вид сравнения"><option value="market">По позициям 21vek</option><option value="ours">По нашим SKU</option></select><select data-f-analysis-state aria-label="Статус сопоставления"><option value="">Все статусы данных</option><option value="analog_found">Аналог найден</option><option value="insufficient_data">Недостаточно данных</option><option value="confirmed_gap">Подтверждённый пробел</option></select><small data-f-scope-hint aria-live="polite"></small></div>'
+  +'<div class="tm224-filters"><select data-f-category aria-label="Группа товаров"><option value="">Все группы товаров</option>'+categories.map(x=>'<option value="'+E(x)+'">'+E(x)+'</option>').join('')+'</select><input type="search" data-f-scope-search placeholder="Найти подгруппу" aria-label="Найти подгруппу"><select data-f-scope aria-label="Подгруппа"><option value="">Выберите подгруппу</option>'+scopes.map(x=>'<option value="'+E(x.scope_key)+'">'+E(x.subgroup)+'</option>').join('')+'</select><select data-f-view aria-label="Вид сравнения"><option value="market">По позициям 21vek</option><option value="ours">По нашим SKU</option></select><select data-f-analysis-state aria-label="Статус сопоставления"><option value="">Все статусы данных</option><option value="analog_found">Аналог найден</option><option value="conditional_alternative">Альтернатива с отличиями</option><option value="insufficient_data">Недостаточно данных</option><option value="confirmed_gap">Подтверждённый пробел</option></select><small data-f-scope-hint aria-live="polite"></small></div>'
   +'<div class="tm224-filter-actions"><button type="button" class="tr14-refresh" data-f-reset>Сбросить фильтры</button><details class="tm224-disclosure" data-tm224-extra><summary>Дополнительные фильтры<span data-tm224-active-filters></span></summary><div class="tm224-filters"><select data-f-sku aria-label="Наш SKU"><option value="">Все наши SKU</option><option value="__incomplete__">Недостаточно данных</option><option value="__gap__">Нет нашего аналога / пробел</option></select><select data-f-brand aria-label="Бренд конкурента"><option value="">Все бренды</option>'+brands.map(x=>'<option>'+E(x)+'</option>').join('')+'</select><select data-f-status aria-label="Итог сравнения"><option value="">Любой итог</option><option value="ours_stronger">Мы сильнее</option><option value="parity">Паритет</option><option value="competitor_stronger">Конкурент сильнее</option></select><select data-f-competitor-kind aria-label="Тип конкурентов"><option value="all">Все конкуренты</option><option value="main">Только основные</option><option value="market">Остальной рынок</option></select><select data-f-price-days aria-label="Период истории цен"><option value="3">Цена: 3 дня</option><option value="7" selected>Цена: 7 дней</option><option value="10">Цена: 10 дней</option><option value="14">Цена: 14 дней</option><option value="20">Цена: 20 дней</option><option value="30">Цена: 30 дней</option></select><select data-f-price-trend aria-label="Изменение цены конкурента"><option value="">Цена конкурента: все</option><option value="down">🔻 Снизил цену</option><option value="up">🔺 Поднял цену</option><option value="stable">→ Без изменений</option><option value="no_history">Нет истории цены</option></select><select data-f-days aria-label="Период нашего листинга"><option value="1">Наш листинг: 1 день</option><option value="3">Наш листинг: 3 дня</option><option value="7">Наш листинг: 7 дней</option><option value="14">Наш листинг: 14 дней</option><option value="30">Наш листинг: 30 дней</option></select><select data-f-trend aria-label="Изменение нашего листинга"><option value="">Наш листинг: все</option><option value="up">Растём</option><option value="down">Падаем</option><option value="stable">Без изменений</option><option value="outside">Вне TOP-120</option><option value="new">Новый в TOP-120</option></select><div class="tm224-toggles"><label><input type="checkbox" data-f-top10> только TOP-10 конкурентов</label><label><input type="checkbox" data-f-gaps> только пробелы</label><label><input type="checkbox" data-f-mrc> только ниже МРЦ</label></div></div></details></div>'
   +'<div class="tm224-filter-chips" data-tm224-filter-chips aria-label="Активные фильтры" hidden></div>'
   +'<section class="tm225" data-tm225 hidden></section>'

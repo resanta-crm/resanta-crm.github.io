@@ -15,6 +15,7 @@ function load(path,guard){
    s.src='./'+path+separator+'v='+v;
    if(path.startsWith('assets/110-markdown-service-sales')||path.startsWith('assets/117-promotions-approval-sync'))s.src+='&actionCounts=20261214';
    if(path==='assets/82-triovist-group-dynamics-v236120.js')s.src+='&beforeAfter=20261215&skuMovement=20261215';
+   if(path==='assets/106-triovist-competitors-v236218.js')s.src+='&compatibility=20261215';
    if(/^(?:assets\/(?:83-promotions|114-promotions|119-promotions|115-stands|268-stands))/.test(path))s.src+='&branchReview=20261201';
    if(/^(?:assets\/130-route-month-ai-audit|assets\/132-route-ai-action)/.test(path))s.src+='&crmReview=20261201-followup';
    s.async=true;
