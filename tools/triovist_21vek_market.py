@@ -2515,6 +2515,12 @@ AGRI_OWN_BASELINE={
     "70/5/175":{"agri_machine_type":"motoblock","agri_power_source":"gasoline","pto_present":True,"motor_power_w":5883.99,"gears_forward":2,"gears_reverse":1,"cultivation_width_cm":100.0,"low_gear_present":False},
 }
 
+AGRI_BATTERY_DOCUMENTATION = {
+    "70/5/157": "https://spb.huter.su/akkumulyatornyy-kultivator-bmc-20-2li-huter/",
+    "70/5/159": "https://huter.su/akkumulyatornyy-kultivator-bmc-a0-2-2li-gr-huter/",
+    "70/5/160": "https://shahty.eurolux-russia.ru/akkumulyatornyy-kultivator-bt-202li-eurolux/",
+}
+
 AGRI_OWN_SKU_ALIASES={
     "901/986":"70/5/37",  # МБ-7000-10
     "901/987":"70/5/38",  # МБ-7500-10
@@ -2530,6 +2536,10 @@ def agri_own_baseline(sku: Any) -> dict:
     key=str(sku or "").strip()
     base_key=AGRI_OWN_SKU_ALIASES.get(key,key)
     out=dict(AGRI_OWN_BASELINE.get(base_key) or {})
+    if key in AGRI_BATTERY_DOCUMENTATION:
+        out.update(agri_machine_type="cultivator", agri_power_source="battery",
+                   pto_present=False, cultivation_width_cm=22.0,
+                   technical_source=AGRI_BATTERY_DOCUMENTATION[key])
     if out.get("gears_forward") is not None:
         out["transmission_gears"]=f'{int(out["gears_forward"])} вперед / {int(out.get("gears_reverse") or 0)} назад'
     return out
@@ -7960,7 +7970,14 @@ def recheck_saved_market() -> None:
             "order":"product_key.asc",
         },page_size=500)
         expected = own_matrix.get(key) or saved_matrix[key]
-        rows = [dict(own_specs[sku],mrc_byn=mrc.get(sku)) for sku in sorted(expected) if sku in own_specs]
+        rows = []
+        for sku in sorted(expected):
+            saved = own_specs.get(sku) or {}
+            baseline = agri_own_baseline(sku) if profile == "agricultural_machine" else {}
+            if saved or baseline:
+                specs = {**(saved.get("specs_normalized") or {}), **baseline}
+                rows.append(dict(saved,sku=sku,mrc_byn=mrc.get(sku),specs_normalized=specs,
+                                 error_text=None if baseline and not saved.get("specs_normalized") else saved.get("error_text")))
         analyses, gaps, audit = compare_market_scope(scope,rules,competitors,rows,expected,observed)
         audit_rows.append((key,analyses,gaps,audit))
         for name,value in audit.items():
