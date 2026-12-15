@@ -1035,14 +1035,19 @@
     box.append(panel);
   }
 
-  function microphoneError(error) {
+  const microphoneDenied = error => ['NotAllowedError','PermissionDeniedError','SecurityError'].includes(error?.name);
+
+  function microphoneError(error,settingsAvailable) {
     switch (error.name) {
       case 'NotAllowedError':
       case 'PermissionDeniedError':
       case 'SecurityError':
-        return window.Capacitor?.getPlatform?.() === 'android'
-          ? 'Разрешите микрофон в настройках Android: Приложения → Ресанта CRM → Разрешения → Микрофон. Затем нажмите «Начать запись» ещё раз.'
-          : 'Разрешите микрофон для этого сайта в настройках браузера. Если доступ отключён на устройстве, разрешите его и для браузера. Затем нажмите «Начать запись» ещё раз.';
+        if (window.Capacitor?.getPlatform?.() !== 'android')
+          return 'Разрешите микрофон для этого сайта в настройках браузера. Если доступ отключён на устройстве, разрешите его и для браузера. Затем нажмите «Начать запись» ещё раз.';
+        return (settingsAvailable
+          ? 'Откройте разрешения Android и разрешите доступ к микрофону для «Ресанта CRM».'
+          : 'Разрешите микрофон в настройках Android: Приложения → Ресанта CRM → Разрешения → Микрофон.')+
+          ' Вернитесь и нажмите «Начать запись». Если микрофон уже разрешён, откройте CRM в Chrome.';
       case 'NotFoundError':
       case 'DevicesNotFoundError':
         return 'Устройство не видит микрофон. Проверьте, что он включён или подключён.';
@@ -1079,6 +1084,16 @@
       ? bridge.Plugins?.NegotiationAudio : null;
   }
 
+  function androidMicSettings() {
+    const bridge = window.Capacitor;
+    if (bridge?.getPlatform?.() !== 'android') return null;
+    const recorder = androidRecorder();
+    if (typeof recorder?.openSettings === 'function') return () => recorder.openSettings();
+    // Older Android builds carry the workday bridge even without the recorder plugin.
+    const tracker = bridge.Plugins?.WorkdayTracker;
+    return typeof tracker?.openAppSettings === 'function' ? () => tracker.openAppSettings() : null;
+  }
+
   function discardAndroidRecording(state) {
     const session = state?.androidSession;
     if (!session) return;
@@ -1112,17 +1127,19 @@
     });
     returnToVisit.hidden=!visitModal;
     const settings = button('Открыть разрешения Android', async () => {
-      try { await state.android.openSettings(); }
+      try { await androidMicSettings()?.(); }
       catch { message.textContent = 'Откройте настройки «Ресанта CRM» и проверьте разрешение на микрофон.'; }
     });
     settings.classList.add('nt-permission-settings');
     settings.hidden = true;
     const record = button('Начать запись',async () => {
+      state.android ||= androidRecorder();
       if (state.android) {
         if (!consent.checked) {message.textContent = 'Подтвердите согласие участников.'; return;}
         await recordAndroid();
         return;
       }
+      settings.hidden = true;
       if (state.recorder?.state === 'recording') {
         record.disabled = true;
         state.sendOnStop = true;
@@ -1176,7 +1193,10 @@
         message.textContent = 'Идёт запись';
         dock();
       } catch (error) {
-        if (capture === state && !state.suspended) message.textContent = microphoneError(error);
+        if (capture === state && !state.suspended) {
+          settings.hidden = !(microphoneDenied(error)&&androidMicSettings());
+          message.textContent = microphoneError(error,!settings.hidden);
+        }
       } finally {
         record.disabled = false;
         if (state.recorder?.state !== 'recording') {
@@ -1217,7 +1237,7 @@
       } catch (error) {
         if (capture === state && !state.suspended) {
           delete dialog.dataset.docked;
-          settings.hidden = error.code !== 'microphone_denied';
+          settings.hidden = error.code !== 'microphone_denied'||!androidMicSettings();
           message.textContent = error.code === 'microphone_denied'
             ? 'Android не разрешил запись для «Ресанта CRM». Откройте разрешения приложения или выберите готовый аудиофайл.'
             : 'Android не смог записать звук. Завершите звонок или запись в другом приложении и повторите.';

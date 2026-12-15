@@ -149,7 +149,10 @@ test('Tablet recording recovers from an encoder failure and survives navigation 
     if (++microphoneRequests === 1) throw new DOMException('Blocked','NotAllowedError');
     return {getTracks: () => [{stop: () => trackStops++}]};
   }}};
-  window.Capacitor = {getPlatform: () => 'android'};
+  let settingsOpened = 0;
+  window.Capacitor = {getPlatform: () => 'android',Plugins:{WorkdayTracker:{
+    async openAppSettings(){settingsOpened++;}
+  }}};
   window.MediaRecorder = class {
     static isTypeSupported(type) {return ['audio/webm;codecs=opus','audio/mp4'].includes(type);}
     constructor(stream,{mimeType}) {this.mimeType = mimeType;}
@@ -187,7 +190,12 @@ test('Tablet recording recovers from an encoder failure and survives navigation 
   dialog.querySelector('input[type="checkbox"]').checked = true;
   click('Начать запись');
   await settle();
-  assert.match(dialog.textContent,/Разрешите микрофон в настройках Android/);
+  assert.match(dialog.textContent,/Откройте разрешения Android и разрешите доступ к микрофону/);
+  assert.equal(dialog.querySelector('.nt-permission-settings').hidden,false);
+  click('Открыть разрешения Android');
+  await settle();
+  assert.equal(settingsOpened,1);
+  assert.equal(microphoneRequests,1);
   assert.equal(requests.length,0);
   click('Начать запись');
   await settle();
