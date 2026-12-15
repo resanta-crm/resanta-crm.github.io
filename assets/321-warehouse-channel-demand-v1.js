@@ -546,8 +546,8 @@ async function order(ui){
     main.querySelector('[data-wd-orders-list]').innerHTML=history.length?history.map(order=>
       '<div class="wc-tools"><span>'+e(order.file_label||('Заказ '+order.id.slice(0,8)))+' · '+
       e(dateFormat.format(new Date(order.approved_at)))+' · '+(order.exported_at?'В архиве':'Сохранён')+'</span>'+
-      (order.kind==='autoorder'?'<button type="button" data-wd-history-download="'+e(order.id)+'">Скачать Excel</button>'+
-      '<button type="button" data-wd-history-delete="'+e(order.id)+'">Удалить заказ</button>':'')+'</div>').join(''):
+      (order.kind==='autoorder'?'<button type="button" data-wd-history-download="'+e(order.id)+'">Скачать Excel</button>':'')+
+      '<button type="button" data-wd-history-delete="'+e(order.id)+'">Удалить заказ</button>'+'</div>').join(''):
       '<p class="wc-muted">Заказов пока нет.</p>';
     main.querySelector('[data-wd-orders-more]').hidden=!historyMore;
   }
