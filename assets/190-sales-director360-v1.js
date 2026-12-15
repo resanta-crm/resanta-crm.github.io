@@ -1168,10 +1168,10 @@ function renderSalesBody(root,body){
  }
  const options=$('s360-branch-manager'),markup=showSelectorOptions(state.data);
  if(options.dataset.markup!==markup){options.dataset.markup=markup;options.innerHTML=markup;}
- $('s360-field-details').hidden=state.branchView==='products';
+ $('s360-field-details').hidden=state.branchView!=='overview';
  $('s360-field-body').innerHTML=body;
  branch.mount($('s360-branch-periods'),{actor:viewer(),manager:boss()&&state.manager!=='all'?state.manager:null,db:dbx(),
-  onPeriods:applyBranchPeriods,onView:view=>{state.branchView=view;$('s360-field-details').hidden=view==='products';refreshBranchClients();}});
+  onPeriods:applyBranchPeriods,onView:view=>{state.branchView=view;$('s360-field-details').hidden=view!=='overview';options.hidden=view==='price';refreshBranchClients();}});
 }
 function render(){
  const root=mount();if(!root)return;

@@ -8,6 +8,7 @@
 if(window.RESANTA_TRIOVIST_21VEK_CONTROL_V236403)return;
 const VERSION='v23.6.403-parser-workspace',TTL=15000;
 let cache=null,cacheAt=0,flight=null,mrcCache=null,mrcCacheAt=0,mrcFlight=null;
+let mrcChecking=false,mrcFeedback='';
 
 function esc(v){return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
 function dt(v){if(!v)return'—';try{return new Date(v).toLocaleString('ru-RU',{timeZone:'Europe/Minsk',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});}catch(_){return String(v);}}
@@ -156,11 +157,11 @@ function mrcHtml(m){
   const line=rows.length?rows.map(x=>`<tr>
     <td><b>${esc(x.sku||'—')}</b><br><span>${esc(x.product_name||'')}</span></td>
     <td>${money(x.mrc_byn)}</td>
-    <td>${money(x.price)}</td>
+    <td>${money(x.price)}<br><span>${x.live_rechecked?'Перепроверена ':'Снимок '}${esc(dt(x.observed_at))}</span></td>
     <td class="${Number(x.delta_pct)<0?'bad':'good'}"><b>${pct(x.delta_pct)}</b><br><span>${money(x.delta_byn)}</span></td>
     <td>${mrcBadge(x)}</td>
     <td>${esc(x.manager_name||'—')}</td>
-    <td>${x.product_url?'<a target="_blank" rel="noopener" href="'+esc(x.product_url)+'">21vek ↗</a>':'—'}</td>
+    <td>${x.product_url?'<a target="_blank" rel="noopener" href="'+esc(x.product_url)+'">21vek ↗</a><br><button class="btn-secondary" type="button" data-mrc-sku="'+esc(x.sku)+'" '+(mrcChecking?'disabled':'')+'>Перепроверить</button>':'—'}</td>
   </tr>`).join(''):'<tr><td colspan="7">Отклонений от МРЦ в последнем полном успешном сборе нет.</td></tr>';
   const missingLine=missing.length?missing.map(x=>`<tr>
     <td><b>${esc(x.sku||'—')}</b><br><span>${esc(x.product_name||'')}</span></td>
@@ -172,11 +173,15 @@ function mrcHtml(m){
   const priceSource=m?.price_source==='latest_complete_own_parser'
     ?'цена и наличие — из последнего полного успешного собственного парсера '+dt(m?.price_observed_at)
     :'цена и наличие — из текущего рабочего снимка';
+  const recheckable=rows.filter(x=>x.product_url&&Number(x.delta_pct)<0);
   return `<div class="tri21mrc">
     <div class="tri21mrc-head"><div class="tri21-title"><h3>Отклонения от МРЦ</h3>${help('tri21-mrc-tip','Источник МРЦ и цен',[
       'МРЦ: '+(m?.source_file||'РБ МРЦ')+', действует с '+(m?.effective_date||'—')+'.',
       priceSource+'. Сравнение строго по нашему артикулу.'
     ])}</div></div>
+    <div class="tri21ctl-alert" role="status">Полный снимок цен: ${esc(dt(m?.price_observed_at))}${m?.live_rechecked_count?' · Перепроверено после снимка: '+n(m.live_rechecked_count):''}.</div>
+    ${recheckable.length?'<button class="btn-secondary" type="button" data-mrc-recheck-all '+(mrcChecking?'disabled':'')+'>Перепроверить цены ниже МРЦ</button>':''}
+    <p data-mrc-check-result role="status"${mrcFeedback?'':' hidden'}>${esc(mrcFeedback)}</p>
     <div class="tri21mrc-kpi">
       <div><span>МРЦ в файле</span><b>${n(s.mrc_rows)}</b></div>
       <div><span>Карточек с МРЦ</span><b>${n(s.with_mrc)}</b></div>
@@ -260,9 +265,51 @@ function render(d,mrc){
       <button class="btn-secondary" type="button" onclick="triovist21vekRefreshStatusV236107()">Проверить свежесть</button>
       ${can?`<button class="btn-primary" type="button" ${reqActive?'disabled':''} onclick="triovist21vekRequestRefreshV236107()">${btnText}</button>`:''}
     </div></div>`;
+  for(const button of body.querySelectorAll('[data-mrc-sku],[data-mrc-recheck-all]')){
+    button.onclick=()=>{
+      const skus=button.dataset.mrcSku?[button.dataset.mrcSku]:
+        (mrc?.rows||[]).filter(row=>row.product_url&&Number(row.delta_pct)<0).map(row=>row.sku);
+      void recheckMrc(skus);
+    };
+  }
   for(const key of opened){
     const details=body.querySelector('[data-tri21-mrc-'+key+']');
     if(details)details.open=true;
+  }
+}
+async function recheckMrc(skus){
+  if(mrcChecking||!skus.length)return;
+  mrcChecking=true;
+  const root=ensurePanel();
+  const status=root?.querySelector('[data-mrc-check-result]');
+  const setFeedback=value=>{
+    mrcFeedback=value;
+    if(status){status.hidden=false;status.textContent=value;}
+  };
+  root?.querySelectorAll('[data-mrc-sku],[data-mrc-recheck-all]').forEach(button=>button.disabled=true);
+  const completed=[],failed=[];
+  try{
+    for(let i=0;i<skus.length;i+=8){
+      setFeedback('Проверяю карточки 21vek · '+i+' из '+skus.length);
+      const batch=skus.slice(i,i+8);
+      const {data,error}=await db.functions.invoke('triovist-mrc-card-recheck-v1',{body:{skus:batch}});
+      if(error||!Array.isArray(data?.results)){
+        failed.push(...batch.map(sku=>({sku,message:'проверка недоступна'})));
+        continue;
+      }
+      for(const row of data.results)(row.status==='error'?failed:completed).push(row);
+    }
+    const first=completed[0];
+    const single=skus.length===1&&first?
+      (first.price?' · '+first.sku+' — '+money(first.price):' · '+first.sku+' — уже проверен или без отклонения'):'';
+    setFeedback('Проверено '+n(completed.length)+' из '+n(skus.length)+single+
+      (failed.length?'. Не удалось проверить '+n(failed.length)+' ('+failed[0].sku+': '+failed[0].message+').':''));
+  }catch(error){
+    setFeedback('Проверку прервало соединение. Сохранены результаты уже проверенных карточек.');
+    console.warn('21vek price recheck',error);
+  }finally{
+    mrcChecking=false;
+    await load(true);
   }
 }
 async function load(force=false){

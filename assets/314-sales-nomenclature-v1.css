@@ -1,4 +1,4 @@
-#sales360-root :is([data-branch-overview],[data-branch-products],.s360-field-months,#s360-field-details)[hidden] { display: none !important; }
+#sales360-root :is([data-branch-overview],[data-branch-products],[data-branch-price],[data-price-upload],.s360-month-controls,#s360-branch-manager,.s360-field-months,#s360-field-details)[hidden] { display: none !important; }
 .s360-month-controls, .s360-nom-filters { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.75rem; }
 .s360-month-controls > div, .s360-nom-filters > label { display:grid; gap:.3rem; }
 .s360-month-controls > div { min-width:min(14rem,100%); }

@@ -29,6 +29,11 @@ on:
         required: false
         default: ''
         type: string
+      recheck_saved:
+        description: 'Пересчитать аналоги по всем сохранённым карточкам'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: triovist-21vek-market
@@ -54,13 +59,13 @@ jobs:
           node --check assets/106-triovist-competitors-v236218.js
 
       - name: Установить зависимости
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[market-target-pumps]') || contains(github.event.head_commit.message, '[market-target-circulation]') || contains(github.event.head_commit.message, '[market-target-analog-fix]') || contains(github.event.head_commit.message, '[market-target-concrete-mixer]') || contains(github.event.head_commit.message, '[market-target-compressor]') || contains(github.event.head_commit.message, '[market-target-grain-crusher]') || contains(github.event.head_commit.message, '[market-target-washstand]') || contains(github.event.head_commit.message, '[market-target-vibratory-plate]') || contains(github.event.head_commit.message, '[market-target-agri]') || contains(github.event.head_commit.message, '[market-target-welding]')))
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[market-target-pumps]') || contains(github.event.head_commit.message, '[market-target-circulation]') || contains(github.event.head_commit.message, '[market-target-analog-fix]') || contains(github.event.head_commit.message, '[market-target-concrete-mixer]') || contains(github.event.head_commit.message, '[market-target-compressor]') || contains(github.event.head_commit.message, '[market-target-grain-crusher]') || contains(github.event.head_commit.message, '[market-target-washstand]') || contains(github.event.head_commit.message, '[market-target-vibratory-plate]') || contains(github.event.head_commit.message, '[market-target-agri]') || contains(github.event.head_commit.message, '[market-target-welding]') || contains(github.event.head_commit.message, '[market-recheck-saved]')))
         run: pip install requests beautifulsoup4
 
       - name: Проверка рынка 21vek
         # Обычный push проверяет только синтаксис. Полный рынок идёт ночью.
         # Маркеры позволяют безопасно прогнать только нужные новые профили.
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[market-target-pumps]') || contains(github.event.head_commit.message, '[market-target-circulation]') || contains(github.event.head_commit.message, '[market-target-analog-fix]') || contains(github.event.head_commit.message, '[market-target-concrete-mixer]') || contains(github.event.head_commit.message, '[market-target-compressor]') || contains(github.event.head_commit.message, '[market-target-grain-crusher]') || contains(github.event.head_commit.message, '[market-target-washstand]') || contains(github.event.head_commit.message, '[market-target-vibratory-plate]') || contains(github.event.head_commit.message, '[market-target-agri]') || contains(github.event.head_commit.message, '[market-target-welding]')))
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[market-target-pumps]') || contains(github.event.head_commit.message, '[market-target-circulation]') || contains(github.event.head_commit.message, '[market-target-analog-fix]') || contains(github.event.head_commit.message, '[market-target-concrete-mixer]') || contains(github.event.head_commit.message, '[market-target-compressor]') || contains(github.event.head_commit.message, '[market-target-grain-crusher]') || contains(github.event.head_commit.message, '[market-target-washstand]') || contains(github.event.head_commit.message, '[market-target-vibratory-plate]') || contains(github.event.head_commit.message, '[market-target-agri]') || contains(github.event.head_commit.message, '[market-target-welding]') || contains(github.event.head_commit.message, '[market-recheck-saved]')))
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
@@ -75,10 +80,15 @@ jobs:
           TARGET_VIBRATORY_PLATE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[market-target-vibratory-plate]') }}
           TARGET_AGRI: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[market-target-agri]') }}
           TARGET_WELDING: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[market-target-welding]') }}
+          RECHECK_SAVED: ${{ inputs.recheck_saved || (github.event_name == 'push' && contains(github.event.head_commit.message, '[market-recheck-saved]')) }}
           MARKET_DELAY_SECONDS: '0.22'
           MARKET_HTTP_TIMEOUT: '30'
           MARKET_SPEC_TTL_DAYS: '30'
         run: |
+          if [ "$RECHECK_SAVED" = "true" ]; then
+            MARKET_RECHECK_SAVED=1 python tools/triovist_21vek_market.py
+            exit $?
+          fi
           if [ "$TARGET_WELDING" = "true" ]; then
             export MARKET_VALIDATE_PROFILES='welding_inverter,welding_semi_auto'
             export MARKET_VALIDATE_EXACT='1'

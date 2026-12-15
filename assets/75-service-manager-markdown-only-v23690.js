@@ -56,13 +56,18 @@ if(typeof basePrefetch==='function'){
 function lockMenus(){
   if(!isServiceManager())return false;
   document.querySelectorAll('.nav-item').forEach(el=>{
-    el.style.display=['nav-markdown','nav-meeting-planner'].includes(el.id)?'flex':'none';
+    el.style.display=(el.id==='nav-sales-price'?window.RESANTA_CRM_SALES_PRICE?.priceOnly(profile()):['nav-markdown','nav-meeting-planner'].includes(el.id))?'flex':'none';
     el.classList.toggle('active',el.id===(document.getElementById('page-meeting-planner')?.classList.contains('active')?'nav-meeting-planner':'nav-markdown'));
   });
   document.querySelectorAll('.nav-section').forEach(el=>el.style.display='none');
   document.querySelectorAll('.mobile-nav-item,.bottom-nav-item,.bn-item').forEach(el=>{
     el.style.display=['bn-all-sections','bn-markdown'].includes(el.id)?'flex':'none';
   });
+  if(document.getElementById('page-sales-price')?.classList.contains('active')){
+    document.getElementById('nav-markdown')?.classList.remove('active');
+    document.getElementById('nav-sales-price')?.classList.add('active');
+    return true;
+  }
   const t=document.querySelector('.topbar-title');
   if(t)t.textContent=document.getElementById('page-meeting-planner')?.classList.contains('active')?'Календарь':'Уценка';
   return true;
@@ -71,7 +76,7 @@ function enterMarkdown(){
   if(!isServiceManager())return false;
   clearHeavyState();
   lockMenus();
-  if(document.getElementById('page-meeting-planner')?.classList.contains('active'))return true;
+  if(document.querySelector('#page-meeting-planner.active,#page-sales-price.active'))return true;
   const page=document.getElementById('page-markdown');
   const nav=document.getElementById('nav-markdown');
   if(page?.classList.contains('active')){
@@ -90,7 +95,7 @@ try{
   if(typeof goPage==='function'){
     const baseGoPage=goPage;
     goPage=function(p,title){
-      if(isServiceManager()&&!['markdown','meeting-planner'].includes(p)){p='markdown';title='Уценка'}
+      if(isServiceManager()&&!['markdown','meeting-planner','sales-price'].includes(p)){p='markdown';title='Уценка'}
       const out=baseGoPage.call(this,p,title);
       if(isServiceManager())setTimeout(lockMenus,0);
       return out;

@@ -2269,13 +2269,15 @@ async function crmStartAuditorWarehouseV1(){
     const app=document.getElementById('app');
     document.getElementById('login-wrap').style.display='none';
     if(app)app.style.display='flex';
+    const priceNav=document.getElementById('nav-sales-price');
+    if(priceNav)priceNav.style.display=window.RESANTA_CRM_SALES_PRICE?.priceOnly(currentProfile)?'flex':'none';
     const name=document.getElementById('user-name');
     if(name)name.textContent=currentProfile.name||currentUser.email;
     const title=document.getElementById('topbar-title');
     if(title)title.textContent='Склад · Витебск';
     if(!document.getElementById('crm-auditor-style-v1')){
       const style=document.createElement('style');style.id='crm-auditor-style-v1';
-      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner),body.crm-auditor-mode .bn-item,body.crm-auditor-mode #nav-section-boss{display:none!important}';
+      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner):not(#nav-sales-price),body.crm-auditor-mode .bn-item,body.crm-auditor-mode #nav-section-boss{display:none!important}';
       document.head.appendChild(style);
     }
     const load=async(path,globalName)=>{
@@ -2946,6 +2948,7 @@ function crmSchedulePageHook(page,fn,delay=0){
 window.crmSchedulePageHook=crmSchedulePageHook;
 function crmRenderPage(p){
   if(p==='meeting-planner')return window.crmMeetingPlannerPilotV1?.render();
+  if(p==='sales-price')return window.RESANTA_CRM_SALES_PRICE?.openRestricted();
   if(p==='dashboard')return buildDashboard();
   else if(p==='clients')return renderClients();
   else if(p==='tasks')return renderTasks();
@@ -2967,8 +2970,10 @@ function crmRenderPage(p){
 function goPage(p,title) {
   if(p==='meeting-planner' && !(currentUser?.id && currentUser.id!=='bcc330b8-9100-4c60-b87f-22a36988fc97' &&
      currentProfile?.id===currentUser.id && currentProfile?.role!=='auditor_pending'))return;
-  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&p!=='company-viewer'&&p!=='warehouse-control')return;
-  if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&p!=='warehouse-control'&&p!=='meeting-planner')return;
+  const priceOnly=p==='sales-price'&&window.RESANTA_CRM_SALES_PRICE?.priceOnly(currentProfile);
+  if(p==='sales-price'&&!priceOnly)return;
+  if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&!priceOnly&&p!=='company-viewer'&&p!=='warehouse-control')return;
+  if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&!priceOnly&&p!=='warehouse-control'&&p!=='meeting-planner')return;
   const appRoot=document.getElementById('app');
   const previousPage=appRoot?.dataset?.activePage||'';
   const epoch=++crmNavEpoch;window.__crmNavEpoch=epoch;
@@ -10235,16 +10240,12 @@ async function handlePriceFile(ev){
 
   setS('Загружаю '+rows.length+' позиций...');
   try{
-    // Полная замена каталога: старый прайс чистим, грузим новый.
-    await db.from('price_list').delete().neq('sku','');
-    const CHUNK=500;
-    for(let i=0;i<rows.length;i+=CHUNK){
-      // upsert по sku: если артикул уже есть (остаток прошлой прерванной
-      // загрузки или задвоение) — перезаписываем, а не падаем.
-      const {error}=await db.from('price_list').upsert(rows.slice(i,i+CHUNK),{onConflict:'sku'});
-      if(error)throw new Error(error.message);
-      setS('Загружено '+Math.min(i+CHUNK,rows.length)+' / '+rows.length+'...');
-    }
+    const catalog=await db.rpc('crm_sales_price_page_v1',{p_search:'',p_offset:0});
+    if(catalog.error)throw catalog.error;
+    if(!confirm('Заменить действующий прайс? '+catalog.data.total+' → '+rows.length+' позиций.'))return;
+    const update=await db.rpc('crm_sales_price_replace_v1',{p_rows:rows,p_expected_uploaded_at:catalog.data.uploaded_at});
+    if(update.error)throw update.error;
+    allPrice=rows.map(row=>({...row,uploaded_at:update.data.uploaded_at}));
     window._priceCount=rows.length;
     window._priceDate=TODAY;
     setS('✅ Прайс обновлён: '+rows.length+' позиций.');

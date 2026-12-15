@@ -108,11 +108,13 @@ function css(){
 #main-content:has(#page-triovist.active):has(#tr14-shell [data-tr14="groups"].on){overflow:visible}
 .trgd-manager{margin:10px 0;padding:0;overflow:clip}
 .trgd-manager-title{justify-content:space-between;margin:0;padding:10px 12px;background:var(--bg);font-weight:650}
-.trgd-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) minmax(0,1.15fr) minmax(0,.6fr);gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--border)}
+.trgd-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) minmax(0,1.15fr) minmax(0,1.3fr);gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--border)}
 .trgd-table-head{position:sticky;top:calc(56px + var(--safe-top,0px));z-index:1;font-size:13px;color:var(--sub);background:var(--bg);box-shadow:0 1px var(--border)}
 .trgd-row :is(.trgd-cell,.trgd-table-number){text-align:right;min-width:0;overflow-wrap:anywhere}
 .trgd-row .trgd-cell b{font-weight:650}
-.trgd-row .trgd-delta-pct{display:block;font-size:12px}
+.trgd-row .trgd-delta-pct,.trgd-table-period{display:block;font-size:12px}
+.trgd-table-period{color:var(--sub)}
+.trgd-qty-comparison{white-space:nowrap;font-variant-numeric:tabular-nums}
 .trgd-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .trgd-row[data-trgd-group]{scroll-margin-top:calc(100px + var(--safe-top,0px))}
 .trgd-main,.trgd-name{min-width:0;overflow-wrap:anywhere}
@@ -280,7 +282,9 @@ function classifyUnmatchedSku(row){
  const [group,subgroup,sourcePriceError]=hierarchy;
  return {...row,group,subgroup,sourcePriceError};
 }
-function periodSku(row){return num(row.current_qty)!==0||num(row.current_revenue)!==0?1:0}
+function periodSku(row,period='current'){
+ return num(row[period+'_qty'])!==0||num(row[period+'_revenue'])!==0?1:0;
+}
 function correctedAggregates(rows,corrections,level,manager=null,group=null){
  if(!corrections.length)return rows;
  const isSubgroup=level==='subgroup';
@@ -300,6 +304,9 @@ function correctedAggregates(rows,corrections,level,manager=null,group=null){
     row[field]=Number((num(original?.[field])+direction*num(sku[field])).toFixed(precision));
    }
    row.sku_count=Math.max(0,num(original?.sku_count)+direction*periodSku(sku));
+   if(original?.compare_sku_count!=null||!original){
+    row.compare_sku_count=Math.max(0,num(original?.compare_sku_count)+direction*periodSku(sku,'compare'));
+   }
    row.delta_revenue=Number((row.basis_revenue-row.compare_revenue).toFixed(2));
    row.growth_pct=row.compare_revenue?Number(((row.basis_revenue/row.compare_revenue-1)*100).toFixed(2)):null;
    result.set(id,row);changed.add(id);
@@ -412,15 +419,31 @@ function sortedRows(){
  else rows.sort((a,b)=>num(b.current_revenue)-num(a.current_revenue));
  return rows;
 }
-const DETAIL_LABELS=['Группа, подгруппа или SKU','Продажи','Сравнение','Изменение','Штук'];
+const DETAIL_LABELS=['Группа, подгруппа или SKU','Продажи · было, BYN','Продажи · стало, BYN','Изменение продаж','Шт. · было → стало'];
+function detailPeriods(){
+ const selected={from:state.from,to:state.to},reference={from:state.cfrom,to:state.cto};
+ return window.crmSalesDisplay.laterFirst(selected,reference)?[reference,selected]:[selected,reference];
+}
+function chronological(selected,reference){
+ const [,later]=detailPeriods();
+ return later.from===state.from&&later.to===state.to?[reference,selected]:[selected,reference];
+}
 function detailCells(r){
  const cell=(label,value)=>'<div class="trgd-cell"><small class="trgd-cell-label">'+label+'</small>'+value+'</div>';
- const amount=v=>'<b>'+money(v)+'</b>';
+ const [before,after]=detailPeriods();
+ const forecast=!!state.projection?.active;
+ const selectedAmount='<b>'+money(r.current_revenue)+'</b>'+
+  (forecast?'<span class="trgd-table-period">Прогноз '+money(r.basis_revenue??r.current_revenue)+'</span>':'');
+ const referenceAmount='<b>'+money(r.compare_revenue)+'</b>';
+ const amounts=chronological(selectedAmount,referenceAmount);
+ const [qtyBefore,qtyAfter]=chronological(r.current_qty,r.compare_qty);
  const {delta,rate}=rowComparison(r);
  const change='<b>'+window.crmSalesDisplay.amountChange(delta)+'</b>'+
-  '<span class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+'</span>';
- return cell(DETAIL_LABELS[1],amount(r.current_revenue))+cell(DETAIL_LABELS[2],amount(r.compare_revenue))+
-  cell(DETAIL_LABELS[3],change)+cell(DETAIL_LABELS[4],'<b>'+qty(r.current_qty)+'</b>');
+  '<span class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+(forecast?' · прогноз':'')+'</span>';
+ const quantities='<b class="trgd-qty-comparison">'+qty(qtyBefore)+' → '+qty(qtyAfter)+'</b>';
+ const dated=(label,period)=>label+'<span class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</span>';
+ return cell(dated(DETAIL_LABELS[1],before),amounts[0])+cell(dated(DETAIL_LABELS[2],after),amounts[1])+
+  cell(DETAIL_LABELS[3],change)+cell(DETAIL_LABELS[4],quantities);
 }
 function drillRow(r,manager,group){
  const subgroup=group!==undefined;
@@ -428,9 +451,11 @@ function drillRow(r,manager,group){
  const attrs=subgroup?'data-trgd-subgroup="'+sub+'" data-group="'+g+'"':'data-trgd-group="'+g+'"';
  const child=subgroup?'data-trgd-skuhost="'+m+'|'+g+'|'+sub+'"':'data-trgd-subhost="'+m+'|'+g+'"';
  const name=subgroup?(r.subgroup||'Прочее'):(r.group||'Без группы');
+ const [skuBefore,skuAfter]=chronological(r.sku_count,r.compare_sku_count);
+ const assortment=r.compare_sku_count==null?qty(r.sku_count)+' SKU':qty(skuBefore)+' → '+qty(skuAfter)+' SKU с продажами';
  return '<div class="trgd-row" '+attrs+' data-manager="'+m+'"><div class="trgd-main">'+
   '<button type="button" class="trgd-expand" aria-expanded="false"><span class="trgd-arrow" aria-hidden="true">▸</span>'+esc(name)+'</button>'+
-  '<div class="trgd-sub">'+qty(r.sku_count)+' SKU</div></div>'+detailCells(r)+'</div>'+
+  '<div class="trgd-sub">'+assortment+'</div></div>'+detailCells(r)+'</div>'+
   '<div class="trgd-nested'+(subgroup?' sku':'')+'" '+child+' hidden></div>';
 }
 function renderGroups(){
@@ -443,7 +468,13 @@ function renderGroups(){
   if(!by.has(key))by.set(key,{name:r.manager_name||'Не распределено',rows:[]});
   by.get(key).rows.push(r);
  }
- const head='<div class="trgd-row trgd-table-head">'+DETAIL_LABELS.map((label,i)=>'<span'+(i?' class="trgd-table-number"':'')+'>'+label+'</span>').join('')+'</div>';
+ const [before,after]=detailPeriods();
+ const periods=[null,before,after];
+ const head='<div class="trgd-row trgd-table-head">'+DETAIL_LABELS.map((label,i)=>{
+  const period=periods[i];
+  const dates=period?'<small class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</small>':'';
+  return '<span'+(i?' class="trgd-table-number"':'')+'>'+label+dates+'</span>';
+ }).join('')+'</div>';
  e.innerHTML=[...by.entries()].map(([manager,bucket])=>'<div class="trgd-manager"><div class="trgd-manager-title"><span>'+esc(bucket.name)+'</span><span>'+
   money(bucket.rows.reduce((sum,r)=>sum+num(r.current_revenue),0))+'</span></div>'+head+
   bucket.rows.map(r=>drillRow(r,manager)).join('')+'</div>').join('');

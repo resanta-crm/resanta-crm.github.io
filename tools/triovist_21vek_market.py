@@ -30,7 +30,7 @@ from triovist_21vek_parser import next_state, parse_product, public_product_url
 
 SUPABASE_URL=os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY=os.environ["SUPABASE_KEY"].strip()
-PARSER_VERSION="market-auto-v6.45"
+PARSER_VERSION="market-auto-v6.46"
 RULESET_VERSION="rules-v5"
 SEARCH_ENDPOINT="https://gate.21vek.by/search-composer/api/v3/products"
 UA="ResantaCRM-21vekMarket/1.0 (+https://resanta-crm.by)"
@@ -7792,6 +7792,179 @@ def recommendation(mrc_delta_pct: float|None,similarity_score: float,status: str
     return "Паритет: контролировать позицию и цену конкурента, усиливать подтверждённые преимущества без снижения ниже МРЦ."
 
 
+PAIR_REQUIREMENTS = {
+    "agricultural_machine": agri_required_missing,
+    "angle_grinder": angle_grinder_required_missing,
+    "bench_grinder": bench_grinder_required_missing,
+    "borehole_pump": borehole_pump_required_missing,
+    "circular_saw": circular_saw_required_missing,
+    "circulation_pump": circulation_pump_required_missing,
+    "compressor": compressor_required_missing,
+    "concrete_mixer": concrete_mixer_required_missing,
+    "construction_heat_gun": construction_heat_gun_required_missing,
+    "construction_vacuum": construction_vacuum_required_missing,
+    "cordless_screwdriver": screwdriver_required_missing,
+    "drainage_pump": drainage_pump_required_missing,
+    "fecal_pump": fecal_pump_data_incomplete,
+    "grain_crusher": grain_crusher_required_missing,
+    "impact_drill": impact_drill_required_missing,
+    "impact_wrench": impact_wrench_required_missing,
+    "jigsaw": jigsaw_required_missing,
+    "miter_saw": miter_saw_required_missing,
+    "paint_sprayer": paint_sprayer_required_missing,
+    "planer": planer_data_incomplete,
+    "reciprocating_saw": reciprocating_saw_required_missing,
+    "rotary_hammer": rotary_hammer_required_missing,
+    "sewage_station": sewage_station_required_missing,
+    "sprayer": sprayer_required_missing,
+    "surface_pump": surface_pump_required_missing,
+    "vibratory_plate": vibratory_plate_required_missing,
+    "washstand": washstand_required_missing,
+}
+
+
+def pair_data_incomplete(ours: dict, competitor: dict, rules: list[dict], profile: str) -> bool:
+    required = PAIR_REQUIREMENTS.get(profile)
+    if required:
+        # Some profiles have different data requirements for mains and battery models.
+        return required(ours, competitor)
+    if profile in ("welding_inverter", "welding_semi_auto"):
+        return welding_required_missing(ours, competitor, profile)
+    keys = {r["spec_key"] for r in rules if r.get("critical")}
+    if profile == "heat_gun":
+        keys.add("power_w")
+        for spec in (ours, competitor):
+            if spec.get("fuel_type") == "diesel":
+                keys.add("heating_mode")
+            elif spec.get("fuel_type") == "electric" and voltage_class(spec.get("voltage_v")) is None:
+                return True
+    if profile == "snow_blower" and any(
+        "electric" in snow_blower_start_family(spec.get("engine_start_type"))
+        for spec in (ours, competitor)
+    ):
+        keys.add("engine_start_type")
+    return not keys or any(ours.get(key) in (None, "") or competitor.get(key) in (None, "") for key in keys)
+
+
+def grade_pair(score: float, ours: dict, competitor: dict, rules: list[dict], profile: str) -> tuple[str, bool]:
+    grade = analog_grade(score, profile)
+    incomplete = pair_data_incomplete(ours, competitor, rules, profile)
+    # A missing decisive characteristic must never produce a confirmed direct match.
+    if incomplete and grade in ("direct", "close"):
+        grade = "conditional"
+    return grade, incomplete
+
+
+def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict], own_rows: list[dict],
+                         expected_skus: set[str], observed: str) -> tuple[list[dict], list[dict], dict]:
+    scope_id, profile = scope["scope_key"], scope["profile_key"]
+    candidates = [x for x in own_rows if x["sku"] in expected_skus and x.get("specs_normalized")]
+    covered_skus = {x["sku"] for x in candidates}
+    matrix_checked = bool(expected_skus) and covered_skus == expected_skus
+    analyses, gaps = [], []
+    audit = {
+        "own_skus": len(expected_skus), "own_with_specs": len(covered_skus),
+        "competitor_cards": len(competitors), "pairs_compared": 0, "confirmed_matches": 0,
+        "insufficient_products": 0, "confirmed_gaps": 0,
+    }
+    threshold = 60 if profile in ("convector", "chainsaw_gas", "infrared_heater") else 55
+    for product in competitors:
+        competitor = product.get("specs_normalized") or {}
+        scored = []
+        if competitor:
+            for ours in candidates:
+                own_specs = ours["specs_normalized"]
+                score = similarity(own_specs, competitor, rules, profile)
+                grade, incomplete = grade_pair(score, own_specs, competitor, rules, profile)
+                incomplete = incomplete or bool(ours.get("error_text")) or bool(product.get("error_text"))
+                if incomplete and grade in ("direct", "close"):
+                    grade = "conditional"
+                scored.append((score, grade, incomplete, ours))
+        audit["pairs_compared"] += len(scored)
+        scored.sort(key=lambda pair: (pair[2], -pair[0], pair[3]["sku"]))
+        eligible = [pair for pair in scored if pair[0] >= threshold and pair[1] != "no_direct"]
+        best = max((x[0] for x in scored), default=0.0)
+        if not eligible and matrix_checked and scored and not any(x[2] for x in scored):
+            gaps.append({"scope_key":scope_id,"product_key":product["product_key"],"best_similarity":round(best,2),
+                         "reason":f"Матрица проверена полностью: сопоставимость ниже {threshold}%",
+                         "computed_at":observed})
+            audit["confirmed_gaps"] += 1
+            continue
+        if eligible and not eligible[0][2]:
+            audit["confirmed_matches"] += 1
+        else:
+            audit["insufficient_products"] += 1
+        for index, (score, grade, incomplete, ours) in enumerate(eligible[:3]):
+            own_specs = ours["specs_normalized"]
+            own_price = valid_price(ours.get("current_price"))
+            competitor_price = valid_price(product.get("current_price"))
+            mrc = valid_price(ours.get("mrc_byn"))
+            mrc_diff, mrc_rate = mrc_state(own_price, mrc)
+            price_diff, price_rate = mrc_state(own_price, competitor_price)
+            rank = competitiveness(own_specs, competitor, rules, own_price, competitor_price, profile)
+            status = "ours_stronger" if rank >= 65 else ("parity" if rank >= 45 else "competitor_stronger")
+            advantages, disadvantages = compare_texts(
+                own_specs, competitor, rules, own_price, competitor_price, product.get("position"), mrc, profile
+            )
+            if incomplete:
+                disadvantages.append("Часть обязательных характеристик не подтверждена.")
+            advice = recommendation(mrc_rate, score, "data_incomplete" if incomplete else status,
+                                    own_price, competitor_price, profile)
+            if incomplete:
+                advice = "Предварительное сравнение. " + advice
+            analyses.append({
+                "scope_key": scope_id, "product_key": product["product_key"], "our_sku": ours["sku"],
+                "similarity_score": round(score, 2), "analog_grade": grade, "is_primary": index == 0,
+                "competitiveness_score": rank, "status": status, "data_incomplete": incomplete,
+                "our_price": own_price, "mrc_byn": mrc, "mrc_delta_byn": mrc_diff, "mrc_delta_pct": mrc_rate,
+                "competitor_price": competitor_price, "price_delta_byn": price_diff, "price_delta_pct": price_rate,
+                "our_specs": own_specs, "competitor_specs": competitor,
+                "advantages": advantages, "disadvantages": disadvantages,
+                "recommendation": advice, "computed_at": observed,
+            })
+    return analyses, gaps, audit
+
+
+def publish_comparisons(scope: str, observed: str, analyses: list[dict], gaps: list[dict]) -> None:
+    result = rest_rpc("triovist_market_publish_compatibility_v1", {
+        "p_scope": scope, "p_computed_at": observed, "p_analyses": analyses, "p_gaps": gaps,
+    }, timeout=90)
+    if not result.get("published"):
+        raise RuntimeError(f"Scope {scope} changed during recomparison: {result}")
+
+
+def recheck_saved_market() -> None:
+    scopes, own_matrix, _ = load_price_scope()
+    own_specs = {r["sku"]:r for r in rest_get_all("triovist_market_own_specs_current_v1",{
+        "select":"sku,current_price,mrc_byn,specs_normalized,error_text","order":"sku.asc",
+    },page_size=500)}
+    mrc = load_mrc()
+    totals = defaultdict(int)
+    audit_rows = []
+    observed = datetime.now(timezone.utc).isoformat()
+    for scope in scopes:
+        key, profile = scope["scope_key"], scope["profile_key"]
+        rules = load_rules(profile)
+        if not rules:
+            raise RuntimeError(f"Missing comparison rules for {key}")
+        competitors = rest_get_all("triovist_market_products_current_v1",{
+            "scope_key":"eq."+key,"select":"product_key,current_price,position,specs_normalized,error_text",
+            "order":"product_key.asc",
+        },page_size=500)
+        rows = [dict(own_specs[sku],mrc_byn=mrc.get(sku)) for sku in sorted(own_matrix[key]) if sku in own_specs]
+        analyses, gaps, audit = compare_market_scope(scope,rules,competitors,rows,own_matrix[key],observed)
+        audit_rows.append((key,analyses,gaps,audit))
+        for name,value in audit.items():
+            totals[name] += value
+    if not audit_rows or not totals["competitor_cards"]:
+        raise RuntimeError("No current competitor data to recheck")
+    for key,analyses,gaps,audit in audit_rows:
+        publish_comparisons(key,observed,analyses,gaps)
+        print(json.dumps({"scope":key,**audit},ensure_ascii=False),flush=True)
+    cache = rest_rpc("triovist_market_dashboard_refresh_v236357",{},timeout=90,attempts=3)
+    print(json.dumps({"scopes":len(audit_rows),**totals,"dashboard_cache":cache},ensure_ascii=False),flush=True)
+
+
 def insert_run(scope_count: int) -> str:
     rows=rest_post("triovist_market_runs_v1",{
       "parser_version":PARSER_VERSION,"status":"running","scope_count":scope_count,
@@ -8063,292 +8236,11 @@ def main() -> None:
                     # abort the market run; the next successful cycle retries cleanup.
                     print(f"  WARN stale own-spec cleanup {stale_sku}: {cleanup_exc}",flush=True)
 
-            # Rebuild only this scope's current analysis/gaps.
-            rest_delete("triovist_market_analysis_current_v1",{"scope_key":"eq."+skey})
-            rest_delete("triovist_market_gaps_current_v1",{"scope_key":"eq."+skey})
-            analyses=[];gaps=[]
-            usable_own=[x for x in own_rows if x.get("specs_normalized")]
-            expected_own_count=len(scope_skus[skey])
-            matrix_checked=expected_own_count>0 and len(usable_own)>=expected_own_count
-            gap_threshold=55 if profile in ("oil_radiator","fan_heater","heat_gun","humidifier","chainsaw_electric","snow_blower","leaf_blower","earth_auger","garden_shredder","battery_pruner","sprayer","impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder","concrete_mixer","grain_crusher","washstand","vibratory_plate","agricultural_machine","compressor","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump") else (60 if profile in ("convector","chainsaw_gas","infrared_heater") else 70)
-            candidate_threshold=50 if profile in ("earth_auger","garden_shredder","battery_pruner","sprayer","impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder","concrete_mixer","grain_crusher","washstand","vibratory_plate","agricultural_machine","compressor","drainage_pump","sewage_station","surface_pump","borehole_pump") else (60 if profile in ("convector","chainsaw_gas","infrared_heater") else 55)
-            for p in current_rows:
-                if p.get("error_text") and not p.get("specs_normalized"): continue
-                scored=[]
-                for ours in usable_own:
-                    sim=similarity(ours["specs_normalized"],p.get("specs_normalized") or {},rules,profile)
-                    scored.append((sim,ours))
-                scored.sort(key=lambda z:z[0],reverse=True)
-                best=scored[0][0] if scored else 0.0
-                gap_confirmed=bool(scored) and matrix_checked
-                if profile=="concrete_mixer" and scored:
-                    gap_confirmed=gap_confirmed and not concrete_mixer_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="grain_crusher" and scored:
-                    gap_confirmed=gap_confirmed and not grain_crusher_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="agricultural_machine" and scored:
-                    gap_confirmed=gap_confirmed and not agri_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="vibratory_plate" and scored:
-                    gap_confirmed=gap_confirmed and not vibratory_plate_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="washstand" and scored:
-                    gap_confirmed=gap_confirmed and not washstand_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="compressor" and scored:
-                    gap_confirmed=gap_confirmed and not compressor_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile in ("welding_inverter","welding_semi_auto") and scored:
-                    gap_confirmed=gap_confirmed and not welding_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {},
-                      profile
-                    )
-                if profile=="reciprocating_saw" and scored:
-                    gap_confirmed=gap_confirmed and not reciprocating_saw_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="construction_vacuum" and scored:
-                    gap_confirmed=gap_confirmed and not construction_vacuum_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="construction_heat_gun" and scored:
-                    gap_confirmed=gap_confirmed and not construction_heat_gun_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="miter_saw" and scored:
-                    gap_confirmed=gap_confirmed and not miter_saw_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="bench_grinder" and scored:
-                    gap_confirmed=gap_confirmed and not bench_grinder_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="borehole_pump" and scored:
-                    gap_confirmed=gap_confirmed and not borehole_pump_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="surface_pump" and scored:
-                    gap_confirmed=gap_confirmed and not surface_pump_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="sewage_station" and scored:
-                    gap_confirmed=gap_confirmed and not sewage_station_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="fecal_pump" and scored:
-                    gap_confirmed=gap_confirmed and not fecal_pump_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="circulation_pump" and scored:
-                    gap_confirmed=gap_confirmed and not circulation_pump_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="drainage_pump" and scored:
-                    gap_confirmed=gap_confirmed and not drainage_pump_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                if profile=="angle_grinder" and scored:
-                    gap_confirmed=gap_confirmed and not angle_grinder_required_missing(
-                      scored[0][1].get("specs_normalized") or {},
-                      p.get("specs_normalized") or {}
-                    )
-                confirmed_gap=bool(best<gap_threshold and gap_confirmed)
-                if confirmed_gap:
-                    gaps.append({
-                      "scope_key":skey,"product_key":p["product_key"],"best_similarity":round(best,2),
-                      "reason":f"Подтверждённый пробел: матрица проверена полностью, лучшая сопоставимость ниже {gap_threshold}%",
-                      "computed_at":observed
-                    })
-                # A row cannot be both an accepted analogue and a confirmed gap.
-                # For incomplete data we still show the nearest candidate with a warning.
-                top=[] if confirmed_gap else [x for x in scored if x[0]>=candidate_threshold][:3]
-                for idx,(sim,ours) in enumerate(top):
-                    op=valid_price(ours.get("current_price"))
-                    cp=valid_price(p.get("current_price"))
-                    mr=float(ours["mrc_byn"]) if ours.get("mrc_byn") is not None else None
-                    mdb,mdp=mrc_state(op,mr)
-                    pdb=pdp=None
-                    if op is not None and cp:
-                        pdb=round(op-cp,2);pdp=round((op-cp)/cp*100,2)
-                    comp_score=competitiveness(ours["specs_normalized"],p.get("specs_normalized") or {},rules,op,cp,profile)
-                    status="ours_stronger" if comp_score>=65 else ("parity" if comp_score>=45 else "competitor_stronger")
-                    data_incomplete=False
-                    comp_specs=p.get("specs_normalized") or {}
-                    if profile=="concrete_mixer" and concrete_mixer_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="grain_crusher" and grain_crusher_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="washstand" and washstand_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="agricultural_machine" and agri_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="vibratory_plate" and vibratory_plate_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="compressor" and compressor_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile in ("welding_inverter","welding_semi_auto") and welding_required_missing(ours["specs_normalized"],comp_specs,profile):
-                        data_incomplete=True
-                    if profile=="snow_blower":
-                        our_start=snow_blower_start_family(ours["specs_normalized"].get("engine_start_type"))
-                        comp_start=comp_specs.get("engine_start_type")
-                        if "electric" in our_start and comp_start is None and status=="competitor_stronger":
-                            data_incomplete=True
-                    if profile=="earth_auger":
-                        req=("device_type","engine_type","fuel_power_w","max_auger_diameter_mm","shaft_diameter_mm")
-                        if any(ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None for k in req):
-                            data_incomplete=True
-                    if profile=="garden_shredder":
-                        req=("cutting_mechanism","engine_type","input_power_w","max_branch_diameter_mm")
-                        if any(ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None for k in req):
-                            data_incomplete=True
-                    if profile=="battery_pruner":
-                        req=("device_type","tool_type","voltage_v","power_source","max_cut_diameter_mm")
-                        if any(ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None for k in req):
-                            data_incomplete=True
-                    if profile=="sprayer" and sprayer_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="impact_wrench" and impact_wrench_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="circular_saw" and circular_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="miter_saw" and miter_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="bench_grinder" and bench_grinder_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="borehole_pump" and borehole_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="surface_pump" and surface_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="sewage_station" and sewage_station_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="fecal_pump" and fecal_pump_data_incomplete(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="circulation_pump" and circulation_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="drainage_pump" and drainage_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="angle_grinder" and angle_grinder_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="impact_drill" and impact_drill_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="cordless_screwdriver" and screwdriver_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="paint_sprayer" and paint_sprayer_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="jigsaw" and jigsaw_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="rotary_hammer" and rotary_hammer_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="planer" and planer_data_incomplete(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="reciprocating_saw" and reciprocating_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="construction_vacuum" and construction_vacuum_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    if profile=="construction_heat_gun" and construction_heat_gun_required_missing(ours["specs_normalized"],comp_specs):
-                        data_incomplete=True
-                    adv,bad=compare_texts(
-                      ours["specs_normalized"],comp_specs,rules,op,cp,p.get("position"),mr,profile
-                    )
-                    if profile=="concrete_mixer" and concrete_mixer_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по объёму барабана, материалу венца или мощности бетономешалки — отсутствующие данные не считаются проигрышем, итог предварительный")
-                    if profile=="compressor" and compressor_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу компрессора, объёму ресивера, типу двигателя, производительности или максимальному давлению — отсутствующие данные не считаются проигрышем, итог предварительный")
-                    if profile in ("welding_inverter","welding_semi_auto") and welding_required_missing(ours["specs_normalized"],comp_specs,profile):
-                        bad.append("Недостаточно данных по критическим характеристикам сварочного аппарата — ПН сравнивается только вместе с током, отсутствующие поля не считаются проигрышем, итог предварительный")
-                    if profile=="snow_blower" and "electric" in snow_blower_start_family(ours["specs_normalized"].get("engine_start_type")) and comp_specs.get("engine_start_type") is None:
-                        bad.append("У конкурента нет данных по типу запуска: нельзя считать электростартер равным отсутствующим данным")
-                    if profile=="earth_auger":
-                        missing=[k for k in ("device_type","engine_type","fuel_power_w","max_auger_diameter_mm","shaft_diameter_mm") if ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None]
-                        if missing:
-                            bad.append("Недостаточно данных по критическим характеристикам мотобура — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="garden_shredder":
-                        missing=[k for k in ("cutting_mechanism","engine_type","input_power_w","max_branch_diameter_mm") if ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None]
-                        if missing:
-                            bad.append("Недостаточно данных по критическим характеристикам садового измельчителя — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="battery_pruner":
-                        missing=[k for k in ("device_type","tool_type","voltage_v","power_source","max_cut_diameter_mm") if ours["specs_normalized"].get(k) is None or comp_specs.get(k) is None]
-                        if missing:
-                            bad.append("Недостаточно данных по критическим характеристикам аккумуляторного секатора — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="sprayer" and sprayer_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по критическим характеристикам опрыскивателя для его типа питания — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="impact_wrench" and impact_wrench_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по критическим характеристикам гайковерта — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="circular_saw" and circular_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по критическим характеристикам дисковой пилы — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="miter_saw" and miter_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по мощности, диаметру диска, протяжке, глубине реза 90°/45° или скорости вращения торцовочной пилы — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="bench_grinder" and bench_grinder_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу двигателя, мощности, скорости вращения или диаметру круга точильного станка — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="borehole_pump" and borehole_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу воды, принципу действия, максимальному напору, глубине откачки, глубине погружения, диаметру скважины или пропускной способности скважинного насоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="surface_pump" and surface_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по пропускной способности, мощности, максимальному напору воды, глубине откачки или типу воды поверхностного насоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="sewage_station" and sewage_station_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по пропускной способности, максимальному напору, размеру фильтрующих частиц, мощности или максимальной температуре воды канализационной станции — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="fecal_pump" and fecal_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по материалу корпуса, пропускной способности, максимальному напору, диаметру соединения, размеру фильтруемых частиц, измельчителю или типу воды фекального насоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="circulation_pump" and circulation_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по максимальному напору, пропускной способности, мощности или максимальному давлению циркуляционного насоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="drainage_pump" and drainage_pump_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по производительности, мощности, максимальному напору, материалу корпуса или размеру фильтрующих частиц дренажного насоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="angle_grinder" and angle_grinder_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу двигателя, питанию, мощности/емкости АКБ, плавному пуску, регулировке оборотов или диаметру диска УШМ — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="impact_drill" and impact_drill_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по критическим характеристикам ударной дрели — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="cordless_screwdriver" and screwdriver_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по емкости АКБ или крутящему моменту шуруповерта — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="paint_sprayer" and paint_sprayer_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по мощности или давлению краскопульта — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="jigsaw" and jigsaw_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по критическим характеристикам лобзика — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="rotary_hammer" and rotary_hammer_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу патрона, мощности, энергии удара или максимальной скорости вращения перфоратора — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="planer" and planer_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по типу двигателя, оборотам, глубине или ширине строгания рубанка — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="reciprocating_saw" and reciprocating_saw_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по мощности, типу двигателя, пропилу дерева/металла, числу ходов или типу питания сабельной пилы — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="construction_vacuum" and construction_vacuum_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по мощности, объему бака, типу уборки или материалу корпуса строительного пылесоса — итог предварительный, часть характеристик не подтверждена")
-                    if profile=="construction_heat_gun" and construction_heat_gun_required_missing(ours["specs_normalized"],comp_specs):
-                        bad.append("Недостаточно данных по производительности воздушного потока, времени нагрева или мощности термопистолета — итог предварительный, часть характеристик не подтверждена")
-                    analyses.append({
-                      "scope_key":skey,"product_key":p["product_key"],"our_sku":ours["sku"],
-                      "similarity_score":round(sim,2),"analog_grade":analog_grade(sim,profile),"is_primary":idx==0,
-                      "competitiveness_score":comp_score,"status":status,"data_incomplete":data_incomplete,"our_price":op,"mrc_byn":mr,
-                      "mrc_delta_byn":mdb,"mrc_delta_pct":mdp,"competitor_price":cp,
-                      "price_delta_byn":pdb,"price_delta_pct":pdp,
-                      "our_specs":ours["specs_normalized"],"competitor_specs":p.get("specs_normalized") or {},
-                      "advantages":adv,"disadvantages":bad,
-                      "recommendation":(("⚠️ Итог предварительный: часть характеристик не подтверждена. " if data_incomplete else "")+recommendation(mdp,sim,status,op,cp,profile)),"computed_at":observed
-                    })
-            if analyses: rest_post("triovist_market_analysis_current_v1",analyses)
-            if gaps: rest_post("triovist_market_gaps_current_v1",gaps)
+            analyses,gaps,compatibility_audit=compare_market_scope(
+                scope,rules,current_rows,own_rows,scope_skus[skey],observed
+            )
+            publish_comparisons(skey,observed,analyses,gaps)
+            matrix_checked=compatibility_audit["own_skus"]==compatibility_audit["own_with_specs"]
             comparison_total+=len(analyses);gap_total+=len(gaps)
             run_notes.append({
               "scope":skey,"subgroup":scope["source_subgroup"],"query":scope["search_query"],
@@ -8356,7 +8248,7 @@ def main() -> None:
               "our_listing_top120":sum(1 for x in own_position_rows if x["in_top120"]),
               "our_listing_outside_top120":sum(1 for x in own_position_rows if x["listing_state"]=="outside_top120"),
               "our_listing_no_card":sum(1 for x in own_position_rows if x["listing_state"]=="no_card"),
-              "comparisons":len(analyses),"gaps":len(gaps)
+              "comparisons":len(analyses),"gaps":len(gaps),"compatibility_audit":compatibility_audit
             })
             print(f"  DONE competitors={len(products)} own21={len(own_rows)} comparisons={len(analyses)} gaps={len(gaps)}",flush=True)
 
@@ -8392,4 +8284,7 @@ def main() -> None:
 
 
 if __name__=="__main__":
-    main()
+    if os.environ.get("MARKET_RECHECK_SAVED")=="1":
+        recheck_saved_market()
+    else:
+        main()

@@ -13,7 +13,7 @@ function fixture(role='leader',forecast=true,priceGap=false){
  const owner='aleksandrenko_av@resanta.ru',other='krishtal_na@resanta.ru';
  const manager=role==='manager',email=manager?owner:'payushin_ar@resanta.ru';
  const data=[
-  {manager_email:owner,manager_name:'Александренко',group:'Климатическое оборудование',sku_count:32,share_pct:13,growth_pct:-20,current_revenue:12000,basis_revenue:60000,compare_revenue:110000,delta_revenue:-50000,current_qty:9},
+  {manager_email:owner,manager_name:'Александренко',group:'Климатическое оборудование',sku_count:32,compare_sku_count:30,share_pct:13,growth_pct:-20,current_revenue:12000,basis_revenue:60000,compare_revenue:110000,delta_revenue:-50000,current_qty:9,compare_qty:15},
   {manager_email:owner,manager_name:'Александренко',group:'Электрогенераторы',sku_count:18,share_pct:7,growth_pct:-90,current_revenue:1000,basis_revenue:5000,compare_revenue:10000,delta_revenue:-5000,current_qty:4},
   {manager_email:other,manager_name:'Кришталь',group:'Садовая техника',sku_count:45,share_pct:21,growth_pct:-25,current_revenue:40000,basis_revenue:70000,compare_revenue:135000,delta_revenue:-65000,current_qty:32},
   {manager_email:owner,manager_name:'Александренко',group:'Инструмент',sku_count:26,share_pct:18,growth_pct:5,current_revenue:19000,basis_revenue:21000,compare_revenue:20000,delta_revenue:1000,current_qty:50}
@@ -179,7 +179,10 @@ test('closed-period overview leaves one sales total with details under stars',as
  assert.doesNotMatch(k,/Прогноз|Продажи · факт 1С/);
  const list=x.get('[data-trgd-list]').innerHTML;
  assert.equal((list.match(/trgd-table-head/g)||[]).length,2);
- assert.match(list,/Продажи/);
+ assert.match(list,/Продажи · было, BYN/);
+ assert.match(list,/Продажи · стало, BYN/);
+ assert.match(list,/30 → 32 SKU с продажами/);
+ assert.match(list,/15 → 9/);
  assert.doesNotMatch(list,/Доля|SKU · доля/);
  assert.match(code,/\.trgd-table-head\{position:sticky/);
 });

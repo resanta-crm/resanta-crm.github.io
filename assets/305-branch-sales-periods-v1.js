@@ -135,16 +135,18 @@
    '<dialog class="s360-month-dialog" aria-labelledby="s360-month-dialog-title"></dialog>'+
    '<div class="s360-tabs s360-sales-views" aria-label="Разделы продаж">'+
    button('Обзор продаж','data-branch-view="overview" aria-pressed="true"',true)+
-   button('По номенклатуре','data-branch-view="products" aria-pressed="false"')+'</div>'+
+   button('По номенклатуре','data-branch-view="products" aria-pressed="false"')+
+   '<span data-price-nav></span></div>'+
    '<div role="status" data-branch-status class="s360-muted"></div>'+
    '<div data-branch-overview><div data-branch-results></div>'+
     '<details class="s360-field-months" data-branch-year hidden><summary>Продажи с начала года</summary><div data-branch-year-chart></div></details>'+
     '<details class="s360-field-months" hidden><summary>Детализация полевых продаж по месяцам</summary><div data-field-months></div></details></div>'+
-   '<div data-branch-products hidden></div>';
+   '<div data-branch-products hidden></div><div data-branch-price hidden></div>';
   const $=selector=>host.querySelector(selector);
   const overview=$('[data-branch-overview]'),result=$('[data-branch-results]'),status=$('[data-branch-status]');
   const annual=$('[data-branch-year]'),annualRoot=$('[data-branch-year-chart]');
-  const products=$('[data-branch-products]'),dialog=$('dialog');
+  const products=$('[data-branch-products]'),price=$('[data-branch-price]'),dialog=$('dialog');
+  const periodControls=$('.s360-month-controls');
   const ranges=[...host.querySelectorAll('[data-branch-range]')],closed=$('[data-closed-month]');
   let calendarIndex=0;
   const calendar=monthCalendar(dialog,()=>monthOf(session.today),range=>{
@@ -168,9 +170,20 @@
    }
    overview.hidden=view!=='overview';
    products.hidden=view!=='products';
+   price.hidden=view!=='price';
+   periodControls.hidden=view==='price';
+   status.hidden=view==='price';
    session.onView?.(view);
    if(view==='overview')showYear();
+   if(view==='price')w.RESANTA_CRM_SALES_PRICE?.mount(price,db,actor);
    if(view==='products')w.RESANTA_SALES_NOMENCLATURE_V1?.mount(products,{actor,db,manager:session.manager,periods:session.periods});
+  }
+  if(w.RESANTA_CRM_SALES_PRICE){
+   Promise.resolve(db.rpc('crm_sales_price_permissions_v1',{})).then(({data,error})=>{
+    if(!error&&data?.can_read&&sessions.get(host)===session){
+     $('[data-price-nav]').innerHTML=button('Прайс','data-branch-view="price" aria-pressed="false"');
+    }
+   }).catch(()=>{});
   }
   function readDates(selected){
    const max=monthOf(session.today);
