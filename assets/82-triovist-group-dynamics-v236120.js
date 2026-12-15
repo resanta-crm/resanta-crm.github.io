@@ -5,7 +5,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120)return;
-const V='v23.6.125',UNASSIGNED='Не распределено',MISSING_PRICE='Нет в прайс-листе';
+const V='v23.6.126',UNASSIGNED='Не распределено',MISSING_PRICE='Нет в прайс-листе';
 // Exact SKU hierarchy verified against the 1C sales cache. The 23.11.2026
 // price attachment contains the first two SKUs with "Деление на 0" in column M.
 const salesHierarchy=new Map([
@@ -35,8 +35,8 @@ const rangeLabel=(from,to)=>from===to?monthLabel(from):monthLabel(from)+' — '+
 const validMonth=v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const q=s=>host?.querySelector(s);
 function css(){
- if(document.getElementById('trgd120-css-v5'))return;
- const s=document.createElement('style');s.id='trgd120-css-v5';s.textContent=`
+ if(document.getElementById('trgd120-css-v6'))return;
+ const s=document.createElement('style');s.id='trgd120-css-v6';s.textContent=`
 .trgd{color:var(--text);font-size:14px}
 .trgd *{box-sizing:border-box}
 .trgd-head,.trgd-tools,.trgd-manager-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -107,29 +107,30 @@ function css(){
 .trgd-details[open] summary .close{display:inline}
 #main-content:has(#page-triovist.active):has(#tr14-shell [data-tr14="groups"].on){overflow:visible}
 .trgd-manager{margin:10px 0;padding:0;overflow:clip}
-.trgd-manager-title{justify-content:space-between;margin:0;padding:10px 12px;background:var(--bg);font-weight:650}
-.trgd-row{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) minmax(0,1.15fr) minmax(0,1.3fr);gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--border)}
-.trgd-table-head{position:sticky;top:calc(56px + var(--safe-top,0px));z-index:1;font-size:13px;color:var(--sub);background:var(--bg);box-shadow:0 1px var(--border)}
+.trgd-manager-title{margin:0;padding:9px 12px;background:var(--card);font-weight:650}
+.trgd-row{display:grid;grid-template-columns:minmax(0,3fr) repeat(3,minmax(0,1.05fr)) repeat(3,minmax(0,.72fr));column-gap:12px;align-items:center;padding:8px 12px;border-top:1px solid var(--border)}
+.trgd-table-head{position:sticky;top:calc(56px + var(--safe-top,0px));z-index:1;font-size:13px;font-weight:650;color:var(--sub);background:var(--bg);box-shadow:0 1px var(--border);row-gap:3px}
+.trgd-heading-name{grid-row:span 2}
+.trgd-heading-sales,.trgd-heading-sku{grid-column:span 3;text-align:right}
 .trgd-row :is(.trgd-cell,.trgd-table-number){text-align:right;min-width:0;overflow-wrap:anywhere}
 .trgd-row .trgd-cell b{font-weight:650}
 .trgd-row .trgd-delta-pct,.trgd-table-period{display:block;font-size:12px}
 .trgd-table-period{color:var(--sub)}
-.trgd-sku-movement{white-space:nowrap;font-variant-numeric:tabular-nums}
-.trgd-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.trgd-total{background:var(--ab);font-weight:700}
+.trgd-sku-movement{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .trgd-row[data-trgd-group]{scroll-margin-top:calc(100px + var(--safe-top,0px))}
 .trgd-main,.trgd-name{min-width:0;overflow-wrap:anywhere}
-.trgd-name{font-weight:650}
-.trgd button.trgd-expand{display:flex;align-items:baseline;gap:6px;min-height:24px;border:0;background:transparent;text-align:left;padding:0;font-weight:650}
+.trgd-name{font-weight:600}
+.trgd button.trgd-expand{display:flex;align-items:baseline;gap:4px;min-height:24px;border:0;background:transparent;text-align:left;padding:0}
 .trgd-expand:hover{text-decoration:underline}
 .trgd-expand[aria-expanded="true"] .trgd-arrow{transform:rotate(90deg)}
-.trgd-nested{box-shadow:inset 3px 0 var(--ab);background:var(--bg)}
-.trgd-nested .trgd-main{padding-inline-start:8px}
-.trgd-nested.sku .trgd-main{padding-inline-start:16px}
+.trgd-nested .trgd-main{padding-inline-start:18px}
+.trgd-nested.sku .trgd-main{padding-inline-start:38px}
 .trgd-loading,.trgd-empty,.trgd-error{padding:12px}
 .trgd-error{border:1px solid var(--r);background:var(--rb);color:var(--r);border-radius:10px}
 .trgd-badge{display:inline-block;padding:2px 6px;border-radius:6px;margin-left:5px;background:var(--amb);color:var(--am);font-size:12px}
-.trgd-arrow{display:inline-block;width:16px;color:var(--sub)}
-@media(max-width:820px){.trgd-row{grid-template-columns:repeat(2,minmax(0,1fr))}.trgd-table-head{display:none}.trgd-main{grid-column:1/-1}.trgd-row .trgd-cell{text-align:left}.trgd-cell-label{position:static;display:block;width:auto;height:auto;clip-path:none;color:var(--sub);font-size:12px}}
+.trgd-arrow{display:inline-block;width:10px;flex-shrink:0;color:var(--a)}
+@media(max-width:820px){.trgd-table-scroll{overflow-x:auto}.trgd-table{min-width:720px}.trgd-row{column-gap:8px}.trgd-table-head{position:static}}
 @media(max-width:600px){.trgd button.trgd-change-row,.trgd-change-head{grid-template-columns:minmax(0,1fr) minmax(85px,auto);gap:6px}.trgd-change-track{grid-column:1/-1;grid-row:2}.trgd-change-scale{display:none}}
 `;document.head.appendChild(s)
 }
@@ -351,6 +352,7 @@ async function loadGroups(force=false){
   if(request!==loadEpoch)return;
   state.corrections=corrections;
   state.groups=correctedAggregates(rows,corrections,'group');
+  state.managerTotals=new Map((d.manager_totals||[]).map(row=>[row.manager_email||'',row]));
   state.projection=d.projection||null;
   state.lastImport=d.last_import||null;
   renderKpis();renderChart();renderGroups();renderStatus();
@@ -422,7 +424,6 @@ function sortedRows(){
  else rows.sort((a,b)=>num(b.current_revenue)-num(a.current_revenue));
  return rows;
 }
-const DETAIL_LABELS=['Группа, подгруппа или SKU','Продажи · было, BYN','Продажи · стало, BYN','Изменение продаж','Изменение SKU'];
 function detailPeriods(){
  const selected={from:state.from,to:state.to},reference={from:state.cfrom,to:state.cto};
  return window.crmSalesDisplay.laterFirst(selected,reference)?[reference,selected]:[selected,reference];
@@ -431,34 +432,30 @@ function chronological(selected,reference){
  const [,later]=detailPeriods();
  return later.from===state.from&&later.to===state.to?[reference,selected]:[selected,reference];
 }
-function skuMovement(r){
- if(r.sku){
-  const [before,after]=chronological(periodSku(r),periodSku(r,'compare'));
-  if(!before&&after)return '<b class="trgd-sku-movement">Появился в продажах</b>';
-  if(before&&!after)return '<b class="trgd-sku-movement">Выбыл из продаж</b>';
-  return before&&after?'В обоих периодах':'—';
- }
- const [before,after]=chronological(r.sku_count,r.compare_sku_count);
- if(r.compare_sku_count==null)return qty(r.sku_count)+' SKU';
- const totals='<b class="trgd-sku-movement">'+qty(before)+' → '+qty(after)+' SKU</b>';
- if(r.union_sku_count==null)return totals;
- const added=Math.max(0,r.union_sku_count-before),removed=Math.max(0,r.union_sku_count-after);
- return totals+'<small class="trgd-table-period">'+(added||removed?'+'+qty(added)+' / −'+qty(removed):'Без изменений')+'</small>';
+function skuCells(r){
+ const selected=r.sku?periodSku(r):r.sku_count,reference=r.sku?periodSku(r,'compare'):r.compare_sku_count;
+ const [before,after]=chronological(selected,reference);
+ const counts=[before,after].map(value=>value==null?'—':qty(value));
+ if(before==null||after==null)return [...counts,'—'];
+ const delta=after-before, sign=delta>0?'trgd-pos':delta<0?'trgd-neg':'trgd-neutral';
+ const union=r.sku?Number(Boolean(before||after)):r.union_sku_count;
+ const added=union==null?null:Math.max(0,union-before),removed=union==null?null:Math.max(0,union-after);
+ const movement=union==null?'':('Добавилось '+qty(added)+' · выбыло '+qty(removed));
+ const change='<b class="trgd-sku-movement '+sign+'"'+(movement?' title="'+movement+'" aria-label="'+
+  (delta>0?'Плюс ':delta<0?'Минус ':'Изменение ')+qty(Math.abs(delta))+'. '+movement+'"':'')+'>'+
+  (delta>0?'+':delta<0?'−':'')+qty(Math.abs(delta))+'</b>';
+ return [...counts,change+(added&&removed?'<small class="trgd-table-period">+'+qty(added)+' / −'+qty(removed)+'</small>':'')];
 }
 function detailCells(r){
- const cell=(label,value)=>'<div class="trgd-cell"><small class="trgd-cell-label">'+label+'</small>'+value+'</div>';
- const [before,after]=detailPeriods();
+ const cell=value=>'<div class="trgd-cell">'+value+'</div>';
  const forecast=!!state.projection?.active;
- const selectedAmount='<b>'+money(r.current_revenue)+'</b>'+
-  (forecast?'<span class="trgd-table-period">Прогноз '+money(r.basis_revenue??r.current_revenue)+'</span>':'');
- const referenceAmount='<b>'+money(r.compare_revenue)+'</b>';
- const amounts=chronological(selectedAmount,referenceAmount);
- const {delta,rate}=rowComparison(r);
- const change='<b>'+window.crmSalesDisplay.amountChange(delta)+'</b>'+
-  '<span class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+(forecast?' · прогноз':'')+'</span>';
- const dated=(label,period)=>label+'<span class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</span>';
- return cell(dated(DETAIL_LABELS[1],before),amounts[0])+cell(dated(DETAIL_LABELS[2],after),amounts[1])+
-  cell(DETAIL_LABELS[3],change)+cell(DETAIL_LABELS[4],skuMovement(r));
+ const selectedAmount=money(r.current_revenue)+
+  (forecast?'<small class="trgd-table-period">Прогноз '+money(r.basis_revenue??r.current_revenue)+'</small>':'');
+ const amounts=chronological(selectedAmount,money(r.compare_revenue));
+ const {delta,rate}=rowComparison(r),sign=delta>0?'trgd-pos':delta<0?'trgd-neg':'trgd-neutral';
+ const change='<b class="'+sign+'">'+window.crmSalesDisplay.amountChange(delta)+'</b>'+
+  '<small class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+(forecast?' · прогноз':'')+'</small>';
+ return [...amounts,change,...skuCells(r)].map(cell).join('');
 }
 function drillRow(r,manager,group){
  const subgroup=group!==undefined;
@@ -482,15 +479,19 @@ function renderGroups(){
   by.get(key).rows.push(r);
  }
  const [before,after]=detailPeriods();
- const periods=[null,before,after];
- const head='<div class="trgd-row trgd-table-head">'+DETAIL_LABELS.map((label,i)=>{
-  const period=periods[i];
-  const dates=period?'<small class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</small>':'';
-  return '<span'+(i?' class="trgd-table-number"':'')+'>'+label+dates+'</span>';
- }).join('')+'</div>';
- e.innerHTML=[...by.entries()].map(([manager,bucket])=>'<div class="trgd-manager"><div class="trgd-manager-title"><span>'+esc(bucket.name)+'</span><span>'+
-  money(bucket.rows.reduce((sum,r)=>sum+num(r.current_revenue),0))+'</span></div>'+head+
-  bucket.rows.map(r=>drillRow(r,manager)).join('')+'</div>').join('');
+ const periodHead=(name,period)=>'<span class="trgd-table-number">'+name+
+  '<small class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</small></span>';
+ const head='<div class="trgd-row trgd-table-head"><span class="trgd-heading-name">Группа / подгруппа / артикул</span>'+
+  '<span class="trgd-heading-sales">Продажи, BYN</span><span class="trgd-heading-sku">SKU</span>'+
+  periodHead('Было',before)+periodHead('Стало',after)+'<span class="trgd-table-number">Изм.</span>'+
+  '<span class="trgd-table-number">Было</span><span class="trgd-table-number">Стало</span><span class="trgd-table-number">Изм.</span></div>';
+ e.innerHTML=[...by.entries()].map(([manager,bucket])=>{
+  const total=state.managerTotals?.get(manager);
+  return '<div class="trgd-manager"><div class="trgd-manager-title">'+esc(bucket.name)+'</div>'+
+   '<div class="trgd-table-scroll" tabindex="0" aria-label="Продажи и SKU · '+esc(bucket.name)+'"><div class="trgd-table">'+head+
+   (total?'<div class="trgd-row trgd-total"><div class="trgd-main">'+(manager?'Итого по менеджеру':'Итого по нераспределённым группам')+
+    '</div>'+detailCells(total)+'</div>':'')+bucket.rows.map(r=>drillRow(r,manager)).join('')+'</div></div></div>';
+ }).join('');
 }
 function toggleGroup(row,show=false){
  const {manager,trgdGroup}=row.dataset;

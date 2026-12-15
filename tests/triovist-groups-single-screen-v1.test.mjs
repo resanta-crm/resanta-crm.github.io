@@ -61,7 +61,10 @@ function fixture(role='leader',forecast=true,priceGap=false){
     const source=priceGap?[...data,missing]:data;
     const scoped=manager?source:source.filter(r=>!args.p_manager_email||r.manager_email===args.p_manager_email);
     const items=forecast?scoped:scoped.map(r=>({...r,basis_revenue:r.current_revenue,delta_revenue:r.current_revenue-r.compare_revenue}));
-    return {data:{items,projection:{active:forecast,as_of:'2026-11-04'},classification:{unmatched_skus:28,unmatched_revenue:1080},
+    return {data:{items,manager_totals:[
+     {manager_email:owner,current_revenue:32000,basis_revenue:86000,compare_revenue:140000,sku_count:76,compare_sku_count:74,union_sku_count:79},
+     {manager_email:other,current_revenue:40000,basis_revenue:70000,compare_revenue:135000,sku_count:45,compare_sku_count:44,union_sku_count:47}
+    ],projection:{active:forecast,as_of:'2026-11-04'},classification:{unmatched_skus:28,unmatched_revenue:1080},
      last_import:{month:'2026-11'}},error:null};
    }
    throw Error('Unexpected RPC '+name);
@@ -81,7 +84,7 @@ function fixture(role='leader',forecast=true,priceGap=false){
 
 test('group dashboard compiles, is natively scoped, and avoids any write or parser operation',()=>{
  assert.doesNotThrow(()=>new vm.Script(code));
- assert.match(code,/const V='v23\.6\.125'/);
+ assert.match(code,/const V='v23\.6\.126'/);
  assert.match(code,/function renderChart\(\)/);
  assert.match(code,/data-trgd-details/);
  assert.doesNotMatch(code,/\.insert\(|\.upsert\(|fetch\(|setInterval\(/);
@@ -179,10 +182,13 @@ test('closed-period overview leaves one sales total with details under stars',as
  assert.doesNotMatch(k,/Прогноз|Продажи · факт 1С/);
  const list=x.get('[data-trgd-list]').innerHTML;
  assert.equal((list.match(/trgd-table-head/g)||[]).length,2);
- assert.match(list,/Продажи · было, BYN/);
- assert.match(list,/Продажи · стало, BYN/);
- assert.match(list,/30 → 32 SKU/);
+ assert.match(list,/Группа \/ подгруппа \/ артикул/);
+ assert.match(list,/trgd-heading-sales">Продажи, BYN<.*trgd-heading-sku">SKU</);
+ assert.match(list,/trgd-total"><div class="trgd-main">Итого по менеджеру/);
+ assert.match(list,/>74<\/div><div class="trgd-cell">76<\/div><div class="trgd-cell"><b[^>]+>\+2<\/b>/);
+ assert.match(list,/>30<\/div><div class="trgd-cell">32<\/div><div class="trgd-cell"><b[^>]+>\+2<\/b>/);
  assert.match(list,/\+5 \/ −3/);
+ assert.match(list,/trgd-sku-movement trgd-pos/);
  assert.doesNotMatch(list,/15 → 9|Шт\. · было/);
  assert.doesNotMatch(list,/Доля|SKU · доля/);
  assert.match(code,/\.trgd-table-head\{position:sticky/);
