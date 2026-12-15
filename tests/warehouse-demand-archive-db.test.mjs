@@ -189,5 +189,28 @@ test('warehouse export preserves old archive history and archives a complete new
     assert.deepEqual(await archive(),receipt);
     assert.equal(await value('select public.warehouse_demand_last_order_v1() as value'),null);
     assert.deepEqual((await value("select public.warehouse_demand_read_v1('field') as value")).rows.map(row=>[row.sku,row.qty]),[['72/19/5',2]]);
+    await db.exec('reset role');
+    await db.exec(readFileSync(new URL('../supabase/migrations/20261215073107_warehouse_autoorder_download_archive.sql',import.meta.url),'utf8'));
+    await db.exec('set role authenticated');
+    await actor(1);
+    const active=await value('select public.warehouse_demand_approve_v2($1) as value',[(await loadOrder()).fingerprint]);
+    await value('select public.warehouse_demand_delete_order_v1($1) as value',[active.id]);
+    assert.equal(await value('select public.warehouse_demand_last_order_v1() as value'),null);
+    assert.equal((await value("select public.warehouse_demand_read_v1('field') as value")).rows[0].qty,2);
+    const replacement=await value('select public.warehouse_demand_approve_v2($1) as value',[(await loadOrder()).fingerprint]);
+    assert.notEqual(replacement.id,active.id);
+    await actor(2);
+    await add('field',33,[{sku:'72/19/5',qty:3}],id(10));
+    await assert.rejects(exportOrder(replacement),/Нет доступа/);
+    await assert.rejects(value('select public.warehouse_demand_delete_order_v1($1) as value',[replacement.id]),/Нет доступа/);
+    await actor(1);
+    const completed=await exportOrder(replacement);
+    assert.equal(completed.archived_qty,2);
+    assert.deepEqual(await exportOrder(replacement),completed);
+    assert.equal((await value("select public.warehouse_demand_read_v1('field') as value")).rows[0].qty,3);
+    await value('select public.warehouse_demand_delete_order_v1($1) as value',[replacement.id]);
+    assert.equal((await value("select public.warehouse_demand_read_v1('field') as value")).rows[0].qty,3);
+    assert.ok(!(await value('select public.warehouse_demand_orders_v2() as value')).some(row=>row.id===replacement.id));
+    assert.ok((await value("select public.warehouse_demand_archive_v2('field') as value")).some(row=>row.order_id===replacement.id));
   }finally{await db.close()}
 });
