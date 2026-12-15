@@ -84,7 +84,7 @@ function fixture(role='leader',forecast=true,priceGap=false){
 
 test('group dashboard compiles, is natively scoped, and avoids any write or parser operation',()=>{
  assert.doesNotThrow(()=>new vm.Script(code));
- assert.match(code,/const V='v23\.6\.126'/);
+ assert.match(code,/const V='v23\.6\.127'/);
  assert.match(code,/function renderChart\(\)/);
  assert.match(code,/data-trgd-details/);
  assert.doesNotMatch(code,/\.insert\(|\.upsert\(|fetch\(|setInterval\(/);
@@ -109,6 +109,12 @@ test('open-period overview keeps fact and forecast separate and plots growth and
  assert.match(chart,/Садовая техника/);
  assert.match(chart,/class="trgd-change-fill down" style="--trgd-bar:50.00%"/);
  assert.match(chart,/class="trgd-change-fill up"/);
+ const list=x.get('[data-trgd-list]').innerHTML;
+ assert.doesNotMatch(list,/прогноз/iu);
+ assert.match(list,/Климатическое оборудование.*110[\s\u00a0]000.*12[\s\u00a0]000.*[−-]98[\s\u00a0]000/);
+ const total=list.match(/trgd-row trgd-total.*?<div class="trgd-row" data-trgd-group/)?.[0]||'';
+ assert.match(total,/135[\s\u00a0]000.*40[\s\u00a0]000.*[−-]95[\s\u00a0]000/);
+
  assert.match(x.host.innerHTML,/data-trgd-details/);
  assert.doesNotMatch(x.host.innerHTML,/data-trgd-impact/);
  assert.equal(x.rpcCalls.filter(t=>t.name==='triovist_group_dynamics_v1').length,1);

@@ -5,7 +5,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120)return;
-const V='v23.6.126',UNASSIGNED='Не распределено',MISSING_PRICE='Нет в прайс-листе';
+const V='v23.6.127',UNASSIGNED='Не распределено',MISSING_PRICE='Нет в прайс-листе';
 // Exact SKU hierarchy verified against the 1C sales cache. The 23.11.2026
 // price attachment contains the first two SKUs with "Деление на 0" in column M.
 const salesHierarchy=new Map([
@@ -376,6 +376,7 @@ function comparison(value, reference){
   {from:state.from,to:state.to},{from:state.cfrom,to:state.cto});
 }
 const rowComparison=r=>comparison(r.basis_revenue??r.current_revenue,r.compare_revenue)??{delta:null,rate:null};
+const factComparison=r=>comparison(r.current_revenue,r.compare_revenue)??{delta:null,rate:null};
 function kpi(key,title,value,details){
  const id='trgd-kpi-'+key;
  return '<div class="trgd-kpi"><div class="trgd-kpi-label"><span>'+esc(title)+'</span>'+
@@ -417,9 +418,9 @@ function renderChart(){
 function sortedRows(){
  const rows=[...visibleRows()];
  const sort=state.sort||'revenue';
- if(sort==='growth')rows.sort((a,b)=>num(rowComparison(b).rate)-num(rowComparison(a).rate));
- else if(sort==='fall')rows.sort((a,b)=>num(rowComparison(a).rate)-num(rowComparison(b).rate));
- else if(sort==='delta')rows.sort((a,b)=>Math.abs(num(rowComparison(b).delta))-Math.abs(num(rowComparison(a).delta)));
+ if(sort==='growth')rows.sort((a,b)=>num(factComparison(b).rate)-num(factComparison(a).rate));
+ else if(sort==='fall')rows.sort((a,b)=>num(factComparison(a).rate)-num(factComparison(b).rate));
+ else if(sort==='delta')rows.sort((a,b)=>Math.abs(num(factComparison(b).delta))-Math.abs(num(factComparison(a).delta)));
  else if(sort==='sku')rows.sort((a,b)=>Math.abs(num(b.sku_count)-num(b.compare_sku_count))-Math.abs(num(a.sku_count)-num(a.compare_sku_count)));
  else rows.sort((a,b)=>num(b.current_revenue)-num(a.current_revenue));
  return rows;
@@ -448,13 +449,10 @@ function skuCells(r){
 }
 function detailCells(r){
  const cell=value=>'<div class="trgd-cell">'+value+'</div>';
- const forecast=!!state.projection?.active;
- const selectedAmount=money(r.current_revenue)+
-  (forecast?'<small class="trgd-table-period">Прогноз '+money(r.basis_revenue??r.current_revenue)+'</small>':'');
- const amounts=chronological(selectedAmount,money(r.compare_revenue));
- const {delta,rate}=rowComparison(r),sign=delta>0?'trgd-pos':delta<0?'trgd-neg':'trgd-neutral';
+ const amounts=chronological(money(r.current_revenue),money(r.compare_revenue));
+ const {delta,rate}=factComparison(r),sign=delta>0?'trgd-pos':delta<0?'trgd-neg':'trgd-neutral';
  const change='<b class="'+sign+'">'+window.crmSalesDisplay.amountChange(delta)+'</b>'+
-  '<small class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+(forecast?' · прогноз':'')+'</small>';
+  '<small class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+'</small>';
  return [...amounts,change,...skuCells(r)].map(cell).join('');
 }
 function drillRow(r,manager,group){
