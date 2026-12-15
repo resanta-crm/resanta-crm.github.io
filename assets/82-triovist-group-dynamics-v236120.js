@@ -114,7 +114,7 @@ function css(){
 .trgd-row .trgd-cell b{font-weight:650}
 .trgd-row .trgd-delta-pct,.trgd-table-period{display:block;font-size:12px}
 .trgd-table-period{color:var(--sub)}
-.trgd-qty-comparison{white-space:nowrap;font-variant-numeric:tabular-nums}
+.trgd-sku-movement{white-space:nowrap;font-variant-numeric:tabular-nums}
 .trgd-cell-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .trgd-row[data-trgd-group]{scroll-margin-top:calc(100px + var(--safe-top,0px))}
 .trgd-main,.trgd-name{min-width:0;overflow-wrap:anywhere}
@@ -151,7 +151,7 @@ function renderShell(){
   '<section class="trgd-chart" aria-labelledby="trgd-chart-title"><h4 id="trgd-chart-title">Изменение продаж по группам</h4>'+
   '<div data-trgd-graph></div></section>'+
   '<details class="trgd-details" data-trgd-details><summary><span class="open">Показать детализацию по группам, подгруппам и SKU</span><span class="close">Скрыть детализацию</span></summary>'+
-  '<div class="trgd-tools"><label class="trgd-note" for="trgd-sort-v2">Сортировка таблицы</label><select id="trgd-sort-v2" data-trgd-sort><option value="revenue">По продажам</option><option value="growth">По росту %</option><option value="fall">По падению %</option><option value="delta">По разнице BYN</option><option value="qty">По количеству</option></select></div><div data-trgd-list></div></details></div>';
+  '<div class="trgd-tools"><label class="trgd-note" for="trgd-sort-v2">Сортировка таблицы</label><select id="trgd-sort-v2" data-trgd-sort><option value="revenue">По продажам</option><option value="growth">По росту %</option><option value="fall">По падению %</option><option value="delta">По разнице BYN</option><option value="sku">По изменению SKU</option></select></div><div data-trgd-list></div></details></div>';
  const set=(q,v)=>{const e=host.querySelector(q);if(e)e.value=v};
  set('[data-trgd-manager]',state.manager);set('[data-trgd-quick]',state.quick);set('[data-trgd-from]',state.from);set('[data-trgd-to]',state.to);
  set('[data-trgd-compare-mode]',state.compareMode);set('[data-trgd-cfrom]',state.cfrom);set('[data-trgd-cto]',state.cto);set('[data-trgd-sort]',state.sort);
@@ -283,7 +283,7 @@ function classifyUnmatchedSku(row){
  return {...row,group,subgroup,sourcePriceError};
 }
 function periodSku(row,period='current'){
- return num(row[period+'_qty'])!==0||num(row[period+'_revenue'])!==0?1:0;
+ return Number(row['sku_in_'+period]??(num(row[period+'_qty'])!==0||num(row[period+'_revenue'])!==0));
 }
 function correctedAggregates(rows,corrections,level,manager=null,group=null){
  if(!corrections.length)return rows;
@@ -304,6 +304,9 @@ function correctedAggregates(rows,corrections,level,manager=null,group=null){
     row[field]=Number((num(original?.[field])+direction*num(sku[field])).toFixed(precision));
    }
    row.sku_count=Math.max(0,num(original?.sku_count)+direction*periodSku(sku));
+   if(original?.union_sku_count!=null||!original){
+    row.union_sku_count=Math.max(0,num(original?.union_sku_count)+direction*Number(!!(periodSku(sku)||periodSku(sku,'compare'))));
+   }
    if(original?.compare_sku_count!=null||!original){
     row.compare_sku_count=Math.max(0,num(original?.compare_sku_count)+direction*periodSku(sku,'compare'));
    }
@@ -415,11 +418,11 @@ function sortedRows(){
  if(sort==='growth')rows.sort((a,b)=>num(rowComparison(b).rate)-num(rowComparison(a).rate));
  else if(sort==='fall')rows.sort((a,b)=>num(rowComparison(a).rate)-num(rowComparison(b).rate));
  else if(sort==='delta')rows.sort((a,b)=>Math.abs(num(rowComparison(b).delta))-Math.abs(num(rowComparison(a).delta)));
- else if(sort==='qty')rows.sort((a,b)=>num(b.current_qty)-num(a.current_qty));
+ else if(sort==='sku')rows.sort((a,b)=>Math.abs(num(b.sku_count)-num(b.compare_sku_count))-Math.abs(num(a.sku_count)-num(a.compare_sku_count)));
  else rows.sort((a,b)=>num(b.current_revenue)-num(a.current_revenue));
  return rows;
 }
-const DETAIL_LABELS=['Группа, подгруппа или SKU','Продажи · было, BYN','Продажи · стало, BYN','Изменение продаж','Шт. · было → стало'];
+const DETAIL_LABELS=['Группа, подгруппа или SKU','Продажи · было, BYN','Продажи · стало, BYN','Изменение продаж','Изменение SKU'];
 function detailPeriods(){
  const selected={from:state.from,to:state.to},reference={from:state.cfrom,to:state.cto};
  return window.crmSalesDisplay.laterFirst(selected,reference)?[reference,selected]:[selected,reference];
@@ -427,6 +430,20 @@ function detailPeriods(){
 function chronological(selected,reference){
  const [,later]=detailPeriods();
  return later.from===state.from&&later.to===state.to?[reference,selected]:[selected,reference];
+}
+function skuMovement(r){
+ if(r.sku){
+  const [before,after]=chronological(periodSku(r),periodSku(r,'compare'));
+  if(!before&&after)return '<b class="trgd-sku-movement">Появился в продажах</b>';
+  if(before&&!after)return '<b class="trgd-sku-movement">Выбыл из продаж</b>';
+  return before&&after?'В обоих периодах':'—';
+ }
+ const [before,after]=chronological(r.sku_count,r.compare_sku_count);
+ if(r.compare_sku_count==null)return qty(r.sku_count)+' SKU';
+ const totals='<b class="trgd-sku-movement">'+qty(before)+' → '+qty(after)+' SKU</b>';
+ if(r.union_sku_count==null)return totals;
+ const added=Math.max(0,r.union_sku_count-before),removed=Math.max(0,r.union_sku_count-after);
+ return totals+'<small class="trgd-table-period">'+(added||removed?'+'+qty(added)+' / −'+qty(removed):'Без изменений')+'</small>';
 }
 function detailCells(r){
  const cell=(label,value)=>'<div class="trgd-cell"><small class="trgd-cell-label">'+label+'</small>'+value+'</div>';
@@ -436,14 +453,12 @@ function detailCells(r){
   (forecast?'<span class="trgd-table-period">Прогноз '+money(r.basis_revenue??r.current_revenue)+'</span>':'');
  const referenceAmount='<b>'+money(r.compare_revenue)+'</b>';
  const amounts=chronological(selectedAmount,referenceAmount);
- const [qtyBefore,qtyAfter]=chronological(r.current_qty,r.compare_qty);
  const {delta,rate}=rowComparison(r);
  const change='<b>'+window.crmSalesDisplay.amountChange(delta)+'</b>'+
   '<span class="trgd-delta-pct">'+window.crmSalesDisplay.growth(rate)+(forecast?' · прогноз':'')+'</span>';
- const quantities='<b class="trgd-qty-comparison">'+qty(qtyBefore)+' → '+qty(qtyAfter)+'</b>';
  const dated=(label,period)=>label+'<span class="trgd-table-period">'+esc(rangeLabel(period.from,period.to))+'</span>';
  return cell(dated(DETAIL_LABELS[1],before),amounts[0])+cell(dated(DETAIL_LABELS[2],after),amounts[1])+
-  cell(DETAIL_LABELS[3],change)+cell(DETAIL_LABELS[4],quantities);
+  cell(DETAIL_LABELS[3],change)+cell(DETAIL_LABELS[4],skuMovement(r));
 }
 function drillRow(r,manager,group){
  const subgroup=group!==undefined;
@@ -451,11 +466,9 @@ function drillRow(r,manager,group){
  const attrs=subgroup?'data-trgd-subgroup="'+sub+'" data-group="'+g+'"':'data-trgd-group="'+g+'"';
  const child=subgroup?'data-trgd-skuhost="'+m+'|'+g+'|'+sub+'"':'data-trgd-subhost="'+m+'|'+g+'"';
  const name=subgroup?(r.subgroup||'Прочее'):(r.group||'Без группы');
- const [skuBefore,skuAfter]=chronological(r.sku_count,r.compare_sku_count);
- const assortment=r.compare_sku_count==null?qty(r.sku_count)+' SKU':qty(skuBefore)+' → '+qty(skuAfter)+' SKU с продажами';
  return '<div class="trgd-row" '+attrs+' data-manager="'+m+'"><div class="trgd-main">'+
   '<button type="button" class="trgd-expand" aria-expanded="false"><span class="trgd-arrow" aria-hidden="true">▸</span>'+esc(name)+'</button>'+
-  '<div class="trgd-sub">'+assortment+'</div></div>'+detailCells(r)+'</div>'+
+  '</div>'+detailCells(r)+'</div>'+
   '<div class="trgd-nested'+(subgroup?' sku':'')+'" '+child+' hidden></div>';
 }
 function renderGroups(){
@@ -509,7 +522,7 @@ async function toggleDrill(row,level,managerEnc,groupEnc,subEnc,show=false){
  finally{delete box.dataset.loading}
 }
 function skuRow(r){
- const catalog=r.sourcePriceError?'<span class="trgd-badge" title="Прайс 1С от 23.11.2026, Мелкий опт 2 с НДС: Деление на 0">Цена не выгружена</span>':
+ const catalog=r.sourcePriceError?'<span class="trgd-badge" title="Артикул классифицирован по данным номенклатуры 1С">Нет в исходном каталоге</span>':
   r.catalog_match===false?'<span class="trgd-badge">нет в прайс-листе</span>':'';
  return '<div class="trgd-row"><div class="trgd-main"><div class="trgd-name">'+esc(r.product||r.sku||'—')+'</div><div class="trgd-sub">SKU '+esc(r.sku||'—')+catalog+'</div></div>'+detailCells(r)+'</div>';
 }
