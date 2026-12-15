@@ -10217,7 +10217,9 @@ async function handlePriceFile(ev){
   let rows;
 
   try{
-    if(isXlsx){
+    if(window.RESANTA_CRM_SALES_PRICE){
+      rows=await window.RESANTA_CRM_SALES_PRICE.parseFile(file);
+    } else if(isXlsx){
       setS('Читаю Excel...');
       const buf=await file.arrayBuffer();
       rows=await parsePriceXlsx(buf);

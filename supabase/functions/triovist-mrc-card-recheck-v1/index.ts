@@ -53,7 +53,7 @@ Deno.serve(async (req:Request) => {
    const {error}=await service.rpc("triovist_mrc_record_recheck_v1",{p_sku:sku,p_url:card.product_url,
     p_price:observation.price,p_in_stock:observation.in_stock,p_observed_at:observedAt});
    if(error)return {sku,status:"error",message:"Не удалось сохранить результат проверки."};
-   return {sku,status:"checked",price:observation.price,observed_at:observedAt};
+   return {sku,status:observation.price===null?"unavailable":"checked",price:observation.price,observed_at:observedAt};
   }catch(error){
    return {sku,status:"error",message:error instanceof Error?error.message:"Карточку не удалось проверить."};
   }

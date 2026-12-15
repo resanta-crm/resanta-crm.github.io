@@ -23,7 +23,8 @@ export function parseCardPrice(html,cardKey){
  const regular=priceValue(product.prices?.price);
  const sale=priceValue(product.prices?.salePrice);
  const price=sale!==null&&(regular===null||sale<regular)?sale:regular;
- if(price===null)throw new Error('На карточке нет цены для сравнения.');
- const status=String(product.status||'').toLowerCase();
- return {price,in_stock:status==='in'?true:status?false:null};
+ const status=String(product.status||'').trim().toLowerCase();
+ const inStock=status==='in'?true:status?false:null;
+ if(price===null&&inStock!==false)throw new Error('На карточке нет цены для сравнения.');
+ return {price,in_stock:inStock};
 }

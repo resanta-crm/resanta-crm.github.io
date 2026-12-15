@@ -179,7 +179,7 @@ function mrcHtml(m){
       'МРЦ: '+(m?.source_file||'РБ МРЦ')+', действует с '+(m?.effective_date||'—')+'.',
       priceSource+'. Сравнение строго по нашему артикулу.'
     ])}</div></div>
-    <div class="tri21ctl-alert" role="status">Полный снимок цен: ${esc(dt(m?.price_observed_at))}${m?.live_rechecked_count?' · Перепроверено после снимка: '+n(m.live_rechecked_count):''}.</div>
+    <div class="tri21ctl-alert" role="status">Полный снимок цен: ${esc(dt(m?.price_observed_at))}${m?.live_rechecked_count?' · Перепроверено после снимка: '+n(m.live_rechecked_count):''}${m?.live_unavailable_count?' · Без цены и наличия: '+n(m.live_unavailable_count):''}.</div>
     ${recheckable.length?'<button class="btn-secondary" type="button" data-mrc-recheck-all '+(mrcChecking?'disabled':'')+'>Перепроверить цены ниже МРЦ</button>':''}
     <p data-mrc-check-result role="status"${mrcFeedback?'':' hidden'}>${esc(mrcFeedback)}</p>
     <div class="tri21mrc-kpi">
@@ -301,7 +301,7 @@ async function recheckMrc(skus){
     }
     const first=completed[0];
     const single=skus.length===1&&first?
-      (first.price?' · '+first.sku+' — '+money(first.price):' · '+first.sku+' — уже проверен или без отклонения'):'';
+      (first.price?' · '+first.sku+' — '+money(first.price):' · '+first.sku+(first.status==='unavailable'?' — нет в наличии, цена отсутствует':' — уже проверен или без отклонения')):'';
     setFeedback('Проверено '+n(completed.length)+' из '+n(skus.length)+single+
       (failed.length?'. Не удалось проверить '+n(failed.length)+' ('+failed[0].sku+': '+failed[0].message+').':''));
   }catch(error){

@@ -8,6 +8,83 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,ch=>({'&':'&a
 const heading = value => String(value ?? '').trim().toLowerCase().replace(/ё/g,'е');
 const time = new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Minsk'});
 
+const clean=value=>String(value??'').trim().replace(/,+$/,'').trim();
+const amountFormat=new Intl.NumberFormat('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+function priceColumns(header,metadata){
+ const labels=header.map(clean);
+ return labels.map((label,column)=>{
+  const details=metadata.map(row=>clean(row[column])).filter(Boolean);
+  if(!details.some(text=>/^цена$/.test(heading(text)))&&!/цена/.test(heading(label)))return null;
+  const currency=[label,...details].map(text=>text.match(/\b(BYN|RUB|USD|EUR|KZT|AMD)\b/i)?.[1]?.toUpperCase()).find(Boolean);
+  const taxes=details.find(text=>/ндс/i.test(text));
+  return {column,label:label||'Цена',currency:currency||null,taxes:taxes||null};
+ }).filter(Boolean);
+}
+
+function priceValues(row,columns){
+ return columns.flatMap(({column,...terms})=>{
+  const raw=String(row[column]??'').trim();
+  if(!raw)return [];
+  const amount=Number(raw.replace(/[\s\u00a0\u202f]/g,'').replace(',','.'));
+  return Number.isFinite(amount)&&amount>=0?[{...terms,amount}]:[];
+ });
+}
+
+function readPriceSheet(grid){
+ const headerIndex=grid.findIndex(row=>{
+  const cells=row.map(heading);
+  return cells.some(x=>x.startsWith('артикул')||x==='sku')&&cells.some(x=>/^(номенклатур|наименован|товар$)/.test(x));
+ });
+ if(headerIndex<0)return [];
+ const header=grid[headerIndex].map(heading);
+ const skuColumn=header.findIndex(x=>x.startsWith('артикул')||x==='sku');
+ const title=header.findIndex(x=>/^(номенклатур|наименован|товар$)/.test(x));
+ const categoryColumn=header.findIndex(x=>x==='группа'||x==='категория'||x==='группа товаров');
+ const subgroupColumn=header.findIndex(x=>x==='подгруппа'||x==='подгруппа товаров');
+ const remaining=grid.slice(headerIndex+1);
+ const first=remaining.findIndex(row=>clean(row[skuColumn])&&clean(row[title]));
+ if(first<0)return [];
+ const columns=priceColumns(grid[headerIndex],remaining.slice(0,first));
+ const source=remaining.slice(first);
+ const valid=line=>skuPattern.test(clean(line[skuColumn]));
+ const invalid=source.find(line=>clean(line[skuColumn]).includes('/')&&!valid(line));
+ if(invalid)throw new Error('Проверьте артикул «'+clean(invalid[skuColumn])+'» в исходном файле.');
+ const lineBySku=new Map();
+ const hasChildren=new Set();
+ const pairs=[];
+ for(const line of source){
+  const sku=clean(line[skuColumn]),name=clean(line[title]);
+  if(!name)continue;
+  if(valid(line)){
+   if(!lineBySku.has(sku))lineBySku.set(sku,line);
+   const parts=sku.split('/');
+   for(let i=2;i<parts.length;i++)hasChildren.add(parts.slice(0,i).join('/'));
+  }
+  pairs.push([valid(line)?sku:'',name]);
+ }
+ const catalog=_parsePriceRows(pairs);
+ const rows=new Map(catalog.map(row=>[row.sku,row]));
+ let numericCategory=null,subgroup=null;
+ for(const line of source){
+  const sku=clean(line[skuColumn]),name=clean(line[title]);
+  if(!name)continue;
+  if(/^\d+$/.test(sku)){numericCategory=name;subgroup=null;continue;}
+  const entry=rows.get(sku);
+  if(!entry||lineBySku.get(sku)!==line)continue;
+  if(numericCategory){
+   const parts=sku.split('/');
+   if(hasChildren.has(sku))subgroup={sku,name};
+   entry.category=numericCategory;
+   entry.subgroup=subgroup&&(sku===subgroup.sku||sku.startsWith(subgroup.sku+'/'))?subgroup.name:null;
+  }
+  if(categoryColumn>=0)entry.category=clean(line[categoryColumn])||entry.category;
+  if(subgroupColumn>=0)entry.subgroup=clean(line[subgroupColumn])||entry.subgroup;
+  entry.price_terms=hasChildren.has(sku)?[]:priceValues(line,columns);
+ }
+ return catalog;
+}
+
 async function parseFile(file){
  const xlsx=await _loadSheetJS();
  const buffer=await file.arrayBuffer();
@@ -20,31 +97,19 @@ async function parseFile(file){
  const workbook=xlsx.read(source,{type:excel?'array':'string',raw:true});
  for(const name of workbook.SheetNames){
   const grid=xlsx.utils.sheet_to_json(workbook.Sheets[name],{header:1,blankrows:false,defval:''});
-  const headerIndex=grid.findIndex(row=>{
-   const cells=row.map(heading);
-   return cells.some(x=>x.startsWith('артикул')||x==='sku')&&cells.some(x=>/^(номенклатур|наименован|товар$)/.test(x));
-  });
-  if(headerIndex<0)continue;
-  const header=grid[headerIndex].map(heading);
-  const sku=header.findIndex(x=>x.startsWith('артикул')||x==='sku');
-  const title=header.findIndex(x=>/^(номенклатур|наименован|товар$)/.test(x));
-  const category=header.findIndex(x=>x==='группа'||x==='категория'||x==='группа товаров');
-  const subgroup=header.findIndex(x=>x==='подгруппа'||x==='подгруппа товаров');
-  const sourceRows=grid.slice(headerIndex+1);
-  const validSku=row=>skuPattern.test(String(row[sku]??'').trim());
-  const invalid=sourceRows.find(row=>String(row[sku]??'').trim().includes('/')&&!validSku(row));
-  if(invalid)throw new Error('Проверьте артикул «'+invalid[sku]+'» в исходном файле.');
-  const pairs=sourceRows.map(row=>[validSku(row)?row[sku]:'',row[title]]);
-  const parsed=_parsePriceRows(pairs);
-  if(!parsed.length)continue;
-  if(category<0&&subgroup<0)return parsed;
-  const flat=new Map(sourceRows.filter(validSku).map(row=>[String(row[sku]).trim(),row]));
-  return parsed.map(item=>({...item,
-   category:category<0?item.category:String(flat.get(item.sku)[category]).trim()||item.category,
-   subgroup:subgroup<0?item.subgroup:String(flat.get(item.sku)[subgroup]).trim()||item.subgroup
-  }));
+  const rows=readPriceSheet(grid);
+  if(rows.length)return rows;
  }
  throw new Error('В файле нужны колонки «Артикул» и «Номенклатура» и хотя бы одна товарная позиция.');
+}
+
+function renderPrices(priceTerms){
+ if(!priceTerms?.length)return '—';
+ return priceTerms.map(term=>{
+  const price=amountFormat.format(term.amount)+(term.currency?' '+term.currency:'');
+  const conditions=[term.label,term.taxes].filter(Boolean).join(' · ');
+  return '<b>'+escapeHtml(price)+'</b><small>'+escapeHtml(conditions)+'</small>';
+ }).join('<br>');
 }
 
 async function rpc(db,name,args){
@@ -85,9 +150,9 @@ function mount(host,db,actor){
    upload.hidden=!data.can_upload;
    meta.textContent=data.total+' позиций'+(data.uploaded_at?' · обновлён '+time.format(new Date(data.uploaded_at)):'');
    results.innerHTML=data.rows.length?'<div style="overflow:auto"><table class="s360-table"><thead>'+
-    '<tr><th>SKU</th><th>Номенклатура</th><th>Группа</th><th>Подгруппа</th></tr></thead><tbody>'+
+    '<tr><th>SKU</th><th>Номенклатура</th><th>Цена</th><th>Группа</th><th>Подгруппа</th></tr></thead><tbody>'+
     data.rows.map(row=>'<tr><td>'+escapeHtml(row.sku)+'</td><td>'+escapeHtml(row.product)+(row.is_promo?' · акция':'')+'</td>'+
-    '<td>'+escapeHtml(row.category||'—')+'</td><td>'+escapeHtml(row.subgroup||'—')+'</td></tr>').join('')+'</tbody></table></div>':
+    '<td>'+renderPrices(row.price_terms)+'</td><td>'+escapeHtml(row.category||'—')+'</td><td>'+escapeHtml(row.subgroup||'—')+'</td></tr>').join('')+'</tbody></table></div>':
     (state.search?'По запросу ничего не найдено.':'Прайс пока пуст.');
    previous.disabled=state.offset===0;
    next.disabled=state.offset+pageSize>=data.filtered_count;
