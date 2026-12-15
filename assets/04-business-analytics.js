@@ -2567,7 +2567,7 @@ function amount(period,prev,cur){
  const exact=(hasPrevious?money(prev)+' → ':'')+money(cur)+' BYN';
  return '<span class="vip-sales-amount" title="'+h(exact)+'">'+(hasPrevious?whole(prev)+' → ':'')+whole(cur)+'</span>';
 }
-function vipRenderSignature(list,period){return [vipPerf.renderToken,period.prev,period.cur,period.signature,currentProfile?.role||'',currentProfile?.name||'',list.length,(allVipSales||[]).length].join('|');}
+function vipRenderSignature(list,period){return [vipPerf.renderToken,period.prev,period.cur,period.signature,window.crmVipAssortment?.revision(),currentProfile?.id,currentProfile?.role||'',currentProfile?.name||'',list.length,(allVipSales||[]).length].join('|');}
 
 async function makeDetail(summary,cardId){
   if(vipPerf.details.has(cardId))return vipPerf.details.get(cardId);
@@ -2605,7 +2605,7 @@ function currentSalesHtml(detail){
 }
 function detailShell(summary,detail,cardId){
   const period=detail.period,cats=detail.categories;
-  const catsHtml=cats.map((c,ci)=>'<div style="border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;padding:7px 8px 7px 0;cursor:pointer;gap:10px" onclick="v227316ToggleVipCategory(\''+cardId+'\','+ci+',this)"><span style="font-size:13px"><span class="mlcat-arrow" style="display:inline-block;margin-right:6px;font-size:10px">▸</span>'+h(c.category)+'</span><span class="vip-sales-breakdown" style="font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px">'+amount(period,c.revenue_prev,c.revenue_cur)+(period.comparable?targetTag(c.revenue_prev,c.revenue_cur):'')+'</span></div><div id="'+cardId+'_cat_'+ci+'" style="display:none"></div></div>').join('');
+  const catsHtml=window.crmVipAssortment?'<div class="vipa-card"></div>':cats.map((c,ci)=>'<div style="border-bottom:1px solid var(--border)"><div style="display:flex;justify-content:space-between;padding:7px 8px 7px 0;cursor:pointer;gap:10px" onclick="v227316ToggleVipCategory(\''+cardId+'\','+ci+',this)"><span style="font-size:13px"><span class="mlcat-arrow" style="display:inline-block;margin-right:6px;font-size:10px">▸</span>'+h(c.category)+'</span><span class="vip-sales-breakdown" style="font-size:13px;color:var(--sub);display:flex;align-items:center;gap:6px">'+amount(period,c.revenue_prev,c.revenue_cur)+(period.comparable?targetTag(c.revenue_prev,c.revenue_cur):'')+'</span></div><div id="'+cardId+'_cat_'+ci+'" style="display:none"></div></div>').join('');
   let promo='';try{promo=typeof promotionVipLinkBlock==='function'?promotionVipLinkBlock(summary.client_name):'';}catch(_){promo='';}
   return (period.exact?'':currentSalesHtml(detail))+catsHtml+promo;
 }
@@ -2625,8 +2625,10 @@ window.v227316ToggleVipCard=async function(cardId){
   const open=body.style.display==='none';body.style.display=open?'block':'none';if(!open)return;
   if(body.dataset.loaded==='1')return;
   body.innerHTML='<div style="padding:10px 0;color:var(--sub);font-size:12px">Подготавливаю детализацию…</div>';
-  const token=vipPerf.renderToken,detail=await makeDetail(summary,cardId);if(!detail||token!==vipPerf.renderToken||activePage()!=='vip'||!document.getElementById(cardId))return;
+  const token=vipPerf.renderToken,detail=await makeDetail(summary,cardId);if(!detail||token!==vipPerf.renderToken||activePage()!=='vip'||vipPerf.cards.get(cardId)!==summary||!body.isConnected)return;
   body.innerHTML=detailShell(summary,detail,cardId);body.dataset.loaded='1';
+  const assortment=body.querySelector('.vipa-card');
+  if(assortment)window.crmVipAssortment.init(assortment,summary,detail);
 };
 
 // Совместимость со старой кнопкой из топ-5: имя клиента открывает нужную карточку.
@@ -2643,9 +2645,17 @@ window.v227316OpenVipTarget=function(el){const name=el?.dataset?.vipName||'';if(
 
 function renderVipFast(list,period){
   if(activePage()!=='vip')return;
-  const isBoss=currentProfile?.role==='boss',myName=currentProfile?.name;let clients=list;if(!isBoss)clients=clients.filter(g=>g.matched?.manager_name===myName||g.exactManagers?.includes(myName));clients=clients.slice().sort((a,b)=>b.revenue_cur-a.revenue_cur);
+  const assortment=window.crmVipAssortment;
+  void assortment?.refresh();
+  const isBoss=currentProfile?.role==='boss',myName=currentProfile?.name;
+  let clients=list;
+  if(!isBoss)clients=clients.filter(g=>g.matched?.manager_name===myName||g.exactManagers?.includes(myName)||assortment?.ownsVisible(g));
+  clients=clients.slice().sort((a,b)=>b.revenue_cur-a.revenue_cur);
+  clients=assortment?.selectVisible(clients,period)||clients;
   const sig=vipRenderSignature(clients,period),root=document.getElementById('vip-list');if(!root)return;
   if(vipPerf.lastRenderSig===sig&&root.childElementCount)return;vipPerf.lastRenderSig=sig;setVipStatus('');
+  const previouslyOpened=[...vipPerf.cards.entries()].filter(([id])=>document.getElementById(id)?.style.display==='block')
+    .map(([,row])=>row.client_name);
   vipPerf.details.clear();
   const periodEl=document.getElementById('vip-period-info');if(periodEl&&!period.exact){
     if(period.cur){
@@ -2665,7 +2675,12 @@ function renderVipFast(list,period){
   const declBlock=document.getElementById('vip-decliners-block'),declRoot=document.getElementById('vip-decliners'),declTitle=declBlock?.querySelector('.card-title');if(declTitle)declTitle.textContent='🎯 Больше всего осталось до уровня '+(period.previousLabel||monthLabel(period.prev))+' (топ-5)';
   const targets=clients.filter(g=>g.month_comparable&&(Number(g.revenue_prev)||0)>0&&g.target_gap>0).slice().sort((a,b)=>b.target_gap-a.target_gap).slice(0,5);if(declBlock)declBlock.style.display=targets.length?'block':'none';if(declRoot)declRoot.innerHTML=targets.map(g=>'<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);gap:10px"><span style="cursor:pointer" data-vip-name="'+h(g.client_name)+'" onclick="v227316OpenVipTarget(this)">'+h(g.client_name)+(g.matched?' <span class="tag tag-gray">👤 '+h(g.matched.manager_name)+'</span>':'')+'</span><span style="display:flex;gap:7px;align-items:center;white-space:nowrap">'+targetTag(g.revenue_prev,g.revenue_cur)+'<b style="font-size:11px;color:var(--sub)">осталось '+money(g.target_gap)+' BYN</b></span></div>').join('');
   const byDept={};clients.forEach(g=>{(byDept[g.department||'Без подразделения']=byDept[g.department||'Без подразделения']||[]).push(g);});const depts=Object.keys(byDept).sort((a,b)=>byDept[b].length-byDept[a].length);let seq=0;vipPerf.cards=new Map();_vipCardIdByName={};
-  root.innerHTML='<div class="vip-sales-unit">Оборот · BYN</div>'+depts.map(dept=>{const arr=byDept[dept],gid='vipdept_perf_'+seq+'_'+canon(dept).slice(0,12),open=(()=>{try{return vipFoldersOpen.has(gid);}catch(_){return false;}})(),cards=arr.map(g=>{const managerName=g.matched?.manager_name||g.exactManagers?.join(', ');const cid='vipcard_perf_'+(seq++);_vipCardIdByName[g.client_name]=cid;vipPerf.cards.set(cid,g);const label=period.exact?(period.hasPrevious?period.previousLabel+' → '+period.currentLabel:period.currentLabel):period.comparable?(monthLabel(period.prev)+' → '+monthLabel(period.cur)+(period.partial?' на '+vipToday().split('-').reverse().join('.'):'')):monthLabel(period.cur),gap=g.month_comparable&&g.revenue_prev>0?'<div style="font-size:10px;color:var(--sub);margin-top:4px">До уровня '+h(period.previousLabel||monthLabel(period.prev))+': <b>'+money(g.target_gap)+' BYN</b></div>':'',points=g._perf_points>1?'<div style="font-size:11px;color:var(--sub);margin-top:3px">Торговых точек / карточек в юрлице: '+g._perf_points+'</div>':'';return '<div class="card" style="margin-bottom:10px;content-visibility:auto;contain-intrinsic-size:96px"><div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;gap:12px" onclick="v227316ToggleVipCard(\''+cid+'\')"><div><div style="font-size:14px;font-weight:600">'+h(g.client_name)+'</div>'+(managerName?'<span class="tag tag-gray" style="margin-top:4px">👤 '+h(managerName)+'</span>':'')+points+'</div><div style="text-align:right"><div style="font-size:11px;color:var(--sub)">'+h(label)+'</div><div style="font-size:13px;font-weight:600">'+amount(period,g.revenue_prev,g.revenue_cur)+'</div>'+(g.month_comparable?targetTag(g.revenue_prev,g.revenue_cur):period.hasPrevious?'':'<span class="tag tag-gray">нет данных периода 2</span>')+gap+'</div></div><div id="'+cid+'" data-loaded="0" style="display:none;margin-top:12px"></div></div>';}).join('');const id=gid;try{if(open)vipFoldersOpen.add(id);}catch(_){ }return '<div class="card" style="margin-bottom:10px"><div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="toggleVipFolder(\''+id+'\')"><div style="font-size:14px;font-weight:600">📁 '+h(dept)+' <span class="tag tag-gray">'+arr.length+' клиент'+(arr.length===1?'':arr.length<5?'а':'ов')+'</span></div><span style="font-size:13px;color:var(--sub)" id="'+id+'_arrow">'+(open?'▲':'▼')+'</span></div><div id="'+id+'" style="display:'+(open?'block':'none')+';margin-top:10px">'+cards+'</div></div>';}).join('');
+  root.innerHTML='<div class="vip-sales-unit">Оборот · BYN</div>'+depts.map(dept=>{const arr=byDept[dept],gid='vipdept_perf_'+seq+'_'+canon(dept).slice(0,12),open=(()=>{try{return vipFoldersOpen.has(gid);}catch(_){return false;}})(),cards=arr.map(g=>{const managerName=g.matched?.manager_name||g.exactManagers?.join(', ');const cid='vipcard_perf_'+(seq++);_vipCardIdByName[g.client_name]=cid;vipPerf.cards.set(cid,g);const label=period.exact?(period.hasPrevious?period.previousLabel+' → '+period.currentLabel:period.currentLabel):period.comparable?(monthLabel(period.prev)+' → '+monthLabel(period.cur)+(period.partial?' на '+vipToday().split('-').reverse().join('.'):'')):monthLabel(period.cur),gap=g.month_comparable&&g.revenue_prev>0?'<div style="font-size:10px;color:var(--sub);margin-top:4px">До уровня '+h(period.previousLabel||monthLabel(period.prev))+': <b>'+money(g.target_gap)+' BYN</b></div>':'',points=g._perf_points>1?'<div style="font-size:11px;color:var(--sub);margin-top:3px">Торговых точек / карточек в юрлице: '+g._perf_points+'</div>':'';return '<div class="card" style="margin-bottom:10px;content-visibility:auto;contain-intrinsic-size:96px"><div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;gap:12px" onclick="v227316ToggleVipCard(\''+cid+'\')"><div><div style="font-size:14px;font-weight:600">'+h(g.client_name)+'</div>'+(managerName?'<span class="tag tag-gray" style="margin-top:4px">👤 '+h(managerName)+'</span>':'')+points+(assortment?.statusBadge(g,period)||'')+'</div><div style="text-align:right"><div style="font-size:11px;color:var(--sub)">'+h(label)+'</div><div style="font-size:13px;font-weight:600">'+amount(period,g.revenue_prev,g.revenue_cur)+'</div>'+(g.month_comparable?targetTag(g.revenue_prev,g.revenue_cur):period.hasPrevious?'':'<span class="tag tag-gray">нет данных периода 2</span>')+gap+'</div></div><div id="'+cid+'" data-loaded="0" style="display:none;margin-top:12px"></div></div>';}).join('');const id=gid;try{if(open)vipFoldersOpen.add(id);}catch(_){ }return '<div class="card" style="margin-bottom:10px"><div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer" onclick="toggleVipFolder(\''+id+'\')"><div style="font-size:14px;font-weight:600">📁 '+h(dept)+' <span class="tag tag-gray">'+arr.length+' клиент'+(arr.length===1?'':arr.length<5?'а':'ов')+'</span></div><span style="font-size:13px;color:var(--sub)" id="'+id+'_arrow">'+(open?'▲':'▼')+'</span></div><div id="'+id+'" style="display:'+(open?'block':'none')+';margin-top:10px">'+cards+'</div></div>';}).join('');
+  for(const name of previouslyOpened){
+    const id=_vipCardIdByName[name],card=id&&document.getElementById(id);
+    if(!card||card.parentElement?.parentElement?.style.display==='none')continue;
+    void window.v227316ToggleVipCard(id);
+  }
 }
 
 // Финальный authoritative render VIP: сразу отдаёт управление браузеру, затем
