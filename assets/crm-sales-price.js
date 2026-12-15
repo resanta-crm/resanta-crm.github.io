@@ -36,18 +36,33 @@ function readPriceSheet(grid){
  }
  const catalog=_parsePriceRows(pairs);
  const rows=new Map(catalog.map(row=>[row.sku,row]));
- let numericCategory=null;
  const titles=new Map(pairs.filter(([sku])=>sku));
- for(const line of source){
+ const sectionTitles=new Map();
+ let nextPrefix=[];
+ for(const line of source.slice().reverse()){
   const sku=clean(line[skuColumn]),name=clean(line[title]);
   if(!name)continue;
-  if(/^\d+$/.test(sku)){numericCategory=name;continue;}
-  const entry=rows.get(sku);
-  if(!entry||lineBySku.get(sku)!==line)continue;
-  if(numericCategory){
-   const parts=sku.split('/');
-   entry.category=numericCategory;
-   entry.subgroup=parts.length>2?titles.get(parts.slice(0,2).join('/'))||null:null;
+  if(/^\d+$/.test(sku)){
+   sectionTitles.set(sku,name);
+   nextPrefix=[];
+  }else if(valid(line)){
+   nextPrefix=sku.split('/').slice(0,-1);
+  }else if(!sku&&nextPrefix.length){
+   const code=nextPrefix.join('/');
+   if(!sectionTitles.has(code)&&!titles.has(code))sectionTitles.set(code,name);
+   nextPrefix=nextPrefix.slice(0,-1);
+  }
+ }
+ for(const [sku,entry] of rows){
+  const line=lineBySku.get(sku),parts=sku.split('/');
+  const root=sectionTitles.get(parts[0]);
+  if(root){
+   entry.category=root;
+   entry.subgroup=null;
+   for(let depth=2;depth<parts.length;depth++){
+    const code=parts.slice(0,depth).join('/');
+    entry.subgroup=sectionTitles.get(code)||titles.get(code)||entry.subgroup;
+   }
   }
   if(categoryColumn>=0)entry.category=clean(line[categoryColumn])||entry.category;
   if(subgroupColumn>=0)entry.subgroup=clean(line[subgroupColumn])||entry.subgroup;
