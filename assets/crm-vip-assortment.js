@@ -13,6 +13,7 @@
   const n = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:0});
   const pct = new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1});
   const value = input => input==null?'—':n.format(input);
+  const percent = input => input==null?'—':pct.format(input);
   const signed = input => input==null?'—':(input>0?'+':'')+n.format(input);
   const monthEnd = ym => new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7),0)).toISOString().slice(0,10);
   const signedPct = input => input==null?'—':(input>0?'+':'')+pct.format(input);
@@ -99,17 +100,20 @@
     return '<div class="vipa-metric"><small>'+mobileLabel+' · Было / Стало / Δ</small><span>'+value(before)+
       '</span><span>'+value(after)+'</span><span class="'+tone(change)+'">'+reportType(change)+'</span></div>';
   }
+  function shareCells(share) {
+    return '<div class="vipa-share">'+
+      '<div><small>На полке</small>'+percent(share?.shelf_share)+'</div>'+
+      '<div><small>В продажах клиента</small>'+percent(share?.sales_share)+'</div></div>';
+  }
   function rowHtml(name,level,values,sku,share,period,point) {
     const before=point||!(period.hasPrevious??period.comparable)?null:values.revenue_prev;
     const after=point?null:values.revenue_cur;
     const oldSku=point||period.hasPrevious||period.comparable?sku[1]:null;
     const delta=period.comparable&&before>0&&after!==null?(after-before)/before:null;
     const skuDelta=oldSku===null||sku[0]===null?null:sku[0]-oldSku;
-    const percent=input=>input==null?'—':pct.format(input);
     return '<div class="vipa-name vipa-level-'+level+'">'+esc(name)+'</div>'+
-      metric(before,after,delta,signedPct,'Продажи, BYN')+metric(oldSku,sku[0],skuDelta,signed,'SKU')+
-      '<div class="vipa-share"><small>Доли</small>'+(share?
-        'Полка '+percent(share.shelf_share)+'<br>Продажи '+percent(share.sales_share):'—')+'</div>';
+      metric(before,after,delta,signedPct,'Продажи, BYN')+metric(oldSku,sku[0],skuDelta,signed,point?'SKU по пересчёту':'SKU')+
+      shareCells(share);
   }
   const groupAliases=new Map([
     ['электрогенераторы','генераторы'],
@@ -123,25 +127,20 @@
       return index.get(key(name))||index.get(groupAliases.get(key(name)))||null;
     };
   }
-  function listShares(report,point=null) {
+  function listShares(report) {
     if (!report) return '';
-    const display = input => input==null?'—':pct.format(input);
-    const rows = report.rows.map(row=>{
-      const brands=row.breakdown.filter(entry=>entry.share!=null);
-      return '<tr><th scope="row">'+esc(row.name)+'</th><td>'+value(row.shelf_ours)+' / '+value(row.shelf_total)+'</td>'+
-        '<td>'+display(row.shelf_share)+'</td><td>'+display(row.sales_share)+'</td>'+
-        '<td>'+display(row.segment_sales_share)+'</td><td>'+display(row.group_sales_share)+'</td>'+
-        '<td>'+brands.map(entry=>esc(entry.brand||entry.label)+' '+display(entry.share)).join(' · ')+'</td></tr>';
-    }).join('');
-    const totals = report.summary.totals.map(summary=>'<tr><th scope="row">'+esc(summary.label)+'</th><td>'+value(summary.shelf_ours)+' / '+value(summary.shelf_total)+
-      '</td><td>'+display(summary.shelf_share)+'</td><td>'+display(summary.sales_share)+'</td><td>—</td><td>—</td><td></td></tr>').join('');
-    return '<details class="vipa-source" data-vipa-open="source"><summary>Все строки Excel · '+report.rows.length+' групп'+(point?' · ТТ':'')+'</summary>'+
-      '<p class="vipa-note">'+esc(report.source_filename)+' · '+esc(date(report.period_start))+' — '+esc(date(report.period_end))+
-      ' · пересчёт '+esc(date(report.counted_on))+' <button class="btn-secondary" type="button" data-vipa-download>Скачать исходный Excel</button></p>'+
-      '<div class="vipa-scroll"><table><thead><tr><th scope="col">Группа отчёта</th><th scope="col">Наши / все SKU</th>'+
-      '<th scope="col">Доля на полке</th><th scope="col">Доля продаж</th><th scope="col">Наш сегмент</th>'+
-      '<th scope="col">Доля группы в обороте</th><th scope="col">Конкуренты · доля продаж</th></tr></thead>'+
-      '<tbody>'+totals+rows+'</tbody></table></div></details>';
+    const rows=[...report.summary.totals,...report.rows].map(row=>
+      '<tr><th scope="row">'+esc(row.name??row.label)+'</th><td>'+value(row.shelf_ours)+' / '+value(row.shelf_total)+'</td>'+
+      '<td>'+percent(row.shelf_share)+'</td><td>'+percent(row.sales_share)+'</td></tr>').join('');
+    const period=report.period_start&&report.period_end
+      ? ' с '+esc(date(report.period_start))+' по '+esc(date(report.period_end))
+      : '';
+    return '<details class="vipa-source" data-vipa-open="source"><summary>Доли по группам</summary>'+
+      '<div class="vipa-source-bar"><p class="vipa-note">Доля в продажах клиента показывает, какая часть продаж по группе приходится на наши товары'+period+'.</p>'+
+      '<button class="btn-secondary" type="button" data-vipa-download>Скачать Excel</button></div>'+
+      '<div class="vipa-scroll"><table><thead><tr><th scope="col">Группа</th><th scope="col">Наши / все SKU на полке</th>'+
+      '<th scope="col">Доля на полке</th><th scope="col">Доля в продажах клиента</th></tr></thead>'+
+      '<tbody>'+rows+'</tbody></table></div></details>';
   }
   function remember(root,state) {
     state.open=new Set([...root.querySelectorAll('details[open][data-vipa-open]')].map(e=>e.dataset.vipaOpen));
@@ -188,24 +187,25 @@
     const pointSelect=points.length?'<label>Торговая точка <select class="form-input" data-vipa-point><option value="">Весь клиент</option>'+
       points.map(o=>'<option value="'+esc(o.id)+'"'+(point===o.id?' selected':'')+'>'+esc(o.label||'Торговая точка')+'</option>').join('')+'</select></label>':'';
     const measuredPoint=point&&scans.some(scan=>scan.point_id===point);
-    const status=report?'Срез долей · '+date(report.counted_on)+(selected?'':' · за выбранный период среза нет'):
+    const status=report?'Доли на '+date(report.counted_on)+(selected?'':' · вне выбранного периода'):
       state.loading?'Загружаю доли…':latest?'Доли временно недоступны':
       measuredPoint?'Неполный срез · в пересчёте только наши SKU':meta?'Нет долей за выбранный период':'';
     const scanDate=side=>scans.find(s=>s.side===side&&s.point_id===point)?.counted_at?.slice(0,10);
-    const skuNote=point?'Пересчёты ТТ · было '+(date(scanDate('previous'))||'—')+
-      ' · стало '+(date(scanDate('current'))||'—')+'. Оборот доступен на уровне клиента.':'SKU в продажах 1С за выбранные периоды.';
+    const scanDates=point?[scanDate('previous'),scanDate('current')].filter(Boolean).map(date).join(' → '):'';
     root.innerHTML='<div class="vipa-toolbar">'+buttons+pointSelect+
       '<button class="btn-secondary" type="button" data-vipa-changes aria-pressed="'+changed+'">Только изменения SKU</button>'+
-      '<span class="vipa-note">'+esc(status)+'</span></div>'+
+      (status?'<span class="vipa-note vipa-date">'+esc(status)+'</span>':'')+'</div>'+
       (pending?'<div class="vipa-preview"><b>'+esc(pending.source_filename)+'</b><p>'+esc(pending.reported_client)+' · '+esc(date(pending.period_start))+' — '+esc(date(pending.period_end))+
        ' · '+pending.rows.length+' групп · доля известна в '+pending.summary.valid_shares+' группах</p>'+
        '<button class="btn-primary" type="button" data-vipa-save'+(state.saving?' disabled':'')+'>Подтвердить и сохранить</button> '+
        '<button type="button" class="btn-secondary" data-vipa-cancel>Отмена</button></div>':'')+
-      '<div class="vipa-note" role="status">'+esc(state.message||skuNote)+'</div>'+
+      (state.message?'<div class="vipa-note" role="status">'+esc(state.message)+'</div>':'')+
       '<div class="vipa-row vipa-head"><div>Группа / подгруппа / артикул</div><div>Продажи, BYN<div class="vipa-metric"><span>Было</span><span>Стало</span><span>Изм.</span></div></div>'+
-      '<div>SKU<div class="vipa-metric"><span>Было</span><span>Стало</span><span>Разница</span></div></div><div>Доли</div></div>'+
+      '<div>'+(point?'SKU по пересчёту'+(scanDates?' · '+esc(scanDates):''):'SKU')+'<div class="vipa-metric"><span>Было</span><span>Стало</span><span>Изм.</span></div></div>'+
+      '<div>Доли<div class="vipa-share"><span title="Наши SKU среди всех SKU на полке">На полке</span>'+
+      '<span title="Доля наших товаров в продажах клиента по группе из Excel">В продажах клиента</span></div></div></div>'+
       '<div class="vipa-row vipa-total">'+rowHtml('Итого по клиенту',0,summary,totalSku,totalShare,detail.period,point)+'</div>'+
-      (lines||(changed?'<p class="vipa-note">Изменения SKU в доступных данных отсутствуют.</p>':''))+listShares(report,point);
+      (lines||(changed?'<p class="vipa-note">Нет изменений SKU.</p>':''))+listShares(report);
     for (const element of root.querySelectorAll('details[data-vipa-open]')) {
       element.open=state.open.has(element.dataset.vipaOpen);
       showProducts(element,state);

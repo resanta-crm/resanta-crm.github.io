@@ -78,7 +78,15 @@ test('renders sales, SKU and matched source shares in the same row, with histori
   const [sales,sku]=row.querySelectorAll('.vipa-metric');
   assert.deepEqual([...sales.querySelectorAll('span')].map(e=>e.textContent),['100','140','+40\u00a0%']);
   assert.deepEqual([...sku.querySelectorAll('span')].map(e=>e.textContent),['1','1','0']);
-  assert.match(row.querySelector('.vipa-share').textContent,/Полка 16,7.*Продажи 22/);
+  const cells=row.querySelectorAll('.vipa-share > div');
+  assert.equal(cells[0].textContent,'На полке16,7\u00a0%');
+  assert.equal(cells[1].textContent,'В продажах клиента22\u00a0%');
+  assert.match(root.querySelector('.vipa-source-bar p').textContent,
+    /часть продаж по группе приходится на наши товары с 31\.05\.2026 по 30\.06\.2026/);
+  assert.equal(root.querySelectorAll('.vipa-source th[scope="col"]').length,4);
+  assert.equal(root.querySelectorAll('.vipa-source tbody tr').length,dbReport.summary.totals.length+dbReport.rows.length);
+  assert.ok(root.querySelector('[data-vipa-download]'));
+  assert.doesNotMatch(root.textContent,/SKU в продажах 1С|Все строки Excel|test\.xlsx/);
   assert.match(api.statusBadge(summary,period),/Доли · 30.06.2026/);
   assert.match(api.statusBadge(summary,{...period,currentFrom:'2026-12-01',currentTo:'2026-12-15'}),/Нет долей за период/);
 });

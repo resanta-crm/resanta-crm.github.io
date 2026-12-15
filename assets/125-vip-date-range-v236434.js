@@ -146,15 +146,10 @@ function ensureControls(){
     '<label>По<input id="vip-date-compare-to-v236434" type="date" class="form-input" value="'+E(S.compareTo||d.compareTo)+'"></label></fieldset></div>'+
     '<div class="vip-range-actions"><label>Быстрый выбор периода 2<select id="vip-date-preset-v236434" class="form-input"><option value="custom">Свои даты</option><option value="yoy">Те же даты год назад</option><option value="yoy-full">Полный месяц год назад</option><option value="mom">Предыдущий месяц</option></select></label>'+
     '<button id="vip-date-apply-v236434" class="btn-primary" type="button">Сравнить периоды</button>'+
-    '<button id="vip-date-h1-v236434" class="btn-secondary" type="button">1 полугодие 2026</button>'+
     '<button id="vip-date-reset-v236434" class="btn-secondary" type="button">Последний закрытый месяц</button></div>'+
     '<div id="vip-date-status-v236434" role="status"></div>';
   host.appendChild(box);
   box.querySelector('#vip-date-apply-v236434').addEventListener('click',apply);
-  box.querySelector('#vip-date-h1-v236434').addEventListener('click',()=>{
-    fill({from:'2026-01-01',to:'2026-06-30',compareFrom:'2025-01-01',compareTo:'2025-06-30'});
-    void apply();
-  });
   box.querySelector('#vip-date-reset-v236434').addEventListener('click',()=>{fill(defaults(true));void apply()});
   box.querySelector('#vip-date-preset-v236434').addEventListener('change',e=>{
     const preset=e.target.value;
