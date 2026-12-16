@@ -1,12 +1,13 @@
 const views = {
+  recommendations: 'Рекомендации',
   positions: 'Позиции',
   hypotheses: 'Гипотезы',
-  recommendations: 'Рекомендации',
   quality: 'Качество данных',
   tracking: 'Журнал решений',
 };
 const states = {unresolved: 'Позиция не определена', missing: 'Нет наблюдения', error: 'Ошибка сбора'};
 const actions = {approved: 'Согласована проверка', deferred: 'Отложено'};
+const RECOMMENDATION_PAGE = 5;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
@@ -57,15 +58,17 @@ function historyChart(points) {
 }
 
 export function openListingWorkspace(mount, rpc) {
-  let view = 'positions';
-  let category = '', search = '', offset = 0, request = 0, historyRequest = 0, closed = false, batch = null;
+  let view = 'recommendations';
+  let category = '', search = '', offset = 0, request = 0, historyRequest = 0, closed = false;
+  let recommendationData = null, recommendationCategory = '', recommendationCount = RECOMMENDATION_PAGE;
+  let newRecommendationsOnly = true;
   let pendingDecision = false;
   const decisionAttempts = new Map();
   mount.innerHTML = '<section class="tla-workspace"><header><h2>Листинг AI</h2></header>' +
     '<nav aria-label="Листинг AI" class="tla-tabs">' +
     Object.entries(views).map(([id, label]) => '<button class="btn-secondary" type="button" data-view="' +
       id + '" aria-pressed="false">' + label + '</button>').join('') +
-    '</nav><div class="tla-body" data-listing-body aria-live="polite"></div></section>';
+    '</nav><div class="tla-body" data-listing-body aria-busy="false"></div></section>';
   const body = mount.querySelector('[data-listing-body]');
   const read = fields => rpc('triovist_listing_ai_read_v1', fields);
   const current = token => !closed && mount.isConnected && token === request;
@@ -76,7 +79,8 @@ export function openListingWorkspace(mount, rpc) {
       (data.categories || []).map(k => '<option' + (k === category ? ' selected' : '') + '>' + esc(k) + '</option>').join('') +
       '</select></label><label>Товар, SKU или фраза <input class="form-input" name="search" maxlength="120" value="' +
       esc(search) + '"></label><button class="btn-secondary">Показать</button></form>' +
-      '<p class="tla-muted">Позиция в наблюдаемой поисковой выдаче. Подтверждённая разметка рекламы отсутствует.</p>' +
+      '<p class="tla-muted">Введите SKU и нажмите «Показать». «История» откроет график по фразе из строки. ' +
+      'Если позиция не определена, в этом снимке нет точного места товара по указанной фразе.</p>' +
       '<div data-history></div>' +
       (data.rows.length ? table(['Товар / SKU', 'Подгруппа / запрос', 'Позиция', 'Цена', 'Наличие', 'Снимок, Минск'], data.rows.map(row =>
         '<tr><td>' + productLink(row) + '<br><small>' + esc(row.sku) + '</small></td><td>' +
@@ -93,27 +97,66 @@ export function openListingWorkspace(mount, rpc) {
   }
 
   function recommendations(data) {
-    if (!data?.strategy_at) return '<p>Ожидается первый расчёт стратега по последнему снимку.</p>';
-    const cards = data.rows.map(item => '<article><h3>' + esc(item.title) + '</h3>' +
-      '<p>' + esc(item.product_name) + ' · ' + esc(item.sku) + ' · ' + esc(item.subgroup) + '</p>' +
-      '<p>' + esc(item.reason) + ' Снимок карточки ' + date(item.card_at) + '.</p>' +
-      (item.position != null ? '<p class="tla-muted">Фраза «' + esc(item.keyword) + '», позиция ' +
-        esc(item.position) + ' на ' + date(item.observed_at) + '.</p>' : '') +
-      '<p>' + esc(item.action) + '</p><p class="tla-muted">' + esc(item.guard) + ' ' + esc(item.evaluation) + '</p>' +
-      (staleCard(item.card_at) ? '<p class="tla-muted">Снимок устарел. Дождитесь свежего наблюдения.</p>' : '') +
-      '<div class="tla-controls"><span data-decision-state role="status">' + esc(actions[item.decision] || 'Предложено') +
-      '</span><button class="btn-secondary" type="button" data-decision="approved" data-id="' + esc(item.id) +
-      '"' + (staleCard(item.card_at) ? ' disabled' : '') +
-      '>Согласовать проверку</button><button class="btn-secondary" type="button" data-decision="deferred" data-id="' +
-      esc(item.id) + '">Отложить</button></div></article>').join('');
-    return '<p class="tla-muted">Расчёт ' + date(data.strategy_at) + ' · Последнее наблюдение ' +
-      date(data.source_at) + ' · Минск</p>' +
-      (cards || '<p>По текущим карточкам нет рекомендаций с проверяемым основанием.</p>');
+    const start = '<section class="tla-start" aria-labelledby="tla-start-title">' +
+      '<h3 id="tla-start-title">Что сделать сейчас</h3>' +
+      '<p>Выберите рекомендацию и проверьте товар. Нажмите «Согласовать проверку», чтобы сохранить решение.</p>' +
+      '<p>Когда изменение появится на 21vek, запишите дату в «Журнале решений» и сравните позиции до и после.</p>' +
+      '</section>';
+    if (!data?.strategy_at) return start + '<p>Ожидается первый расчёт рекомендаций.</p>';
+
+    const rows = data.rows || [];
+    const categories = [...new Set(rows.map(item => item.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+    const matches = rows.filter(item => (!recommendationCategory || item.category === recommendationCategory)
+      && (!newRecommendationsOnly || !item.decision));
+    const cards = matches.slice(0, recommendationCount).map(item => {
+      const stale = staleCard(item.card_at);
+      return '<article class="tla-recommendation"' + (stale ? ' data-stale' : '') + '><header><div>' +
+        '<h3>' + esc(item.product_name || item.sku) + '</h3>' +
+        '<p class="tla-muted">' + [item.sku, item.subgroup].filter(Boolean).map(esc).join(' · ') + '</p>' +
+        '</div><span class="tla-decision-status" data-decision-state role="status">' +
+        esc(actions[item.decision] || 'Новое предложение') + '</span></header>' +
+        '<p><strong>' + esc(item.title) + '.</strong> ' + esc(item.action) + '</p>' +
+        '<details class="tla-evidence"><summary>Почему это рекомендовано</summary>' +
+        '<p>' + esc(item.reason) + ' Снимок карточки ' + date(item.card_at) + '.</p>' +
+        (item.position != null ? '<p>Позиция ' + esc(item.position) + ' по фразе «' +
+          esc(item.keyword) + '» на ' + date(item.observed_at) + '.</p>' : '') +
+        '<p>' + esc(item.guard) + ' ' + esc(item.evaluation) + '</p>' +
+        '<button class="btn-secondary" type="button" data-position-sku="' + esc(item.sku) + '">Посмотреть позиции товара</button></details>' +
+        (stale ? '<p class="tla-muted">Снимок устарел. Дождитесь свежего наблюдения.</p>' : '') +
+        '<div class="tla-controls tla-recommendation-actions">' +
+        '<button class="btn-primary" type="button" data-decision="approved" data-id="' + esc(item.id) +
+        '"' + (stale || item.decision === 'approved' ? ' disabled' : '') + '>Согласовать проверку</button>' +
+        '<button class="btn-secondary" type="button" data-decision="deferred" data-id="' +
+        esc(item.id) + '"' + (item.decision === 'deferred' ? ' disabled' : '') + '>Отложить</button>' +
+        '<button class="btn-secondary" type="button" data-view="tracking" data-decision-link' +
+        (item.decision ? '' : ' hidden') + '>Открыть журнал решений</button></div></article>';
+    }).join('');
+
+    return start + '<header class="tla-recommendation-heading"><div><h3>Предложения к проверке</h3>' +
+      '<p class="tla-muted">Расчёт ' + date(data.strategy_at) + ' · Минск</p></div>' +
+      '<span class="tla-muted" data-recommendation-total aria-live="polite">' +
+      'Новых ' + count(rows.filter(item => !item.decision).length) + ' из ' + count(rows.length) + '</span></header>' +
+      '<div class="tla-controls"><label>Категория <select class="form-input" data-recommendation-category>' +
+      '<option value="">Все категории</option>' +
+      categories.map(key => '<option value="' + esc(key) + '"' + (key === recommendationCategory ? ' selected' : '') +
+        '>' + esc(key) + '</option>').join('') + '</select></label>' +
+      '<label class="tla-check"><input type="checkbox" data-new-recommendations' +
+      (newRecommendationsOnly ? ' checked' : '') + '> Только новые</label></div>' +
+      '<div class="tla-recommendation-list">' + (cards || '<p>По выбранному фильтру предложений нет.</p>') + '</div>' +
+      (matches.length > recommendationCount ? '<button class="btn-secondary" type="button" data-more-recommendations>Показать ещё ' +
+        Math.min(RECOMMENDATION_PAGE, matches.length - recommendationCount) + '</button>' : '');
+  }
+
+  function showRecommendations(focusSelector) {
+    body.innerHTML = recommendations(recommendationData);
+    if (focusSelector) body.querySelector(focusSelector)?.focus();
   }
 
   function tracking(rows) {
-    if (!rows.length) return '<p>Здесь появятся согласованные и отложенные проверки.</p>';
-    return rows.map(item => '<article><h3>' + esc(item.title) + '</h3><p>' + esc(item.product_name) +
+    if (!rows.length) return '<p>Здесь появятся согласованные и отложенные проверки.</p>' +
+      '<button class="btn-secondary" type="button" data-view="recommendations">Перейти к рекомендациям</button>';
+    return '<p class="tla-muted">Запишите дату, когда изменение стало видно на 21vek. После следующего снимка здесь можно сравнить позиции.</p>' +
+      rows.map(item => '<article><h3>' + esc(item.title) + '</h3><p>' + esc(item.product_name) +
       ' · ' + esc(item.sku) + '</p><p>' + esc(actions[item.decision]) + ' · ' + date(item.decision_at) + '</p>' +
       (item.changed_at ? '<p>Изменение на витрине · ' + date(item.changed_at) + '</p>' +
         '<button class="btn-secondary" type="button" data-history-key="' + esc(item.row_key) +
@@ -122,14 +165,15 @@ export function openListingWorkspace(mount, rpc) {
         item.decision === 'approved' ? '<form class="tla-controls" data-change data-batch="' + esc(item.batch_id) +
         '" data-id="' + esc(item.id) + '"><label>Изменение на витрине, Минск ' +
         '<input type="datetime-local" name="changed_at" class="form-input" required></label>' +
-        '<button class="btn-secondary">Записать</button><span data-change-state role="status"></span></form>' : '') +
+        '<button class="btn-secondary">Записать изменение</button><span data-change-state role="status"></span></form>' : '') +
       '</article>').join('');
   }
 
   async function refresh() {
     const token = ++request;
-    mount.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
-    body.innerHTML = '<p>Загрузка…</p>';
+    mount.querySelectorAll('.tla-tabs [data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = '<p role="status">Загрузка…</p>';
     try {
       const data = await read({p_view: view, p_category: category, p_search: search, p_offset: offset});
       if (!current(token)) return;
@@ -152,14 +196,30 @@ export function openListingWorkspace(mount, rpc) {
         : '<p>Ожидается первый расчёт исследователя.</p>';
       if (view === 'tracking') body.innerHTML = tracking(data);
       if (view === 'recommendations') {
-        batch = data?.batch_id;
-        body.innerHTML = recommendations(data);
+        recommendationData = data;
+        showRecommendations();
       }
     } catch (error) {
       if (!current(token)) return;
       body.textContent = error?.code === '42501' ? 'Доступ к вкладке закрыт.' : 'Данные временно недоступны. Обновите вкладку.';
+    } finally {
+      if (current(token)) body.setAttribute('aria-busy', 'false');
     }
   }
+
+  mount.addEventListener('change', event => {
+    const input = event.target;
+    if (view !== 'recommendations') return;
+    if (input.matches('[data-recommendation-category]')) {
+      recommendationCategory = input.value;
+      recommendationCount = RECOMMENDATION_PAGE;
+      showRecommendations('[data-recommendation-category]');
+    } else if (input.matches('[data-new-recommendations]')) {
+      newRecommendationsOnly = input.checked;
+      recommendationCount = RECOMMENDATION_PAGE;
+      showRecommendations('[data-new-recommendations]');
+    }
+  });
 
   mount.addEventListener('submit', async event => {
     const form = event.target;
@@ -205,6 +265,21 @@ export function openListingWorkspace(mount, rpc) {
     if (button.dataset.view) {
       view = button.dataset.view;
       await refresh();
+      return;
+    }
+    if (button.hasAttribute('data-more-recommendations')) {
+      const next = recommendationCount;
+      recommendationCount += RECOMMENDATION_PAGE;
+      showRecommendations('.tla-recommendation:nth-child(' + (next + 1) + ') summary');
+      return;
+    }
+    if (button.dataset.positionSku) {
+      view = 'positions';
+      category = '';
+      search = button.dataset.positionSku;
+      offset = 0;
+      await refresh();
+      return;
     }
     if (button.dataset.offset) {
       offset = Number(button.dataset.offset);
@@ -233,24 +308,43 @@ export function openListingWorkspace(mount, rpc) {
         if (current(token) && selected === historyRequest) chart.textContent = 'История временно недоступна.';
       }
     }
-    if (button.dataset.decision && batch && !pendingDecision) {
-      const token = request;
+    const batch = recommendationData?.batch_id;
+    if (button.dataset.decision && view === 'recommendations' && batch && !pendingDecision) {
       const key = [batch, button.dataset.id, button.dataset.decision].join(':');
       if (!decisionAttempts.has(key)) decisionAttempts.set(key, crypto.randomUUID());
-      button.disabled = true;
+      const card = button.closest('article');
+      const controls = [...card.querySelectorAll('[data-decision]')];
+      const disabled = controls.map(control => control.disabled);
+      controls.forEach(control => { control.disabled = true; });
       pendingDecision = true;
-      const state = button.parentElement.querySelector('[data-decision-state]');
+      const state = card.querySelector('[data-decision-state]');
+      let savedStatus;
       try {
         const result = await rpc('triovist_listing_ai_decision_v1', {
           p_batch: batch, p_id: button.dataset.id, p_status: button.dataset.decision, p_request_id: decisionAttempts.get(key),
         });
         decisionAttempts.delete(key);
-        if (current(token)) state.textContent = actions[result.status];
+        savedStatus = result.status;
+        const item = recommendationData?.batch_id === batch
+          ? recommendationData.rows.find(row => row.id === button.dataset.id)
+          : null;
+        if (item) item.decision = savedStatus;
+        if (card.isConnected) {
+          state.textContent = actions[savedStatus];
+          card.querySelector('[data-decision-link]').hidden = false;
+        }
+        const total = body.querySelector('[data-recommendation-total]');
+        if (item && total && !card.isConnected) showRecommendations();
+        else if (item && total) total.textContent = 'Новых ' +
+          count(recommendationData.rows.filter(row => !row.decision).length) + ' из ' + count(recommendationData.rows.length);
       } catch {
-        if (current(token)) state.textContent = 'Не удалось сохранить решение. Повторите.';
+        if (card.isConnected) state.textContent = 'Не удалось сохранить решение. Повторите.';
       } finally {
         pendingDecision = false;
-        if (button.isConnected) button.disabled = false;
+        if (card.isConnected) controls.forEach((control, index) => {
+          const stale = control.dataset.decision === 'approved' && card.hasAttribute('data-stale');
+          control.disabled = savedStatus ? stale || control.dataset.decision === savedStatus : disabled[index];
+        });
       }
     }
   });
