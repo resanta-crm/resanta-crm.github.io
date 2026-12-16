@@ -1,8 +1,9 @@
 import {createHash} from 'node:crypto';
 import {assessExperiments} from './experiments.mjs';
 import {blockMedianInterval, adjustHolm, forecastTop10, median, twoSidedSignTest} from './statistics.mjs';
+import {intradaySummary,keyForGroup} from './strategy-data.mjs';
 
-export const VERSION = 'research-staging-2026-12-16.4';
+export const VERSION = 'ranking-crm-2026-12-16.5';
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const factors = [
@@ -119,7 +120,8 @@ function bySku(rows, field, predicate) {
 
 function contextCandidates(own, competitorTimelines) {
   if (own.market_compatible === false || !own.query) return [];
-  return competitorTimelines.get(marketContext(own)) || [];
+  const rows=competitorTimelines.get(marketContext(own)) || [];
+  return own.market_scope_keys?rows.filter(row=>own.market_scope_keys.includes(row.scope_key)):rows;
 }
 
 function augment(row, market, sales, stocks) {
@@ -300,7 +302,15 @@ export function analyzeSnapshot(snapshot, observedAt = new Date().toISOString(),
     const explicit = raw.category && raw.subgroup ? keyOf(raw) : null;
     const group = explicit && membership.has(explicit) ? explicit : membership.size===1 ? [...membership][0] : null;
     if (!group || (explicit && !membership.has(explicit))) { unmatched++; continue; }
-    groups.get(group).rows.push(augment(raw,market,sales,stocks));
+    const scopeKeys=snapshot.market_scope_map?snapshot.market_scope_map[groups.get(group).id]??[]:null;
+    groups.get(group).rows.push(augment({...raw,market_scope_keys:scopeKeys},market,sales,stocks));
+  }
+  const hourly=new Map(), feedback=new Map();
+  for (const row of snapshot.hourly??[]) {
+    if (millis(row.observed_at)<=cutoff) seen(hourly,keyForGroup(row.category,row.subgroup)).push(row);
+  }
+  for (const row of snapshot.pilot_feedback??[]) {
+    if (row.usage==='association_only' && millis(row.finished_at)<=cutoff) seen(feedback,row.group_id).push(row);
   }
   const verifiedExperiments = snapshot.sources?.experiments?.reviewed === true && Array.isArray(snapshot.experiments)
     ? snapshot.experiments : [];
@@ -367,6 +377,11 @@ export function analyzeSnapshot(snapshot, observedAt = new Date().toISOString(),
         }
       }
     }
+    const pilotFeedback=(feedback.get(group.id)??[]).slice(0,20);
+    for (const hypothesis of hypotheses) {
+      const pilots=pilotFeedback.filter(item=>item.factor===hypothesis.factor);
+      if (pilots.length) hypothesis.pilot_feedback=pilots;
+    }
     const newest = values => values.reduce((latest,value) => !latest || millis(value)>millis(latest) ? value : latest,null);
     return {
       group:{id:group.id,category:group.category,subgroup:group.subgroup,sku_count:group.skus.size,
@@ -374,10 +389,13 @@ export function analyzeSnapshot(snapshot, observedAt = new Date().toISOString(),
         own_pairs:pairs.length,market_snapshots:marketRuns.size,competitor_pairs:competitorPairs,
         competitor_median_delta:median(deltas),hypothesis_count:hypotheses.length,
         last_at:newest(group.rows.map(row=>row.observed_at)),
-        latest_market_at:newest([...marketRuns.values()].map(point=>point.observed_at))},
+        latest_market_at:newest([...marketRuns.values()].map(point=>point.observed_at)),
+        intraday:intradaySummary(hourly.get(group.id)??[]),pilot_feedback:pilotFeedback},
       hypotheses,model:forecastTop10(forecast),
     };
   });
   return {results, coverage:{sku_count:memberships.size,group_count:groups.size,own:own.length,competitors:competitors.length,
-    unresolved_group:unmatched,sources:snapshot.sources ?? {},experimental_confirmations:experimentalConfirmations}};
+    unresolved_group:unmatched,sources:snapshot.sources ?? {},experimental_confirmations:experimentalConfirmations,
+    hourly_observations:[...hourly.values()].reduce((total,rows)=>total+rows.length,0),
+    pilot_feedback:[...feedback.values()].reduce((total,rows)=>total+rows.length,0)}};
 }

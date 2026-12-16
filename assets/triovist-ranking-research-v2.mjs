@@ -101,18 +101,16 @@ function valueLabel(value) {
   return typeof value === 'string' && value !== '' ? value : number(value);
 }
 
-export function openRankingResearch(mount, rpc) {
-  let view = 'groups', groupId, groupFilter = '', subgroupSearch = '', request = 0, historyRequest = 0, closed = false;
-  const panel = node('section', null, 'tla-research');
+export {node,control,status,table,number,moment};
+
+export function createListingHelp(id) {
   const tooltip = node('div', null, 'tla-research-tooltip');
-  tooltip.id = 'tla-research-tooltip';
+  tooltip.id = id;
   tooltip.setAttribute('role','tooltip');
   tooltip.hidden = true;
   document.body.append(tooltip);
-  mount.replaceChildren(panel);
 
   const listeners = new AbortController();
-  const groupLabels = new Map();
   let activeHelp = null, helpTimer;
   function hideHelp() {
     clearTimeout(helpTimer);
@@ -143,9 +141,7 @@ export function openRankingResearch(mount, rpc) {
   window.addEventListener('scroll', () => { if (activeHelp) positionHelp(); }, {capture:true,signal:listeners.signal});
   window.addEventListener('resize', () => { if (activeHelp) positionHelp(); }, {signal:listeners.signal});
 
-  function help(label, text) {
-    const inline = node('span',label,'tla-research-label');
-    if (!text) return inline;
+  function star(label, text) {
     const show = () => {
       hideHelp();
       activeHelp = star;
@@ -160,9 +156,28 @@ export function openRankingResearch(mount, rpc) {
     star.addEventListener('blur',delayedHide);
     star.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') show(); });
     star.addEventListener('pointerleave', () => { if (document.activeElement !== star) delayedHide(); });
-    inline.append(star);
+    return star;
+  }
+
+  function help(label, text) {
+    const inline = node('span',label,'tla-research-label');
+    if (text) inline.append(star(label,text));
     return inline;
   }
+  return {star,help,hide:hideHelp,close() {
+    hideHelp();
+    listeners.abort();
+    tooltip.remove();
+  }};
+}
+
+export function openRankingResearch(mount, rpc) {
+  let view = 'groups', groupId, groupFilter = '', subgroupSearch = '', request = 0, historyRequest = 0, closed = false;
+  const panel = node('section', null, 'tla-research');
+  const tooltip = createListingHelp('tla-research-tooltip');
+  const {help} = tooltip;
+  const groupLabels = new Map();
+  mount.replaceChildren(panel);
 
   const valid = token => !closed && mount.isConnected && request === token;
   const load = (name, id) => rpc('triovist_ranking_research_v2', {p_view:name, ...(id == null ? {} : {p_id:String(id)})});
@@ -303,7 +318,7 @@ export function openRankingResearch(mount, rpc) {
     const choices = [];
     const select = (row, selected) => {
       ++historyRequest;
-      hideHelp();
+      tooltip.hide();
       for (const choice of choices) choice.setAttribute('aria-pressed',String(choice === selected));
       const evidence = row.evidence || [], versions = node('section',null,'tla-research-versions');
       const title = row.label || row.factor || 'Гипотеза';
@@ -362,7 +377,7 @@ export function openRankingResearch(mount, rpc) {
   async function refresh(moveFocus = false) {
     const token = ++request;
     ++historyRequest;
-    hideHelp();
+    tooltip.hide();
     panel.setAttribute('aria-busy','true');
     panel.replaceChildren(nav(),status('Загрузка…'));
     try {
@@ -385,9 +400,7 @@ export function openRankingResearch(mount, rpc) {
     refresh,
     close() {
       closed = true;
-      hideHelp();
-      listeners.abort();
-      tooltip.remove();
+      tooltip.close();
       panel.remove();
     },
   };

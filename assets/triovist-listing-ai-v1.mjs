@@ -1,5 +1,6 @@
 const views = {
   recommendations: 'Рекомендации',
+  experiments: 'Эксперименты',
   positions: 'Позиции',
   research: 'Исследование',
   quality: 'Качество данных',
@@ -65,7 +66,7 @@ export function openListingWorkspace(mount, rpc) {
   let recommendationData = null, recommendationCategory = '', recommendationCount = RECOMMENDATION_PAGE;
   let newRecommendationsOnly = true;
   let pendingDecision = false;
-  let research = null;
+  let research = null, strategy = null;
   const decisionAttempts = new Map();
   mount.innerHTML = '<section class="tla-workspace"><header><h2>Листинг AI</h2></header>' +
     '<nav aria-label="Листинг AI" class="tla-tabs">' +
@@ -178,18 +179,34 @@ export function openListingWorkspace(mount, rpc) {
     mount.querySelectorAll('.tla-tabs [data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
     body.setAttribute('aria-busy', 'true');
     try {
+      if (view !== 'research') {
+        research?.close();
+        research = null;
+      }
+      if (view !== 'experiments') {
+        strategy?.close();
+        strategy = null;
+      }
       if (view === 'research') {
         if (!research) {
           body.innerHTML = '<p role="status">Загрузка…</p>';
-          const {openRankingResearch} = await import('./triovist-ranking-research-v2.mjs?v=1');
+          const {openRankingResearch} = await import('./triovist-ranking-research-v2.mjs?v=2');
           if (!current(token)) return;
           research = openRankingResearch(body, rpc);
         }
         await research.refresh();
         return;
       }
-      research?.close();
-      research = null;
+      if (view === 'experiments') {
+        if (!strategy) {
+          body.innerHTML = '<p role="status">Загрузка…</p>';
+          const {openListingStrategy} = await import('./triovist-listing-strategy-v1.mjs?v=1');
+          if (!current(token)) return;
+          strategy = openListingStrategy(body, rpc);
+        }
+        await strategy.refresh();
+        return;
+      }
       body.innerHTML = '<p role="status">Загрузка…</p>';
       const data = await read({p_view: view, p_category: category, p_search: search, p_offset: offset});
       if (!current(token)) return;
@@ -367,6 +384,7 @@ export function openListingWorkspace(mount, rpc) {
       ++request;
       decisionAttempts.clear();
       research?.close();
+      strategy?.close();
       mount.remove();
     },
   };

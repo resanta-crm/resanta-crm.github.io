@@ -57,3 +57,33 @@
 .tla-research-chip--warn { color: var(--am); background: var(--amb); }
 .tla-research-chip--error { color: var(--r); background: var(--rb); }
 .tla-research-versions { display: grid; gap: 8px; }
+.tla-strategy :is(.tla-strategy-content,.tla-strategy-panel,.strategy-form,.strategy-detail,.strategy-cards,.strategy-sku-panel) {
+  display: grid; gap: 10px; min-width: 0;
+}
+.tla-strategy .tla-strategy-error:empty { display: none; }
+.tla-strategy .tla-strategy-error { color: var(--r, #a32d2d); overflow-wrap: anywhere; }
+.tla-strategy .tla-strategy-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.tla-strategy .tla-strategy-heading { justify-content: space-between; }
+.tla-strategy .strategy-form > button, .tla-strategy .strategy-cards article > button { justify-self: start; }
+.tla-strategy .strategy-form label { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.tla-strategy .strategy-form textarea { width: min(100%,520px); resize: vertical; }
+.tla-strategy .strategy-detail:not(:empty) { border-top: 1px solid var(--border); padding-top: 12px; }
+.tla-strategy .strategy-sku-panel { grid-template-columns: minmax(120px,250px) 1fr; align-items: center; }
+.tla-strategy .strategy-sku-list { grid-column: 1 / -1; max-height: 220px; overflow: auto; margin: 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+.tla-strategy .strategy-form .strategy-sku-option { display: flex; align-items: center; gap: 8px; padding: 3px 4px; }
+.tla-strategy .strategy-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 10px; background: var(--ab, #e6f1fb); border-radius: 8px; }
+.tla-strategy .strategy-confirm > strong { flex: 1 1 100%; }
+.tla-strategy .strategy-experiments td:nth-child(2) { white-space: nowrap; }
+.tla-strategy table th { vertical-align: middle; }
+@media (max-width: 600px) {
+  .tla-workspace .tla-tabs > .btn-secondary, .tla-strategy nav > .btn-secondary { min-height: 40px; padding: 8px 10px; }
+  .tla-strategy :is(.strategy-experiments,.strategy-products) :is(th,td) { padding-inline: 8px; }
+  .tla-strategy .strategy-sku-panel { grid-template-columns: minmax(0,1fr) auto; }
+  .tla-strategy .strategy-products td:first-child { min-width: 130px; }
+  .tla-strategy .strategy-products :is(th,td):nth-child(2) { min-width: 64px; }
+  .tla-strategy .strategy-products :is(th,td):nth-child(3) { min-width: 46px; }
+  .tla-strategy .strategy-experiments td:first-child { min-width: 130px; }
+  .tla-strategy .strategy-experiments td:nth-child(2) { min-width: 86px; }
+  .tla-strategy .strategy-experiments :is(th,td):nth-child(3),
+  .tla-strategy .strategy-experiments :is(th,td):nth-child(4) { min-width: 48px; }
+}

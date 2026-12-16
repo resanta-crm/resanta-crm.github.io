@@ -1,36 +1,11 @@
-import {timingSafeEqual} from 'node:crypto';
 import {analyzeSnapshot,VERSION} from './research.mjs';
+import {respond,serviceRpc,validKey} from './service-rpc.mjs';
 
 const JOBS_PER_TICK=2;
 const errorCodes=new Set(['input_rpc_failed','missing_source','group_mismatch','result_rpc_failed']);
 const uuidOrInteger = value => String(value??'').match(/^(?:[0-9]{1,20}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i);
-const respond=(body,status=200)=>new Response(JSON.stringify(body),{
-  status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'},
-});
-
-function validKey(provided,expected) {
-  return typeof provided==='string' && /^[a-f0-9]{64}$/.test(provided) &&
-    typeof expected==='string' && /^[a-f0-9]{64}$/.test(expected) &&
-    timingSafeEqual(new TextEncoder().encode(provided),new TextEncoder().encode(expected));
-}
-
-export function rankingWorker({url,secretKey,cronKey,fetchImpl=fetch}) {
-  const instance=new URL(url);
-  if (instance.protocol!=='https:' || !instance.hostname.endsWith('.supabase.co') ||
-      instance.username || instance.password || !secretKey || !/^[a-f0-9]{64}$/.test(cronKey??'')) {
-    throw Error('ranking_worker_invalid_config');
-  }
-  async function rpc(name,args,code) {
-    try {
-      const result=await fetchImpl(new URL('/rest/v1/rpc/'+name,instance.origin),{
-        method:'POST',headers:{apikey:secretKey,Authorization:'Bearer '+secretKey,
-          'content-type':'application/json',Accept:'application/json'},body:JSON.stringify(args),
-        signal:AbortSignal.timeout(18000),redirect:'error',
-      });
-      if (!result.ok) throw Error(code);
-      return result.json();
-    } catch {throw Error(code);}
-  }
+export function rankingWorker({url,secretKey,cronKey,fetchImpl=fetch,includeStrategy=false}) {
+  const rpc=serviceRpc({url,secretKey,cronKey,fetchImpl});
   const work=(action,payload={},code='result_rpc_failed')=>rpc('triovist_ranking_work_v2',{p_action:action,p_payload:payload},code);
 
   return async request=>{
@@ -64,9 +39,22 @@ export function rankingWorker({url,secretKey,cronKey,fetchImpl=fetch}) {
         run_id=job.run_id;
         const lease={job_id:job.job_id,lease_token:job.lease_token};
         try {
-          const snapshot=await rpc('triovist_ranking_input_v2',{
-            p_category:job.category,p_subgroup:job.subgroup,p_as_of:job.source_at,
-          },'input_rpc_failed');
+          const args={p_category:job.category,p_subgroup:job.subgroup,p_as_of:job.source_at};
+          let snapshot;
+          if (includeStrategy) {
+            try {
+              const [input,feedback]=await Promise.all([
+                rpc('triovist_strategy_input_v1',args,'input_rpc_failed'),
+                rpc('triovist_strategy_worker_v1',{p_action:'feedback',p_payload:{group_id:job.group_id,limit:20}},'result_rpc_failed'),
+              ]);
+              snapshot={...input,pilot_feedback:feedback.items??[]};
+            } catch {
+              const fallback=await rpc('triovist_ranking_input_v2',args,'input_rpc_failed');
+              snapshot={...fallback,market_scope_map:{},sources:{...fallback.sources,strategy_context:'unavailable'}};
+            }
+          } else {
+            snapshot=await rpc('triovist_ranking_input_v2',args,'input_rpc_failed');
+          }
           if (!snapshot?.portfolio?.length) throw Error('missing_source');
           const result=analyzeSnapshot(snapshot,job.source_at,{allowEmptyGroupHistory:true});
           if (result.results.length!==1||result.results[0].group.id!==job.group_id) throw Error('group_mismatch');
