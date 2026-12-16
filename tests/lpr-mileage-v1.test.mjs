@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {runInNewContext} from 'node:vm';
 const f=p=>fs.readFileSync(p,'utf8');
 const sql=f('supabase/migrations/20261029_lpr_birthdays_private_v1.sql');
 const service=f('supabase/functions/crm-lpr-birthdays-v1/index.ts');
@@ -36,6 +37,51 @@ test('Personal mileage does not read other users or write GPS',()=>{
   assert.ok(mileage.includes(s),s);
  for(const s of ['.insert(','.update(','.delete(', 'body.manager_name'])
   assert.ok(!mileage.includes(s),s);
+});
+test('A connection failure preserves an active GPS session and a delayed reply cannot reopen a closed day',async()=>{
+ const source=f('assets/02-mobile-gps-base.js');
+ const workday=source.slice(source.indexOf('async function v19LoadMyWorkday()'),source.indexOf('function v19ApplyGpsMenus()'));
+ const state=source.slice(source.indexOf('let v19MyWorkday='),source.indexOf('let v19GpsControlRows='));
+ const set=source.slice(source.indexOf('function v19SetMyWorkday('),source.indexOf('async function v19LoadMyWorkday()'));
+ const stop=source.slice(source.indexOf('async function v19StopWorkday()'),source.indexOf('function v19UnknownWorkdayNotice()'));
+ const replies=[];
+ const calls=[];
+ const active={id:'workday-1'};
+ const scope={
+  currentUser:{id:'manager-1'},currentProfile:{role:'manager'},
+  db:{
+   rpc(name){calls.push(name);return replies.shift()();},
+   from(){const query={select:()=>query,eq:()=>query,maybeSingle:async()=>({data:null})};return query;},
+  },
+  console:{warn(){}},confirm:()=>true,alert(){},getGeoNow:async()=>null,
+  v19RpcRow:row=>row,v19NativeTracker:()=>({stop(){calls.push('stop-tracker');}}),
+  document:{getElementById:()=>null},v19RenderManagerWorkday(){},v19RenderWorkdayCard(){},
+ };
+ const app=runInNewContext(state+set+workday+stop+
+  '({load:v19LoadMyWorkday,finish:v19StopWorkday,day:()=>v19MyWorkday})',scope);
+ replies.push(async()=>({data:active}));
+ assert.equal(await app.load(),active);
+ replies.push(async()=>({error:Error('connection failed')}));
+ assert.equal(await app.load(),active);
+ replies.push(async()=>({error:Error('server did not confirm close')}));
+ await app.finish();
+ assert.equal(app.day(),active);
+ assert.ok(!calls.includes('stop-tracker'));
+ let respond;
+ replies.push(()=>new Promise(resolve=>{respond=resolve;}));
+ const delayed=app.load();
+ replies.push(async()=>({error:null}));
+ await app.finish();
+ respond({data:active});
+ await delayed;
+ assert.equal(app.day(),null);
+ assert.deepEqual(calls.slice(-2),['gps_finish_my_workday','stop-tracker']);
+
+ replies.push(async()=>({data:active}));
+ assert.equal(await app.load(),active);
+ scope.currentUser={id:'manager-2'};
+ replies.push(async()=>({error:Error('connection failed')}));
+ assert.equal(await app.load(),null);
 });
 test('UI only loads private endpoints after click; no old CRM data source changed',()=>{
  assert.match(ui,/crmLprV1/);

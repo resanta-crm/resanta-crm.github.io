@@ -241,6 +241,10 @@ const _v18LoadDataBase=loadData;loadData=async function(){await _v18LoadDataBase
 // ============================================================================
 let v19GpsControllerAccess=false;
 let v19MyWorkday=null;
+let v19WorkdayOwner=null;
+let v19WorkdayRevision=0;
+let v19WorkdayLookupFailed=false;
+let v19ClosingWorkdayId=null;
 let v19GpsControlRows=[];
 let v19SelectedWorkdayId=null;
 let v19GpsMap=null;
@@ -284,10 +288,28 @@ async function v19LoadGpsAccess(){
   }
   return v19GpsControllerAccess;
 }
+function v19SetMyWorkday(workday,owner){
+  v19WorkdayRevision++;
+  v19WorkdayOwner=owner;
+  v19WorkdayLookupFailed=false;
+  v19MyWorkday=workday;
+}
 async function v19LoadMyWorkday(){
-  v19MyWorkday=null;
-  if(!currentUser||currentProfile?.role!=='manager')return null;
-  try{const {data,error}=await db.rpc('gps_get_my_active_workday');if(error)throw error;v19MyWorkday=v19RpcRow(data);}catch(e){console.warn('Active workday unavailable',e);}
+  const owner=currentProfile?.role==='manager'?currentUser?.id:null;
+  if(v19WorkdayOwner!==owner)v19SetMyWorkday(null,owner);
+  if(!owner)return null;
+  const revision=++v19WorkdayRevision;
+  const isCurrent=()=>revision===v19WorkdayRevision&&currentUser?.id===owner&&currentProfile?.role==='manager';
+  try{
+    const {data,error}=await db.rpc('gps_get_my_active_workday');
+    if(error)throw error;
+    if(!isCurrent())return null;
+    v19SetMyWorkday(v19RpcRow(data),owner);
+  }catch(e){
+    if(!isCurrent())return null;
+    v19WorkdayLookupFailed=true;
+    console.warn('Active workday unavailable',e);
+  }
   return v19MyWorkday;
 }
 function v19ApplyGpsMenus(){
@@ -324,6 +346,9 @@ async function v19EnsureNativePermissions(){
 async function v19StartNativeFor(workday){
   const tracker=v19NativeTracker();if(!tracker)throw new Error('Фоновый GPS доступен только в Android-приложении Ресанта CRM');
   const session=await v19Session();if(!session)throw new Error('Сессия CRM истекла — войдите заново');
+  if(v19ClosingWorkdayId===workday.id||v19MyWorkday?.id!==workday.id||v19WorkdayOwner!==currentUser?.id){
+    throw new Error('Рабочий день уже изменился. Откройте его заново.');
+  }
   const result=await tracker.start({
     workdayId:String(workday.id),userId:String(currentUser.id),managerName:currentProfile?.name||currentUser.email,
     supabaseUrl:SUPABASE_URL,anonKey:SUPABASE_KEY,accessToken:session.access_token,refreshToken:'',
@@ -337,6 +362,7 @@ async function v19StartNativeFor(workday){
 }
 async function v19StartWorkday(){
   if(currentProfile?.role!=='manager')return;
+  const owner=currentUser?.id;
   if(!v19IsNativeAndroid()||!v19NativeTracker()){alert('Запись пробега работает только в установленном Android-приложении. Через браузер можно оформлять визиты, но фоновый маршрут не записывается.');return;}
   if(!confirm('Начать рабочий день и запись служебного GPS-маршрута?\n\nЗапись будет идти до нажатия «Завершить рабочий день».'))return;
   const btn=document.getElementById('workday-start-btn');if(btn){btn.disabled=true;btn.textContent='Запускаю GPS…';}
@@ -344,11 +370,14 @@ async function v19StartWorkday(){
     const geo=await getGeoNow(15000);if(!geo)throw new Error(window._lastGeoError||'Не удалось получить стартовую координату. Разрешите точное местоположение.');
     await v19EnsureNativePermissions();
     const {data,error}=await db.rpc('gps_start_my_workday',{p_manager_name:currentProfile?.name||'',p_lat:geo.lat,p_lng:geo.lng,p_accuracy:geo.accuracy,p_device_info:navigator.userAgent.slice(0,500)});
-    if(error)throw error;v19MyWorkday=v19RpcRow(data);if(!v19MyWorkday)throw new Error('CRM не создала рабочий день');
+    if(error)throw error;
+    if(currentUser?.id!==owner||currentProfile?.role!=='manager')return;
+    v19SetMyWorkday(v19RpcRow(data),owner);
+    if(!v19MyWorkday)throw new Error('CRM не создала рабочий день');
     await v19StartNativeFor(v19MyWorkday);await v19LoadMyWorkday();await v19RenderManagerWorkday();v19RenderWorkdayCard();
     alert('Рабочий день начат. В шторке Android должно быть постоянное уведомление «Ресанта CRM · рабочий день».');
   }catch(e){
-    if(v19MyWorkday?.id)await db.rpc('gps_set_my_native_state',{p_workday_id:v19MyWorkday.id,p_active:false,p_error:e.message||String(e)}).catch?.(()=>{});
+    if(v19MyWorkday?.id&&v19WorkdayOwner===owner&&currentUser?.id===owner)await db.rpc('gps_set_my_native_state',{p_workday_id:v19MyWorkday.id,p_active:false,p_error:e.message||String(e)}).catch?.(()=>{});
     alert('Не удалось начать рабочий день:\n'+(e.message||e));
   }finally{if(btn){btn.disabled=false;btn.textContent='▶ Начать рабочий день';}}
 }
@@ -358,19 +387,22 @@ async function v19ResumeWorkday(){
   catch(e){alert('Не удалось возобновить GPS: '+(e.message||e));}
 }
 async function v19StopWorkday(){
-  if(!v19MyWorkday?.id)return;
+  if(!v19MyWorkday?.id||v19ClosingWorkdayId||v19WorkdayOwner!==currentUser?.id)return;
   if(!confirm('Завершить рабочий день и остановить запись маршрута?'))return;
+  const {id}=v19MyWorkday,owner=v19WorkdayOwner;
+  v19ClosingWorkdayId=id;
   const btn=document.getElementById('workday-stop-btn');if(btn){btn.disabled=true;btn.textContent='Завершаю…';}
   try{
-    const id=v19MyWorkday.id;
     const geo=await getGeoNow(12000).catch(()=>null);
+    if(currentUser?.id!==owner)return;
     const {error}=await db.rpc('gps_finish_my_workday',{p_workday_id:id,p_lat:geo?.lat??null,p_lng:geo?.lng??null,p_accuracy:geo?.accuracy??null,p_reason:'manager_finished'});
     if(error) {
       // The reply may have been lost after the server committed the close.
-      const {data:closed}=await db.from('gps_workdays').select('status').eq('id',id).eq('user_id',currentUser.id).maybeSingle();
+      const {data:closed}=await db.from('gps_workdays').select('status').eq('id',id).eq('user_id',owner).maybeSingle();
       if(closed?.status!=='completed')throw error;
     }
-    v19MyWorkday=null;
+    if(currentUser?.id!==owner)return;
+    v19SetMyWorkday(null,owner);
     const tracker=v19NativeTracker();
     let stopped=true;
     try { if(typeof tracker?.stop==='function')await tracker.stop(); }
@@ -379,12 +411,19 @@ async function v19StopWorkday(){
     alert(stopped?'Рабочий день завершён. Оставшиеся GPS-точки будут отправлены при подключении.':
       'Рабочий день завершён в CRM. Приложение не подтвердило остановку GPS. Откройте «Рабочий день» ещё раз.');
   }catch(e){alert('Не удалось подтвердить завершение дня. Запись маршрута продолжится, повторите после восстановления связи.\n'+(e.message||e));}
-  finally{if(btn){btn.disabled=false;btn.textContent='■ Завершить рабочий день';}}
+  finally{
+    v19ClosingWorkdayId=null;
+    if(btn){btn.disabled=false;btn.textContent='■ Завершить рабочий день';}
+  }
+}
+function v19UnknownWorkdayNotice(){
+  return '<div class="promo-warning">Не удалось проверить рабочий день. Статус обновится после восстановления связи.</div>';
 }
 async function v19RenderManagerWorkday(){
   const root=document.getElementById('workday-manager-status');if(!root||currentProfile?.role!=='manager')return;
   const native=await v19NativeStatus();
   if(!v19MyWorkday){
+    if(v19WorkdayLookupFailed){root.innerHTML=v19UnknownWorkdayNotice();return;}
     root.innerHTML='<div class="gps-workday-status"><span class="gps-workday-dot"></span><div style="flex:1"><div style="font-weight:700">Рабочий день не начат</div><div style="font-size:12px;color:var(--sub);margin-top:4px">Перед первым выездом запустите запись маршрута.</div></div><button id="workday-start-btn" class="btn-primary" onclick="v19StartWorkday()">▶ Начать рабочий день</button></div>'+(native.native?'':'<div class="promo-warning" style="margin-top:12px">Фоновая запись недоступна в браузере. Откройте установленное Android-приложение.</div>');
     return;
   }
@@ -1871,7 +1910,8 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
       await v208AdoptNativeSession(status);
       // A live workday must never be shown as running only because a stale flag
       // remains in storage. The APK heartbeat is the source of truth.
-      if(status.requestedActive&&!status.serviceAlive){
+      if(status.requestedActive&&!status.serviceAlive&&v19MyWorkday?.id===status.workdayId&&
+         v19WorkdayOwner===currentUser?.id&&status.workdayId!==v19ClosingWorkdayId){
         const tracker=v208Tracker();
         if(tracker&&typeof tracker.ensureRunning==='function'){
           try{
@@ -1952,6 +1992,7 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
     const root=document.getElementById('workday-manager-status');if(!root||currentProfile?.role!=='manager')return;
     const native=await v19NativeStatus();
     if(!v19MyWorkday){
+      if(v19WorkdayLookupFailed){root.innerHTML=v19UnknownWorkdayNotice();return;}
       root.innerHTML='<div class="gps-workday-status"><span class="gps-workday-dot"></span><div style="flex:1"><div style="font-weight:700">Рабочий день не начат</div><div style="font-size:12px;color:var(--sub);margin-top:4px">Перед первым выездом запустите запись маршрута.</div></div><button id="workday-start-btn" class="btn-primary" onclick="v19StartWorkday()">▶ Начать рабочий день</button></div>'+(native.native?'':'<div class="promo-warning" style="margin-top:12px">Фоновая запись недоступна в браузере. Откройте установленное Android-приложение.</div>');
       return;
     }
@@ -1967,14 +2008,22 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
     const root=document.getElementById('manager-workday-card');if(!root||currentProfile?.role!=='manager')return;
     const native=await v19NativeStatus(),running=v19MyWorkday&&native.serviceAlive&&String(native.workdayId||'')===String(v19MyWorkday.id);
     const waiting=Number(native.queueSize)||0;
-    root.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="gps-workday-dot '+(running?'active':v19MyWorkday?'error':'')+'"></span><div style="flex:1"><div class="card-title" style="margin:0">🚗 Рабочий день</div><div style="font-size:12px;color:var(--sub);margin-top:3px">'+(running?'GPS-служба подтверждена'+(waiting?' · '+waiting+' точек в очереди':''):v19MyWorkday?'GPS-службу нужно восстановить':'Перед выездом включите запись маршрута')+'</div></div><button class="btn-primary" onclick="goPage(\'workday\',\'Рабочий день\')">Открыть</button></div>';
+    const idleMessage=v19WorkdayLookupFailed?'Статус рабочего дня пока недоступен':'Перед выездом включите запись маршрута';
+    root.innerHTML='<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="gps-workday-dot '+(running?'active':v19MyWorkday?'error':'')+'"></span><div style="flex:1"><div class="card-title" style="margin:0">🚗 Рабочий день</div><div style="font-size:12px;color:var(--sub);margin-top:3px">'+(running?'GPS-служба подтверждена'+(waiting?' · '+waiting+' точек в очереди':''):v19MyWorkday?'GPS-службу нужно восстановить':idleMessage)+'</div></div><button class="btn-primary" onclick="goPage(\'workday\',\'Рабочий день\')">Открыть</button></div>';
   };
 
   async function v208GpsWatchdog(){
-    if(v208WatchdogBusy||document.hidden||currentProfile?.role!=='manager'||!v19MyWorkday?.id)return;
+    if(v208WatchdogBusy||v19ClosingWorkdayId||document.hidden||currentProfile?.role!=='manager'||
+       (!v19MyWorkday?.id&&!v19WorkdayLookupFailed))return;
     v208WatchdogBusy=true;
     try{
       const tracker=v208Tracker();if(!tracker)return;
+      if(v19WorkdayLookupFailed&&navigator.onLine)await v19LoadMyWorkday();
+      if(!v19MyWorkday?.id){
+        if(document.getElementById('page-workday')?.classList.contains('active'))await v19RenderManagerWorkday();
+        await v19RenderWorkdayCard();
+        return;
+      }
       let status=await v19NativeStatus();
       if((status.legacyNative||!status.requestedActive||String(status.workdayId||'')!==String(v19MyWorkday.id))&&navigator.onLine){
         try{await v19StartNativeFor(v19MyWorkday);status=await v19NativeStatus();}catch(_){ }

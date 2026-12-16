@@ -1,0 +1,38 @@
+name: CRM field offline recovery
+
+on:
+  pull_request:
+    paths:
+      - assets/02-mobile-gps-base.js
+      - assets/298-crm-negotiations-v1.js
+      - tests/lpr-mileage-v1.test.mjs
+      - tests/negotiation-audio-offline.test.cjs
+      - .github/workflows/crm-field-offline-recovery.yml
+  push:
+    branches: [main]
+    paths:
+      - assets/02-mobile-gps-base.js
+      - assets/298-crm-negotiations-v1.js
+      - tests/lpr-mileage-v1.test.mjs
+      - tests/negotiation-audio-offline.test.cjs
+      - .github/workflows/crm-field-offline-recovery.yml
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/lpr-mileage-v1.test.mjs
+      - name: Install Chromium test runtime
+        run: |
+          npm install --prefix "$RUNNER_TEMP/crm-browser" --no-audit --no-fund playwright@1.66.0
+          "$RUNNER_TEMP/crm-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Replay offline recording and upload retry
+        run: CRM_PLAYWRIGHT_MODULE="$RUNNER_TEMP/crm-browser/node_modules/playwright" node --test tests/negotiation-audio-offline.test.cjs
