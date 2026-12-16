@@ -1,0 +1,394 @@
+const DASH = '—';
+const statuses = {
+  new: ['Новая', 'neutral'],
+  checking: ['Проверяется', 'warn'],
+  insufficient_data: ['Недостаточно данных', 'warn'],
+  probable: ['Вероятная связь', 'ok'],
+  refuted: ['Против ожидания', 'warn'],
+  confirmed_experimental: ['Подтверждена экспериментом', 'ok'],
+  baseline_retained: ['Сохранён базовый прогноз', 'neutral'],
+  improves_baseline: ['Точнее базового прогноза', 'ok'],
+  completed: ['Завершён', 'ok'],
+  published: ['Завершён', 'ok'],
+  running: ['В работе', 'warn'],
+  queued: ['В очереди', 'neutral'],
+  failed: ['Ошибка', 'error'],
+  skipped: ['Пропуск', 'warn'],
+  refreshed: ['Проверен', 'ok'],
+  waiting: ['Ожидание', 'neutral'],
+  up_to_date: ['Актуально', 'ok'],
+  unchanged: ['Без изменений', 'neutral'],
+  changed: ['Есть изменения', 'ok'],
+};
+
+const notes = {
+  groups: 'Каждая подгруппа оценивается отдельно. Сопоставляются снимки одной фразы, региона, сортировки и версии парсера. Дата снимка показывает свежесть данных этой подгруппы.',
+  positions: 'Места в наблюдаемой выдаче 21vek. Органические места выделяются только при подтверждённой разметке рекламы.',
+  effect: 'Изменение места при росте измеренного фактора. Положительная оценка соответствует улучшению позиции. Наблюдаемая связь сама по себе не доказывает причинность.',
+  interval: '95% доверительный интервал. Прочерк означает, что интервал не рассчитан.',
+  p: 'p до поправки, q после учёта нескольких проверок в подгруппе.',
+  n: 'Число наблюдений или кластеров для соответствующего метода. Размер сопоставимой выборки указан в справке гипотезы.',
+  history: 'История показывает опубликованные версии этой гипотезы в выбранной подгруппе. Прочерки обозначают отсутствующие измерения. Пропущенный прогон не создаёт версию и не показывает ухудшение.',
+  model: 'Brier на контрольных датах. Меньше — лучше. Базовый прогноз использует последнее точное наблюдение по той же фразе.',
+  runs: 'Время показано по Минску. При ошибке запуска доступны результаты предыдущего завершённого расчёта.',
+  evidence: 'По каждой строке показана сопоставимая пара наблюдений. Прочерки обозначают пропуски. ID прогонов доступны под звёздочкой у даты.',
+  strategy: 'В передаче для стратегии показаны гипотезы со статусом «Вероятная связь» для дальнейшей проверки в той же подгруппе.',
+};
+
+const formatNumber = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 3});
+const dateFormat = new Intl.DateTimeFormat('ru-RU', {dateStyle:'short',timeStyle:'short',timeZone:'Europe/Minsk'});
+const numeric = value => value !== null && value !== undefined && value !== '' &&
+  (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value));
+const number = value => numeric(value) ? formatNumber.format(Number(value)) : DASH;
+const moment = value => value && Number.isFinite(new Date(value).getTime()) ? dateFormat.format(new Date(value)) : DASH;
+const prob = value => numeric(value) && Number(value) > 0 && Number(value) < .001 ? '< 0,001' : number(value);
+const interval = row => numeric(row.ci_low) && numeric(row.ci_high) ? number(row.ci_low) + ' … ' + number(row.ci_high) : DASH;
+
+function node(tag, value, css) {
+  const item = document.createElement(tag);
+  if (css) item.className = css;
+  if (value != null) item.textContent = String(value);
+  return item;
+}
+
+function control(label, onClick, css = 'btn-secondary') {
+  const item = node('button', label, css);
+  item.type = 'button';
+  item.addEventListener('click', onClick);
+  return item;
+}
+
+function chip(value) {
+  const [label, tone] = Object.hasOwn(statuses, value) ? statuses[value] : [value || DASH, 'neutral'];
+  return node('span', label, 'tla-research-chip tla-research-chip--' + tone);
+}
+
+function status(value) {
+  const item = node('p', value, 'tla-muted');
+  item.setAttribute('role','status');
+  return item;
+}
+
+function table(label, columns, rows) {
+  const region = node('div', null, 'tla-table');
+  region.tabIndex = 0;
+  region.setAttribute('role','region');
+  region.setAttribute('aria-label',label);
+  const el = node('table'), head = node('thead'), headings = node('tr'), body = node('tbody');
+  for (const value of columns) {
+    const cell = node('th');
+    cell.scope = 'col';
+    cell.append(value);
+    headings.append(cell);
+  }
+  head.append(headings);
+  for (const values of rows) {
+    const row = node('tr');
+    for (const value of values) {
+      const cell = node('td');
+      cell.append(value ?? DASH);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  el.append(head,body);
+  region.append(el);
+  return region;
+}
+
+function valueLabel(value) {
+  if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
+  return typeof value === 'string' && value !== '' ? value : number(value);
+}
+
+export function openRankingResearch(mount, rpc) {
+  let view = 'groups', groupId, groupFilter = '', subgroupSearch = '', request = 0, historyRequest = 0, closed = false;
+  const panel = node('section', null, 'tla-research');
+  const tooltip = node('div', null, 'tla-research-tooltip');
+  tooltip.id = 'tla-research-tooltip';
+  tooltip.setAttribute('role','tooltip');
+  tooltip.hidden = true;
+  document.body.append(tooltip);
+  mount.replaceChildren(panel);
+
+  const listeners = new AbortController();
+  const groupLabels = new Map();
+  let activeHelp = null, helpTimer;
+  function hideHelp() {
+    clearTimeout(helpTimer);
+    activeHelp?.removeAttribute('aria-describedby');
+    activeHelp = null;
+    tooltip.hidden = true;
+  }
+  function positionHelp() {
+    if (!activeHelp?.isConnected) return hideHelp();
+    const bounds = activeHelp.getBoundingClientRect();
+    const left = Math.min(bounds.left, document.documentElement.clientWidth - tooltip.offsetWidth - 10);
+    const top = bounds.bottom + tooltip.offsetHeight + 10 <= window.innerHeight
+      ? bounds.bottom + 5 : bounds.top - tooltip.offsetHeight - 5;
+    tooltip.style.left = Math.max(10,left) + 'px';
+    tooltip.style.top = Math.max(6,top) + 'px';
+  }
+  function delayedHide() {
+    clearTimeout(helpTimer);
+    helpTimer = setTimeout(hideHelp, 150);
+  }
+  tooltip.addEventListener('pointerenter', () => clearTimeout(helpTimer));
+  tooltip.addEventListener('pointerleave', delayedHide);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && activeHelp) hideHelp(); },
+    {signal:listeners.signal});
+  document.addEventListener('pointerdown', event => {
+    if (activeHelp && !activeHelp.contains(event.target) && !tooltip.contains(event.target)) hideHelp();
+  }, {signal:listeners.signal});
+  window.addEventListener('scroll', () => { if (activeHelp) positionHelp(); }, {capture:true,signal:listeners.signal});
+  window.addEventListener('resize', () => { if (activeHelp) positionHelp(); }, {signal:listeners.signal});
+
+  function help(label, text) {
+    const inline = node('span',label,'tla-research-label');
+    if (!text) return inline;
+    const show = () => {
+      hideHelp();
+      activeHelp = star;
+      tooltip.textContent = text;
+      tooltip.hidden = false;
+      star.setAttribute('aria-describedby',tooltip.id);
+      positionHelp();
+    };
+    const star = control('*',show,'tla-research-help');
+    star.setAttribute('aria-label','Пояснение — ' + label);
+    star.addEventListener('focus',show);
+    star.addEventListener('blur',delayedHide);
+    star.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') show(); });
+    star.addEventListener('pointerleave', () => { if (document.activeElement !== star) delayedHide(); });
+    inline.append(star);
+    return inline;
+  }
+
+  const valid = token => !closed && mount.isConnected && request === token;
+  const load = (name, id) => rpc('triovist_ranking_research_v2', {p_view:name, ...(id == null ? {} : {p_id:String(id)})});
+  function navigate(next, id) {
+    view = next;
+    groupId = id;
+    void refresh(true);
+  }
+
+  function nav() {
+    const menu = node('nav',null,'tla-controls');
+    menu.setAttribute('aria-label','Исследование');
+    for (const [key,label] of [['groups','Подгруппы'],['runs','Запуски'],['handoff','Для стратегии']]) {
+      const item = control(label, () => navigate(key));
+      if (key === view || (key === 'groups' && view === 'group')) item.setAttribute('aria-current','page');
+      menu.append(item);
+    }
+    return menu;
+  }
+
+  function header(title, explanation, ...children) {
+    const line = node('header',null,'tla-research-heading');
+    const heading = node('h3');
+    heading.tabIndex = -1;
+    heading.append(help(title,explanation));
+    line.append(heading,...children);
+    return line;
+  }
+
+  function showGroups(data) {
+    const groups = data.groups || [], run = data.latest_run, coverage = data.coverage || {};
+    groupLabels.clear();
+    for (const row of groups) groupLabels.set(String(row.id), row.subgroup || row.category);
+    const meta = node('div',null,'tla-controls tla-muted');
+    if (coverage.group_count != null) meta.append('Подгрупп ' + number(coverage.group_count));
+    if (coverage.sku_count != null) meta.append('SKU ' + number(coverage.sku_count));
+    if (coverage.experimental_confirmations != null) meta.append('Экспериментов ' + number(coverage.experimental_confirmations));
+    meta.append(help('Снимок ' + moment(run?.source_at),notes.runs));
+    const filters = node('div',null,'tla-controls'), category = node('select',null,'form-input');
+    const categoryLabel = node('label','Категория '), searchLabel = node('label','Подгруппа ');
+    const search = node('input',null,'form-input');
+    search.type = 'search';
+    search.value = subgroupSearch;
+    const categories = [...new Set(groups.map(row => row.category).filter(Boolean))].sort((a,b) => a.localeCompare(b,'ru'));
+    if (!categories.includes(groupFilter)) groupFilter = '';
+    for (const label of ['',...categories]) {
+      const option = node('option',label || 'Все категории');
+      option.value = label;
+      category.append(option);
+    }
+    category.value = groupFilter;
+    categoryLabel.append(category);
+    searchLabel.append(search);
+    filters.append(categoryLabel,searchLabel);
+    const list = node('div');
+    function filterRows() {
+      const needle = subgroupSearch.trim().toLocaleLowerCase('ru');
+      const matched = groups.filter(row => (!groupFilter || row.category === groupFilter) &&
+        (!needle || String(row.subgroup || '').toLocaleLowerCase('ru').includes(needle)));
+      list.replaceChildren(matched.length ? table('Подгруппы',[
+        'Подгруппа','Категория','SKU',help('С точным местом',notes.positions),'Гипотезы','Снимок',
+      ], matched.map(row => [
+        control(row.subgroup || DASH, () => navigate('group',row.id),'tla-research-link'),
+        row.category || DASH,number(row.sku_count),number(row.ranked_sku),number(row.hypothesis_count),moment(row.last_at),
+      ])) : status(groups.length ? 'По фильтру подгрупп нет.' : 'Нет опубликованного исследования.'));
+    }
+    category.addEventListener('change', () => { groupFilter = category.value; filterRows(); });
+    search.addEventListener('input', () => { subgroupSearch = search.value; filterRows(); });
+    filterRows();
+    return [header('Товарные подгруппы',notes.groups,meta),filters,list];
+  }
+
+  function hypothesisInfo(row) {
+    const detail = row.notes?.dates != null
+      ? 'Дневных блоков ' + number(row.notes.dates) + ', SKU ' + number(row.notes.sku_count) +
+        ', отобранных пар ' + number(row.notes.isolated_pairs) + '.'
+      : '';
+    const protocol = row.notes?.protocol_id ? 'Протокол ' + row.notes.protocol_id + '.' : '';
+    return [row.reason,row.method,detail,protocol].filter(Boolean).join(' ');
+  }
+
+  function evidenceRows(rows) {
+    const stamp = (value, runId, sourceHints) => help(moment(value),
+      [runId && 'Поиск ' + runId + '.',...sourceHints.filter(Boolean)].filter(Boolean).join(' '));
+    return table('Наблюдения',[
+      'SKU','Снимок до','Снимок после','Фактор до','Фактор после','Место до','Место после','Запрос','Источник',
+    ],rows.map(item => {
+      const source = item.source || {};
+      return [
+        item.sku || DASH,
+        stamp(item.before_at,item.before_run_id,[source.before_card_run && 'Карточка ' + source.before_card_run + '.',source.before_market_run && 'Рынок ' + source.before_market_run + '.']),
+        stamp(item.after_at,item.after_run_id,[source.after_card_run && 'Карточка ' + source.after_card_run + '.',source.after_market_run && 'Рынок ' + source.after_market_run + '.']),
+        valueLabel(item.before_value),valueLabel(item.after_value),number(item.before_rank),number(item.after_rank),
+        item.query || DASH,typeof source === 'string' ? source : source.positions || DASH,
+      ];
+    }));
+  }
+
+  async function displayHistory(row, target, token) {
+    const serial = ++historyRequest;
+    target.replaceChildren(status('Загрузка истории…'));
+    try {
+      const data = await load('history',row.id);
+      if (!valid(token) || serial !== historyRequest) return;
+      const versions = (data?.versions || []).filter(item => item.id == null || String(item.id) === String(row.id));
+      target.replaceChildren(help('Версии гипотезы',notes.history), versions.length ? table('Версии гипотезы',[
+        'Снимок','Версия','Статус','n','Оценка','95% ДИ','q',
+      ],versions.map(item => [
+        moment(item.source_at || item.observed_at),item.version || item.worker_version || DASH,chip(item.status),number(item.n),
+        number(item.effect),interval(item),prob(item.q_value),
+      ])) : status('Версий пока нет.'));
+    } catch (error) {
+      if (valid(token) && serial === historyRequest) target.replaceChildren(
+        status(error?.code === '42501' ? 'Доступ к исследованию закрыт.' : 'История недоступна.'),
+        control('Повторить', () => { void displayHistory(row,target,token); }),
+      );
+    }
+  }
+
+  function showGroup(data, token) {
+    const group = data?.group;
+    if (!group || String(group.id) !== String(groupId)) return [
+      header('Подгруппа недоступна',notes.groups,control('К подгруппам', () => navigate('groups'))),
+    ];
+    const model = data.model, summary = node('div',null,'tla-controls tla-muted');
+    summary.append(group.category || DASH,'SKU ' + number(group.sku_count),'Сопоставимых пар ' + number(group.own_pairs),
+      'Пар конкурентов ' + number(group.competitor_pairs),
+      help('Свой снимок ' + moment(group.last_at),notes.groups),
+      help('Рыночный снимок ' + moment(group.latest_market_at),notes.positions));
+    const modelPanel = node('div',null,'tla-controls');
+    modelPanel.append(help('Модель',[notes.model,model?.method,model?.reason].filter(Boolean).join(' ')),
+      chip(model?.status || 'insufficient_data'));
+    if (numeric(model?.brier) && numeric(model?.baseline_brier)) {
+      modelPanel.append('Brier ' + number(model.brier) + ' / ' + number(model.baseline_brier));
+    }
+    const hypotheses = data.hypotheses || [], detail = node('article',null,'tla-research-detail');
+    detail.hidden = true;
+    const choices = [];
+    const select = (row, selected) => {
+      ++historyRequest;
+      hideHelp();
+      for (const choice of choices) choice.setAttribute('aria-pressed',String(choice === selected));
+      const evidence = row.evidence || [], versions = node('section',null,'tla-research-versions');
+      const title = row.label || row.factor || 'Гипотеза';
+      detail.hidden = false;
+      detail.replaceChildren(
+        header(title,hypothesisInfo(row),control('История', () => { void displayHistory(row,versions,token); })),
+        help('Наблюдения',notes.evidence),
+        evidence.length ? evidenceRows(evidence) : status('Нет сопоставимых наблюдений.'),
+        versions,
+      );
+    };
+    const rows = hypotheses.map(row => {
+      const choice = control(row.label || row.factor || 'Гипотеза', () => select(row,choice),'tla-research-link');
+      choice.setAttribute('aria-pressed','false');
+      choices.push(choice);
+      return [
+        choice,chip(row.status),number(row.n),numeric(row.effect) ? number(row.effect) + (row.unit ? ' ' + row.unit : '') : DASH,
+        interval(row),prob(row.p_value),prob(row.q_value),
+      ];
+    });
+    return [
+      header(group.subgroup || 'Подгруппа',notes.groups,control('К подгруппам', () => navigate('groups'))),
+      summary,modelPanel,rows.length ? table('Гипотезы',[
+        'Фактор','Статус',help('n',notes.n),help('Оценка',notes.effect),help('95% ДИ',notes.interval),
+        help('p',notes.p),help('q',notes.p),
+      ], rows) : status('Гипотез пока нет.'),detail,
+    ];
+  }
+
+  function showRuns(data) {
+    const rows = data.runs || [], checks = data.checks || [];
+    return [
+      header('Запуски исследования',notes.runs),
+      rows.length ? table('Запуски', ['Запуск','Статус','Начало','Окончание','Снимок','Версия'],rows.map(row => [
+        row.id ?? DASH,chip(row.status),moment(row.started_at),moment(row.finished_at),moment(row.source_at),row.worker_version || DASH,
+      ])) : status('Запусков пока нет.'),
+      ...(checks.length ? [header('Проверки источника',notes.runs),table('Проверки источника',[
+        'Дата','Статус',
+      ],checks.map(row => [moment(row.checked_at),chip(row.status)]))] : []),
+    ];
+  }
+
+  function showHandoff(data) {
+    const rows = data.hypotheses || [];
+    return [
+      header('Для стратегии',notes.strategy),
+      rows.length ? table('Гипотезы для стратегии', ['Подгруппа','Гипотеза','Статус'],rows.map(row => [
+        row.group_id ? control(row.subgroup || groupLabels.get(String(row.group_id)) || 'Подгруппа',
+          () => navigate('group',row.group_id),'tla-research-link') : DASH,
+        help(row.label || row.factor || 'Гипотеза',hypothesisInfo(row)),
+        chip(row.status),
+      ])) : status('Гипотез для передачи пока нет.'),
+    ];
+  }
+
+  async function refresh(moveFocus = false) {
+    const token = ++request;
+    ++historyRequest;
+    hideHelp();
+    panel.setAttribute('aria-busy','true');
+    panel.replaceChildren(nav(),status('Загрузка…'));
+    try {
+      const data = await load(view,view === 'group' ? groupId : null);
+      if (!valid(token)) return;
+      const render = {groups:showGroups,group:showGroup,runs:showRuns,handoff:showHandoff};
+      panel.replaceChildren(nav(),...render[view](data || {},token));
+      if (moveFocus) panel.querySelector('h3')?.focus();
+    } catch (error) {
+      if (valid(token)) panel.replaceChildren(nav(),
+        status(error?.code === '42501' ? 'Доступ к исследованию закрыт.' : 'Результаты исследования недоступны.'),
+        control('Повторить', () => { void refresh(true); }),
+      );
+    } finally {
+      if (valid(token)) panel.setAttribute('aria-busy','false');
+    }
+  }
+
+  return {
+    refresh,
+    close() {
+      closed = true;
+      hideHelp();
+      listeners.abort();
+      tooltip.remove();
+      panel.remove();
+    },
+  };
+}

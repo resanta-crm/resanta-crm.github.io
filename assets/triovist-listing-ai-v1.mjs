@@ -1,7 +1,7 @@
 const views = {
   recommendations: 'Рекомендации',
   positions: 'Позиции',
-  hypotheses: 'Гипотезы',
+  research: 'Исследование',
   quality: 'Качество данных',
   tracking: 'Журнал решений',
 };
@@ -34,9 +34,11 @@ function productLink(row) {
     esc(row.product_name) + '</a>';
 }
 
-function historyChart(points) {
+function historyChart(points, compared = false) {
   const values = points.filter(point => Number(point.position) > 0);
-  if (!values.length) return '<p>За последние 35 дней точные позиции по этой фразе отсутствуют.</p>';
+  if (!values.length) return compared
+    ? '<p>Нет точных наблюдений по исходному запросу и версии поиска.</p>'
+    : '<p>За последние 35 дней точные позиции по этой фразе отсутствуют.</p>';
   const last = Math.max(...values.map(point => point.position), 1);
   const x = index => 24 + index * 456 / Math.max(points.length - 1, 1);
   const y = value => 18 + (Number(value) - 1) * 112 / Math.max(last - 1, 1);
@@ -63,6 +65,7 @@ export function openListingWorkspace(mount, rpc) {
   let recommendationData = null, recommendationCategory = '', recommendationCount = RECOMMENDATION_PAGE;
   let newRecommendationsOnly = true;
   let pendingDecision = false;
+  let research = null;
   const decisionAttempts = new Map();
   mount.innerHTML = '<section class="tla-workspace"><header><h2>Листинг AI</h2></header>' +
     '<nav aria-label="Листинг AI" class="tla-tabs">' +
@@ -161,6 +164,7 @@ export function openListingWorkspace(mount, rpc) {
       (item.changed_at ? '<p>Изменение на витрине · ' + date(item.changed_at) + '</p>' +
         '<button class="btn-secondary" type="button" data-history-key="' + esc(item.row_key) +
         '" data-history-name="' + esc(item.product_name) + '" data-changed-at="' + esc(item.changed_at) +
+        '" data-comparison-batch="' + esc(item.batch_id) + '" data-comparison-id="' + esc(item.id) +
         '">Сравнить позиции до и после</button><div data-history></div>' :
         item.decision === 'approved' ? '<form class="tla-controls" data-change data-batch="' + esc(item.batch_id) +
         '" data-id="' + esc(item.id) + '"><label>Изменение на витрине, Минск ' +
@@ -173,8 +177,20 @@ export function openListingWorkspace(mount, rpc) {
     const token = ++request;
     mount.querySelectorAll('.tla-tabs [data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === view)));
     body.setAttribute('aria-busy', 'true');
-    body.innerHTML = '<p role="status">Загрузка…</p>';
     try {
+      if (view === 'research') {
+        if (!research) {
+          body.innerHTML = '<p role="status">Загрузка…</p>';
+          const {openRankingResearch} = await import('./triovist-ranking-research-v2.mjs?v=1');
+          if (!current(token)) return;
+          research = openRankingResearch(body, rpc);
+        }
+        await research.refresh();
+        return;
+      }
+      research?.close();
+      research = null;
+      body.innerHTML = '<p role="status">Загрузка…</p>';
       const data = await read({p_view: view, p_category: category, p_search: search, p_offset: offset});
       if (!current(token)) return;
       if (view === 'positions') body.innerHTML = positions(data);
@@ -183,17 +199,6 @@ export function openListingWorkspace(mount, rpc) {
           data.map(row => '<tr><td>' + esc(row.category) + '</td><td>' + esc(row.subgroup) + '</td><td>' + count(row.sku_count) +
             '</td><td>' + count(row.ranked_count) + '</td><td>' + count(row.market_count) +
             '</td><td>' + date(row.newest_rank_at) + '</td><td>' + date(row.newest_market_at) + '</td></tr>'));
-      if (view === 'hypotheses') body.innerHTML = data
-        ? '<p class="tla-muted">Описательная проверка движения. Сравнение точных пар по одной поисковой фразе. Расчёт ' +
-          date(data.research_at) + '.</p><p class="tla-muted">' +
-          'Срез по наличию показывает число попаданий в топ‑10 среди карточек с точной позицией и проверенной датой наличия.</p>' +
-          table(['Категория', 'Подгруппа', 'Пар', 'Лучше', 'Хуже', 'Без изменения', 'Топ‑10 при наличии', 'Топ‑10 при отсутствии', 'Статус'],
-          data.rows.map(row => '<tr><td>' + esc(row.category) + '</td><td>' + esc(row.subgroup) + '</td><td>' +
-            count(row.exact_pairs) + '</td><td>' + count(row.improved) + '</td><td>' + count(row.worsened) + '</td><td>' +
-            count(row.unchanged) + '</td><td>' + (row.available_exact ? count(row.available_top10) + ' / ' + count(row.available_exact) : '—') +
-            '</td><td>' + (row.unavailable_exact ? count(row.unavailable_top10) + ' / ' + count(row.unavailable_exact) : '—') +
-            '</td><td>' + (row.exact_pairs ? 'Наблюдение' : 'Недостаточно данных') + '</td></tr>'))
-        : '<p>Ожидается первый расчёт исследователя.</p>';
       if (view === 'tracking') body.innerHTML = tracking(data);
       if (view === 'recommendations') {
         recommendationData = data;
@@ -290,19 +295,26 @@ export function openListingWorkspace(mount, rpc) {
       const chart = (button.closest('article') || body).querySelector('[data-history]');
       chart.textContent = 'Загрузка истории…';
       try {
-        const points = await read({p_view: 'history', p_key: button.dataset.historyKey});
+        const compared = Boolean(button.dataset.changedAt);
+        const result = await read(compared ? {
+          p_view: 'comparison', p_key: button.dataset.historyKey,
+          p_category: button.dataset.comparisonBatch, p_search: button.dataset.comparisonId,
+        } : {p_view: 'history', p_key: button.dataset.historyKey});
         if (!current(token) || selected !== historyRequest) return;
+        const points = Array.isArray(result) ? result : result?.points || [];
         let comparison = '';
-        if (button.dataset.changedAt) {
+        if (compared) {
           const changedAt = Date.parse(button.dataset.changedAt);
-          const before = points.findLast(point => Date.parse(point.observed_at) < changedAt);
-          const after = points.find(point => Date.parse(point.observed_at) >= changedAt);
-          comparison = '<p>Последнее наблюдение до изменения · ' + esc(before?.position ?? 'не определено') +
-            '. Первое после · ' + esc(after?.position ?? 'не определено') +
-            '.</p><p class="tla-muted">Сравнение двух наблюдений. Эффект изменения требует контрольной проверки.</p>';
+          const before = points.filter(point => Number(point.position) > 0 && Date.parse(point.observed_at) < changedAt).at(-1);
+          const later = points.filter(point => Date.parse(point.observed_at) >= changedAt);
+          const after = later.find(point => Number(point.position) > 0);
+          const observation = point => esc(point.position) + ' (' + date(point.observed_at) + ')';
+          comparison = '<p>До изменения · ' + (before ? observation(before) : 'нет точного наблюдения') +
+            '. После · ' + (after ? observation(after) : later.length ? 'нет точной позиции в новых снимках' : 'ожидается новый сопоставимый снимок') +
+            '.</p><p class="tla-muted">Эффект изменения требует контрольной проверки.</p>';
         }
         chart.innerHTML = '<section class="tla-chart"><h3>' + esc(button.dataset.historyName) + '</h3>' +
-          comparison + historyChart(points) + '</section>';
+          comparison + historyChart(points, compared) + '</section>';
         chart.scrollIntoView({block: 'nearest'});
       } catch {
         if (current(token) && selected === historyRequest) chart.textContent = 'История временно недоступна.';
@@ -354,6 +366,7 @@ export function openListingWorkspace(mount, rpc) {
       closed = true;
       ++request;
       decisionAttempts.clear();
+      research?.close();
       mount.remove();
     },
   };
