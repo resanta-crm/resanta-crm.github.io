@@ -5,18 +5,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120)return;
-const V='v23.6.127',UNASSIGNED='Не распределено',MISSING_PRICE='Нет в прайс-листе';
-// Exact SKU hierarchy verified against the 1C sales cache. The 23.11.2026
-// price attachment contains the first two SKUs with "Деление на 0" in column M.
-const salesHierarchy=new Map([
- ['64/1/183',['Электрогенераторы','Бензиновые',true]],
- ['67/2/50',['Климатическое оборудование','Тепловентиляторы',true]],
- ['72/14/10',['Инструмент','Дрели-шуруповерты аккумуляторные',false]],
- ['72/14/31',['Инструмент','Дрели-шуруповерты аккумуляторные',false]],
- ['72/8/5',['Инструмент','Дрели',false]],
- ['72/8/9',['Инструмент','Дрели',false]]
-]);
-const aggregateFields=['current_revenue','basis_revenue','compare_revenue','current_qty','basis_qty','compare_qty'];
+const V='v23.6.128';
 let host=null,ctx=null,meta=null,state=null,flight=null,cache=new Map(),loadEpoch=0,selection=null;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>Number(v)||0;
@@ -277,65 +266,8 @@ function bind(){
 }
 function signature(){return [state.manager,state.from,state.to,state.cfrom,state.cto].join('|')}
 async function getLevel(level,manager,group=null,subgroup=null){const key=[signature(),level,manager||'',group||'',subgroup||''].join('¦');if(cache.has(key))return cache.get(key);const p=rpc('triovist_group_dynamics_v1',{p_from_month:ymDate(state.from),p_to_month:ymDate(state.to),p_compare_from_month:ymDate(state.cfrom),p_compare_to_month:ymDate(state.cto),p_manager_email:manager||null,p_level:level,p_group:group,p_subgroup:subgroup});cache.set(key,p);try{const d=await p;cache.set(key,d);return d}catch(e){cache.delete(key);throw e}}
-function classifyUnmatchedSku(row){
- const hierarchy=salesHierarchy.get(row.sku);
- if(!hierarchy||row.catalog_match!==false||row.group!==UNASSIGNED||row.subgroup!==MISSING_PRICE)return row;
- const [group,subgroup,sourcePriceError]=hierarchy;
- return {...row,group,subgroup,sourcePriceError};
-}
 function periodSku(row,period='current'){
  return Number(row['sku_in_'+period]??(num(row[period+'_qty'])!==0||num(row[period+'_revenue'])!==0));
-}
-function correctedAggregates(rows,corrections,level,manager=null,group=null){
- if(!corrections.length)return rows;
- const isSubgroup=level==='subgroup';
- const key=(email,groupName,subgroup)=>JSON.stringify([email||'',groupName,isSubgroup?subgroup:null]);
- const result=new Map(rows.map(row=>[key(row.manager_email,row.group,row.subgroup),row]));
- const changed=new Set();
- for(const sku of corrections){
-  if(manager&&sku.manager_email!==manager)continue;
-  for(const [groupName,subgroup,direction] of [[UNASSIGNED,MISSING_PRICE,-1],[sku.group,sku.subgroup,1]]){
-   if(isSubgroup&&groupName!==group)continue;
-   const id=key(sku.manager_email,groupName,subgroup),original=result.get(id);
-   if(!original&&direction<0)continue;
-   const row={...original,manager_email:sku.manager_email,manager_name:sku.manager_name,group:groupName};
-   if(isSubgroup)row.subgroup=subgroup;
-   for(const field of aggregateFields){
-    const precision=field.endsWith('_qty')?3:2;
-    row[field]=Number((num(original?.[field])+direction*num(sku[field])).toFixed(precision));
-   }
-   row.sku_count=Math.max(0,num(original?.sku_count)+direction*periodSku(sku));
-   if(original?.union_sku_count!=null||!original){
-    row.union_sku_count=Math.max(0,num(original?.union_sku_count)+direction*Number(!!(periodSku(sku)||periodSku(sku,'compare'))));
-   }
-   if(original?.compare_sku_count!=null||!original){
-    row.compare_sku_count=Math.max(0,num(original?.compare_sku_count)+direction*periodSku(sku,'compare'));
-   }
-   row.delta_revenue=Number((row.basis_revenue-row.compare_revenue).toFixed(2));
-   row.growth_pct=row.compare_revenue?Number(((row.basis_revenue/row.compare_revenue-1)*100).toFixed(2)):null;
-   result.set(id,row);changed.add(id);
-  }
- }
- return [...result].filter(([id,row])=>!changed.has(id)||row.sku_count||aggregateFields.some(field=>row[field])).map(([,row])=>row);
-}
-async function loadClassifications(rows){
- if(!rows.some(row=>row.group===UNASSIGNED))return [];
- try{
-  const data=await getLevel('sku',state.manager||null,UNASSIGNED,MISSING_PRICE);
-  return (data.items||[]).flatMap(row=>{
-   const classified=classifyUnmatchedSku(row);
-   return classified===row?[]:[classified];
-  });
- }catch(e){console.warn('Triovist SKU classification',e);return []}
-}
-function correctedDetails(rows,level,manager,group,subgroup){
- const corrections=state.corrections||[];
- if(level==='subgroup')return correctedAggregates(rows,corrections,level,manager,group);
- const scoped=corrections.filter(row=>(!manager||row.manager_email===manager)&&
-  (group===UNASSIGNED&&subgroup===MISSING_PRICE||row.group===group&&row.subgroup===subgroup));
- const moved=new Set(scoped.map(row=>row.manager_email+'|'+row.sku));
- return [...rows.filter(row=>!moved.has(row.manager_email+'|'+row.sku)),...scoped.filter(row=>row.group===group&&row.subgroup===subgroup)]
-  .sort((a,b)=>num(b.current_revenue)-num(a.current_revenue)||String(a.sku).localeCompare(String(b.sku)));
 }
 async function loadGroups(force=false){
  if(flight&&!force)return flight;
@@ -347,11 +279,7 @@ async function loadGroups(force=false){
  flight=(async()=>{
   const d=await getLevel('group',state.manager||null);
   if(request!==loadEpoch)return;
-  const rows=Array.isArray(d.items)?d.items:[];
-  const corrections=await loadClassifications(rows);
-  if(request!==loadEpoch)return;
-  state.corrections=corrections;
-  state.groups=correctedAggregates(rows,corrections,'group');
+  state.groups=Array.isArray(d.items)?d.items:[];
   state.managerTotals=new Map((d.manager_totals||[]).map(row=>[row.manager_email||'',row]));
   state.projection=d.projection||null;
   state.lastImport=d.last_import||null;
@@ -513,7 +441,7 @@ async function toggleDrill(row,level,managerEnc,groupEnc,subEnc,show=false){
  try{
   const d=await getLevel(level,manager||null,group,subgroup);
   if(box.isConnected===false)return;
-  const rows=correctedDetails(Array.isArray(d.items)?d.items:[],level,manager,group,subgroup);
+  const rows=Array.isArray(d.items)?d.items:[];
   box.dataset.loaded='1';
   box.innerHTML=rows.length?(isSku?rows.map(skuRow):rows.map(r=>drillRow(r,manager,group))).join(''):
    '<div class="trgd-empty">'+(isSku?'SKU нет.':'Подгрупп нет.')+'</div>';
@@ -521,8 +449,7 @@ async function toggleDrill(row,level,managerEnc,groupEnc,subEnc,show=false){
  finally{delete box.dataset.loading}
 }
 function skuRow(r){
- const catalog=r.sourcePriceError?'<span class="trgd-badge" title="Артикул классифицирован по данным номенклатуры 1С">Нет в исходном каталоге</span>':
-  r.catalog_match===false?'<span class="trgd-badge">нет в прайс-листе</span>':'';
+ const catalog=r.catalog_match===false?'<span class="trgd-badge" title="Группа и подгруппа из 1С">нет в прайс-листе</span>':'';
  return '<div class="trgd-row"><div class="trgd-main"><div class="trgd-name">'+esc(r.product||r.sku||'—')+'</div><div class="trgd-sub">SKU '+esc(r.sku||'—')+catalog+'</div></div>'+detailCells(r)+'</div>';
 }
 function showError(e){
@@ -534,5 +461,5 @@ function showError(e){
 }
 async function open(nextHost,nextCtx){host=nextHost||host;ctx=nextCtx||ctx;if(!host)return false;try{if(!meta)meta=await rpc('triovist_group_dynamics_context_v1');if(!state){state=defaultState();if(meta?.access!=='full'&&meta?.managers?.[0])state.manager=meta.managers[0].email}renderShell();await loadGroups(true);return true}catch(e){if(host){css();host.innerHTML='<div class="trgd"><div data-trgd-list></div></div>';showError(e)}return false}}
 async function refresh(){if(!host)return false;cache.clear();meta=await rpc('triovist_group_dynamics_context_v1');return loadGroups(true)}
-window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120=Object.freeze({version:V,open,refresh,classifyUnmatchedSku,readOnlySnapshot:()=>({groups:[...(state?.groups||[])],projection:state?.projection||null,from:state?.from||'',to:state?.to||''}),readOnly:true,noPolling:true,noMutationObserver:true,serverAggregated:true,lazyDrilldown:true});
+window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120=Object.freeze({version:V,open,refresh,readOnlySnapshot:()=>({groups:[...(state?.groups||[])],projection:state?.projection||null,from:state?.from||'',to:state?.to||''}),readOnly:true,noPolling:true,noMutationObserver:true,serverAggregated:true,lazyDrilldown:true});
 })();

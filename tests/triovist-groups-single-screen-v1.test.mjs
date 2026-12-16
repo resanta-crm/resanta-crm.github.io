@@ -18,10 +18,11 @@ function fixture(role='leader',forecast=true,priceGap=false){
   {manager_email:other,manager_name:'Кришталь',group:'Садовая техника',sku_count:45,share_pct:21,growth_pct:-25,current_revenue:40000,basis_revenue:70000,compare_revenue:135000,delta_revenue:-65000,current_qty:32},
   {manager_email:owner,manager_name:'Александренко',group:'Инструмент',sku_count:26,share_pct:18,growth_pct:5,current_revenue:19000,basis_revenue:21000,compare_revenue:20000,delta_revenue:1000,current_qty:50}
  ];
- const missing={...data[0],group:'Не распределено',subgroup:'Нет в прайс-листе',
-  sku:'67/2/50',product:'Тепловентилятор ТВВ-30',catalog_match:false,
+ const missing={...data[0],subgroup:'Тепловентиляторы',
+  sku:'900/67/2/15',product:'Тепловентилятор ТВК-1821МР',catalog_match:false,
   current_revenue:1977.1,basis_revenue:2696.05,compare_revenue:0,current_qty:2,basis_qty:2.727,compare_qty:0,
   delta_revenue:2696.05,growth_pct:null,sku_count:1};
+ const climateWithMissing={...data[0],current_revenue:13977.1,basis_revenue:62696.05,delta_revenue:-47303.95,sku_count:33};
  const rpcCalls=[];
  const elements=new Map();
  const selectors=['[data-trgd-manager]','[data-trgd-quick]','[data-trgd-from]','[data-trgd-to]',
@@ -54,15 +55,15 @@ function fixture(role='leader',forecast=true,priceGap=false){
     catalog:{matched_skus:2136,sales_skus:2164,unmatched_skus:28},
     managers:[{email:owner,name:'Александренко'},{email:other,name:'Кришталь'}]},error:null};
    if(name==='triovist_group_dynamics_v1'){
-    if(priceGap&&args.p_level==='sku'&&args.p_group==='Не распределено')return {data:{items:[missing]},error:null};
-    if(priceGap&&args.p_level==='sku')return {data:{items:[]},error:null};
+    if(priceGap&&args.p_level==='sku')return {data:{items:args.p_subgroup===missing.subgroup?[missing]:[]},error:null};
+    if(priceGap&&args.p_level==='subgroup')return {data:{items:[missing]},error:null};
     if(args.p_level==='subgroup')return {data:{items:[{...data[0],subgroup:'Конвекторы'}]},error:null};
     if(args.p_level==='sku')return {data:{items:[{...data[0],sku:'67/4/1',product:'Конвектор'}]},error:null};
-    const source=priceGap?[...data,missing]:data;
+    const source=priceGap?[climateWithMissing,...data.slice(1)]:data;
     const scoped=manager?source:source.filter(r=>!args.p_manager_email||r.manager_email===args.p_manager_email);
     const items=forecast?scoped:scoped.map(r=>({...r,basis_revenue:r.current_revenue,delta_revenue:r.current_revenue-r.compare_revenue}));
     return {data:{items,manager_totals:[
-     {manager_email:owner,current_revenue:32000,basis_revenue:86000,compare_revenue:140000,sku_count:76,compare_sku_count:74,union_sku_count:79},
+     {manager_email:owner,current_revenue:priceGap?33977.1:32000,basis_revenue:priceGap?88696.05:86000,compare_revenue:140000,sku_count:priceGap?77:76,compare_sku_count:74,union_sku_count:priceGap?80:79},
      {manager_email:other,current_revenue:40000,basis_revenue:70000,compare_revenue:135000,sku_count:45,compare_sku_count:44,union_sku_count:47}
     ],projection:{active:forecast,as_of:'2026-11-04'},classification:{unmatched_skus:28,unmatched_revenue:1080},
      last_import:{month:'2026-11'}},error:null};
@@ -84,7 +85,7 @@ function fixture(role='leader',forecast=true,priceGap=false){
 
 test('group dashboard compiles, is natively scoped, and avoids any write or parser operation',()=>{
  assert.doesNotThrow(()=>new vm.Script(code));
- assert.match(code,/const V='v23\.6\.127'/);
+ assert.match(code,/const V='v23\.6\.128'/);
  assert.match(code,/function renderChart\(\)/);
  assert.match(code,/data-trgd-details/);
  assert.doesNotMatch(code,/\.insert\(|\.upsert\(|fetch\(|setInterval\(/);
@@ -228,6 +229,9 @@ test('chart opens the matching group and loads subgroup and SKU on demand',async
 test('cache busting makes native group version visible after hard reload',()=>{
  assert.match(loader,/20261123-groups-sticky/);
  assert.match(performance,/20261123-groups-sticky/);
+ assert.match(loader,/groupsFrom1c=20261216/);
+ assert.match(performance,/groupsFrom1c=20261216/);
+ assert.match(index,/groupsFrom1c=20261216/);
  assert.match(index,/173-triovist-native-sections-v1\.js\?v=20261105-motivation-director-1/);
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
  assert.match(native,/if\(k==='groups'\|\|k==='stock'\|\|k==='tasks'\|\|k==='motivation'\)return false/);
@@ -247,7 +251,7 @@ test('manager filter keeps the chart and detail table in the same scope',async()
  }
 });
 
-test('verified missing-price SKU moves into its sales group without increasing totals or inventing a price',async()=>{
+test('a missing-price SKU is shown in its server-provided 1C group and subgroup without reclassifying totals in the browser',async()=>{
  const x=fixture('leader',true,true);await x.api.open(x.host,x.ctx);
  const {groups}=x.api.readOnlySnapshot();
  const climate=groups.find(r=>r.group==='Климатическое оборудование');
@@ -257,11 +261,19 @@ test('verified missing-price SKU moves into its sales group without increasing t
  assert.equal(climate.sku_count,33);
  assert.ok(!groups.some(r=>r.group==='Не распределено'));
  assert.equal(Math.round(groups.reduce((sum,r)=>sum+r.current_revenue,0)*100),7397710);
- const raw={sku:'67/2/50',group:'Не распределено',subgroup:'Нет в прайс-листе',catalog_match:false};
- const fixed=x.api.classifyUnmatchedSku(raw);
- assert.equal(fixed.subgroup,'Тепловентиляторы');
- assert.equal(fixed.catalog_match,false);
- assert.equal(fixed.sourcePriceError,true);
- assert.equal('price' in fixed,false);
- assert.equal(x.api.classifyUnmatchedSku({...raw,sku:'unverified'}).group,'Не распределено');
+ const queries=()=>x.rpcCalls.filter(call=>call.name==='triovist_group_dynamics_v1');
+ assert.deepEqual(queries().map(call=>call.args.p_level),['group']);
+ const box={hidden:true,dataset:{},innerHTML:''};
+ const row={dataset:{manager:encodeURIComponent(climate.manager_email),trgdGroup:encodeURIComponent(climate.group)},nextElementSibling:box,querySelector:()=>null};
+ x.drillRows.push(row);
+ x.click('[data-trgd-inspect]',{manager:row.dataset.manager,trgdInspect:row.dataset.trgdGroup});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(box.innerHTML,/Тепловентиляторы/);
+ const skuBox={hidden:true,dataset:{},innerHTML:''};
+ const subgroup={dataset:{manager:row.dataset.manager,group:row.dataset.trgdGroup,trgdSubgroup:encodeURIComponent('Тепловентиляторы')},
+  nextElementSibling:skuBox,querySelector:()=>null};
+ x.host.onclick({target:{closest:selector=>selector==='[data-trgd-subgroup]'?subgroup:null}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(skuBox.innerHTML,/SKU 900\/67\/2\/15.*нет в прайс-листе/);
+ assert.deepEqual(queries().map(call=>call.args.p_level),['group','subgroup','sku']);
 });
