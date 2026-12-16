@@ -221,7 +221,7 @@ test('Tablet recording recovers from an encoder failure and survives navigation 
   assert.equal(requests[2].size,5);
 });
 
-test('Android recording requests consent, offers settings on denial, then sends M4A',async () => {
+test('Android keeps the M4A through a failed upload and discards it only after confirmation',async () => {
   const {document,window} = parseHTML(readFileSync('index.html','utf8'));
   const source = readFileSync('assets/298-crm-negotiations-v1.js','utf8');
   const dialog = document.getElementById('neg-training-dialog');
@@ -230,7 +230,9 @@ test('Android recording requests consent, offers settings on denial, then sends 
   const actor = {id:'owner',role:'manager',access_scope:'standard',region:'Витебск'};
   document.getElementById('qv-client-id').value = '11111111-1111-4111-a111-111111111111';
   const events = [];
+  const uploadIds = [];
   let session;
+  let interrupted = false;
   const native = {
     async start(payload) {
       events.push('native-start');
@@ -258,7 +260,12 @@ test('Android recording requests consent, offers settings on denial, then sends 
       const isPart = new URL(url).searchParams.has('part');
       const body = isPart ? {action:'part'} : JSON.parse(options.body);
       events.push(body.action);
+      if (body.action === 'create') uploadIds.push(body.id);
       if (body.action === 'start') assert.equal(body.type,'audio/mp4');
+      if (isPart && !interrupted) {
+        interrupted = true;
+        throw TypeError('Connection lost');
+      }
       return Response.json({partSize:16});
     },
   });
@@ -281,10 +288,15 @@ test('Android recording requests consent, offers settings on denial, then sends 
   await settle();
   press('Остановить и отправить');
   await settle();
+  assert.equal(dialog.open,true);
+  assert.equal(events.includes('discard'),false);
+  press('Отправить на расшифровку');
   await settle();
   assert.equal(dialog.open,false);
   assert(events.indexOf('read-local-file') < events.indexOf('create'));
-  assert.deepEqual(events.slice(-5),['discard','create','start','part','complete']);
+  assert.deepEqual(events.slice(-5),['create','start','part','complete','discard']);
+  assert.equal(uploadIds.length,2);
+  assert.equal(uploadIds[0],uploadIds[1]);
 });
 
 test('Production navigation and point reminder are scoped to field staff',async () => {

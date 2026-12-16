@@ -44,15 +44,27 @@ Deno.serve(async(req)=>{
     .eq('month',month+'-01')
   ]);
   if([work,setting,price].some(x=>x.error))return reply(req,{error:'gps_report_unavailable'},503);
+  const sessions=work.data||[];
+  const coverage=sessions.length
+    ? await SVC.rpc('crm_my_mileage_track_coverage',{p_workday_ids:sessions.map(w=>w.id)})
+    : {data:[],error:null};
+  if(coverage.error)return reply(req,{error:'gps_report_unavailable'},503);
+  const tracks=Object.fromEntries(
+    (coverage.data||[]).map(track=>[track.workday_id,track]));
   const rate=setting.data?.[0]||null,priceRow=price.data?.find(x=>x.fuel_type===rate?.fuel_type)||null;
   const aggregate=new Map();
-  for(const w of work.data||[]){
+  for(const w of sessions){
    const d=w.work_date;
    const g=aggregate.get(d)||{date:d,sessions:0,distance_m:0,raw_points:0,valid_points:0,
-     active:false,first_start:null,last_end:null};
+     active:false,first_start:null,last_end:null,coverage_issue:null};
    g.sessions++;g.distance_m+=Math.max(0,Number(w.total_distance_m)||0);
    g.raw_points+=Number(w.raw_points)||0;g.valid_points+=Number(w.valid_points)||0;
    if(w.status==='active')g.active=true;
+   const track=tracks[w.id];
+   if(!track)g.coverage_issue||='no_track';
+   else if(track.max_gap_s>=1200||track.moving_gap)g.coverage_issue||='track_gap';
+   else if(Date.parse(track.first_point_at)-Date.parse(w.started_at)>=15*60000 ||
+       (w.ended_at && Date.parse(w.ended_at)-Date.parse(track.last_point_at)>=15*60000))g.coverage_issue||='track_edge';
    if(!g.first_start||w.started_at<g.first_start)g.first_start=w.started_at;
    if(w.ended_at&&(!g.last_end||w.ended_at>g.last_end))g.last_end=w.ended_at;
    aggregate.set(d,g);
@@ -60,10 +72,10 @@ Deno.serve(async(req)=>{
   const days=[...aggregate.values()].sort((a,b)=>b.date.localeCompare(a.date)).map(g=>{
    const distance_km=round(g.distance_m/1000);
    const validity=g.raw_points>0?round(g.valid_points*100/g.raw_points):null;
-   const review=g.active||g.distance_m>=500000||(g.raw_points>=20&&validity<40);
+   const review=g.coverage_issue||g.distance_m>=500000||(g.raw_points>=20&&validity!==null&&validity<40);
    const status=g.active?'incomplete':review?'review':'ok';
    return {date:g.date,sessions:g.sessions,distance_km,
-    status,raw_points:g.raw_points,valid_points:g.valid_points,valid_pct:validity,
+    status,coverage_issue:g.coverage_issue,raw_points:g.raw_points,valid_points:g.valid_points,valid_pct:validity,
     fuel_l:rate?.consumption_l_per_100km!=null?
       round(distance_km*Number(rate.consumption_l_per_100km)/100,2):null,
     started_at:g.first_start,ended_at:g.last_end};
@@ -78,7 +90,7 @@ Deno.serve(async(req)=>{
     round(fuel_l*Number(priceRow.price_byn_l),2):null,
    vehicle:rate?.vehicle_name||null,fuel_type:rate?.fuel_type||null,
    consumption_l_per_100km:rate?.consumption_l_per_100km??null,
-   warning:'Пробег GPS, не утверждённая сумма компенсации. Незавершённые и сомнительные дни проверяются отдельно.',
+   warning:'Показан пробег по записанным GPS-точкам. При пропуске части маршрута итог может быть ниже показаний одометра.',
    days});
  }catch{return reply(req,{error:'service_unavailable'},503);}
 });

@@ -3,6 +3,72 @@
   const page = document.getElementById('page-negotiations');
   const dialog = document.getElementById('neg-training-dialog');
   const visitLinks = new Map();
+  let audioDraftDb;
+  function localAudio(stores, mode, run) {
+    if (!window.indexedDB) return Promise.reject(Error('local_audio_unavailable'));
+    audioDraftDb ||= new Promise((resolve, reject) => {
+      const request = window.indexedDB.open('resanta-negotiation-audio', 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('drafts', {keyPath:['owner','id']});
+        request.result.createObjectStore('chunks', {keyPath:['owner','id','index']});
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    }).catch(error => { audioDraftDb = null; throw error; });
+    return audioDraftDb.then(database => new Promise((resolve, reject) => {
+      const transaction = database.transaction(stores, mode);
+      const table = name => transaction.objectStore(name);
+      transaction.oncomplete = () => resolve(result?.result);
+      transaction.onabort = () => reject(transaction.error || Error('local_audio_unavailable'));
+      const result = run(table);
+    }));
+  }
+  const draftRange = (owner, id) => window.IDBKeyRange.bound([owner,id,0],[owner,id,Number.MAX_SAFE_INTEGER]);
+  function saveDraft(state, audio, index) {
+    const {owner, localId:id, context, visitId, androidSession, createdAt} = state;
+    return localAudio(['drafts','chunks'], 'readwrite', table => {
+      table('drafts').put({owner,id,context,visitId,androidSession,createdAt,
+        uploadId:state.id, consent:state.consent, hasAudio:!!audio || !!state.savedAudio});
+      if (audio) {
+        if (index === undefined) table('chunks').delete(draftRange(owner,id));
+        table('chunks').put({owner,id,index:index ?? 0,audio});
+      }
+    });
+  }
+  function removeDraft(owner, id) {
+    return localAudio(['drafts','chunks'], 'readwrite', table => {
+      table('drafts').delete([owner,id]);
+      table('chunks').delete(draftRange(owner,id));
+    });
+  }
+  function getDrafts(owner) {
+    return localAudio(['drafts'], 'readonly', table =>
+      table('drafts').getAll(window.IDBKeyRange.bound([owner,''],[owner,'\uffff'])));
+  }
+  function renderAudioDrafts(host) {
+    const owner = currentUser.id;
+    return getDrafts(owner).then(rows => {
+      if (currentUser?.id !== owner || !host.isConnected) return;
+      const list = rows.filter(row => row.hasAudio || row.androidSession).sort((a,b) => b.createdAt-a.createdAt);
+      if (!list.length) { host.replaceChildren(); return; }
+      const box = card('Записи на этом устройстве');
+      for (const draft of list) {
+        const label = (draft.context.prospect_name || 'Запись') + ' · ' + stamp(draft.createdAt);
+        const open = button('Открыть запись', () => void begin(draft.context, draft));
+        const remove = button('Удалить', () => {
+          if (!permitted() || currentUser.id !== owner || capture || !confirm('Удалить запись с этого устройства?')) return;
+          operation(remove, notice, async () => {
+            if (draft.androidSession) await androidRecorder()?.discardRecording({session:draft.androidSession}).catch(() => {});
+            await removeDraft(owner, draft.id);
+            await renderAudioDrafts(host);
+          });
+        });
+        const notice = status();
+        box.append(node('p',label), group(open,remove), notice);
+      }
+      host.replaceChildren(box);
+    }).catch(() => {});
+  }
   const audioTypes = {mp3:'audio/mpeg', m4a:'audio/mp4', mp4:'video/mp4', aac:'audio/aac',
     ogg:'audio/ogg', webm:'audio/webm', wav:'audio/wav', flac:'audio/flac'};
   const statuses = {draft:'Черновик', uploading:'Загрузка записи', queued:'Транскрибируется',
@@ -254,7 +320,10 @@
       el.setAttribute('aria-pressed', id === tab);
       tabs.append(el);
     }
-    page.append(node('h2', 'Переговоры', 'page-title'), tabs);
+    const drafts = node('div');
+    drafts.dataset.ntLocalDrafts = 'true';
+    page.append(node('h2', 'Переговоры', 'page-title'), tabs, drafts);
+    void renderAudioDrafts(drafts);
     if (tab === 'new') renderNew();
     else if (selectedId) renderDetail(ticket, selectedId, focusTarget);
     else if (tab === 'report') renderReport();
@@ -1069,7 +1138,7 @@
         recorder.ondataavailable = ondata;
         recorder.onerror = onerror;
         recorder.onstop = () => onstop(recorder, mimeType);
-        recorder.start();
+        recorder.start(2000);
         return recorder;
       } catch {
         // A WebView can advertise a format whose encoder fails to start.
@@ -1101,19 +1170,61 @@
     return state.android.discardRecording({session}).catch(() => {});
   }
 
-  function begin(context) {
+  function begin(context, draft) {
     if (!permitted()) return;
     if (capture) {
       dialog.querySelector('[data-nt-stop]')?.focus();
       return;
     }
-    const state = {owner:currentUser.id, context, file:null, busy:false, android:androidRecorder()};
+    if (draft && draft.owner !== currentUser.id) return;
+    const state = {owner:currentUser.id, context, file:null, busy:false, android:androidRecorder(),
+      localId:draft?.id || crypto.randomUUID(), id:draft?.uploadId || context.id || draft?.id,
+      createdAt:draft?.createdAt || Date.now(), visitId:draft?.visitId,
+      consent:!!draft?.consent, androidSession:draft?.androidSession || null, savedAudio:!!draft?.hasAudio};
     capture = state;
     delete dialog.dataset.docked;
     dialog.replaceChildren(node('h3',context.attachOnly?'Приложить исходную запись':'Записать разговор'), node('p',context.prospect_name || 'Выбранная торговая точка'));
     const consent = input('checkbox');
     const file = input('file'); file.accept = 'audio/*,.m4a,.webm,.mp4';
     const message = status();
+    consent.checked = state.consent;
+    let downloadUrl;
+    const download = button('Скачать запись', () => {
+      if (!state.file?.size) return;
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = URL.createObjectURL(state.file);
+      const link = node('a');
+      link.href = downloadUrl;
+      const format = Object.keys(audioTypes).find(ext => audioTypes[ext] === state.file.type.split(';')[0]) || 'webm';
+      link.download = state.file.name || 'Переговоры.' + format;
+      link.click();
+    });
+    dialog.addEventListener('close', () => {
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      const host = page.querySelector('[data-nt-local-drafts]');
+      if (host && permitted()) void renderAudioDrafts(host);
+    }, {once:true});
+    download.hidden = true;
+    function freshDraft() {
+      if (state.busy || state.recorder?.state === 'recording' || state.androidSession) return;
+      if (state.file?.size) {
+        state.localId = crypto.randomUUID();
+        state.id = undefined;
+        state.createdAt = Date.now();
+        state.savedAudio = false;
+        state.persistedFile = null;
+        state.file = null;
+        download.hidden = true;
+      }
+    }
+    async function saveFile() {
+      if (!state.file?.size) return;
+      if (state.persistedFile === state.file) return;
+      await saveDraft(state, state.file);
+      state.persistedFile = state.file;
+      state.savedAudio = true;
+    }
+    const localFailure = 'Не удалось сохранить копию на устройстве. Скачайте запись или отправьте её, пока окно открыто.';
     const visitModal=context.visitForm==='quick'?'modal-quick-visit':context.visitForm==='visit'?'modal-visit':null;
     function dock() {
       dialog.dataset.docked='true';
@@ -1136,6 +1247,7 @@
       state.android ||= androidRecorder();
       if (state.android) {
         if (!consent.checked) {message.textContent = 'Подтвердите согласие участников.'; return;}
+        if (!state.androidSession) freshDraft();
         await recordAndroid();
         return;
       }
@@ -1157,27 +1269,49 @@
       consent.disabled = true;
       send.disabled = true;
       message.textContent = 'Подключаем микрофон. Если появится запрос, разрешите доступ.';
+      freshDraft();
+      state.consent = true;
       try {
         stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false});
-        if (capture !== state || !dialog.open || state.suspended) return;
+        if (capture !== state || state.owner !== currentUser?.id || !dialog.open || state.suspended) return;
         state.stream = stream;
         const chunks = [];
         let interrupted = false;
+        let writes = Promise.resolve();
         state.recorder = startRecorder(stream,
-          event => {if (event.data?.size) chunks.push(event.data);},
+          event => {
+            if (!event.data?.size) return;
+            const audio = event.data;
+            const index = chunks.push(audio) - 1;
+            if (window.indexedDB) {
+              writes = writes.then(() => saveDraft(state, audio, index)).then(() => {
+                state.savedAudio = true;
+              }).catch(() => {});
+            }
+          },
           () => {interrupted = true;},
-          (recorder, mimeType) => {
+          async (recorder, mimeType) => {
             stream.getTracks().forEach(track => track.stop());
             state.stream = null;
+            await writes;
             if (capture !== state) return;
             const recording = new Blob(chunks,{type:recorder.mimeType || chunks[0]?.type || mimeType});
-            if (recording.size) state.file = recording;
+            let saved = false;
+            if (recording.size) {
+              state.file = recording;
+              download.hidden = false;
+              // Keep a single final Blob, replacing all the individually saved slices atomically.
+              try {
+                await saveFile();
+                saved = true;
+              } catch {}
+            }
             record.textContent = 'Записать заново';
             record.disabled = false;
             message.textContent = interrupted
               ? recording.size ? 'Запись прервана. Можно отправить записанный фрагмент или начать заново.'
                 : 'Запись прервана. Проверьте микрофон и повторите.'
-              : recording.size ? 'Запись готова к отправке.' : 'Микрофон не записал звук.';
+              : recording.size ? saved ? 'Запись сохранена на устройстве.' : localFailure : 'Микрофон не записал звук.';
             send.disabled = !state.file?.size;
             file.disabled = false;
             consent.disabled = false;
@@ -1208,10 +1342,11 @@
         }
       }
     });
-    async function recordAndroid() {
+    async function recordAndroid(restoring = false) {
       settings.hidden = true;
       record.disabled = file.disabled = consent.disabled = close.disabled = send.disabled = true;
       let recordingReady = false;
+      const starting = !state.androidSession;
       try {
         if (state.androidSession) {
           message.textContent = 'Подготавливаем аудио…';
@@ -1220,17 +1355,29 @@
           if (!response.ok) throw Error('Cannot read recording');
           const audio = await response.blob();
           if (!audio.size) throw Error('Empty recording');
-          if (capture !== state || state.suspended) return;
+          if (capture !== state || state.owner !== currentUser?.id) return;
           state.file = new Blob([audio],{type:'audio/mp4'});
           recordingReady = true;
+          download.hidden = false;
+          try {
+            await saveFile();
+            await discardAndroidRecording(state);
+            await saveDraft(state);
+            message.textContent = 'Запись сохранена на устройстве.';
+          } catch { message.textContent = localFailure; }
         } else {
           message.textContent = 'Подключаем микрофон. Если появится запрос Android, разрешите доступ.';
           state.androidSession = crypto.randomUUID();
+          state.consent = true;
+          if (window.indexedDB) {
+            try { await saveDraft(state); }
+            catch { throw Object.assign(Error('local_audio_unavailable'),{code:'local_audio_unavailable'}); }
+          }
           await state.android.start({session:state.androidSession});
-          if (capture === state && !state.suspended && state.androidSession) {
+          if (capture === state && state.androidSession) {
             record.textContent = 'Остановить и отправить';
             message.textContent = 'Идёт запись';
-            dock();
+            if (!state.suspended) dock();
             return;
           }
         }
@@ -1238,31 +1385,47 @@
         if (capture === state && !state.suspended) {
           delete dialog.dataset.docked;
           settings.hidden = error.code !== 'microphone_denied'||!androidMicSettings();
-          message.textContent = error.code === 'microphone_denied'
+          message.textContent = error.code === 'local_audio_unavailable'
+            ? 'Не удалось создать черновик на устройстве. Проверьте свободное место перед записью.'
+            : error.code === 'recording_ended' || error.code === 'recording_empty'
+            ? 'Android не вернул аудио этой записи.'
+            : error.code === 'microphone_denied'
             ? 'Android не разрешил запись для «Ресанта CRM». Откройте разрешения приложения или выберите готовый аудиофайл.'
             : 'Android не смог записать звук. Завершите звонок или запись в другом приложении и повторите.';
         }
-        await discardAndroidRecording(state);
+        if (starting || ['recording_ended','recording_empty'].includes(error.code)) {
+          state.androidSession = null;
+          if (!state.savedAudio) await removeDraft(state.owner,state.localId).catch(() => {});
+        } else {
+          record.textContent = 'Получить запись с Android';
+        }
       } finally {
-        if (recordingReady || capture !== state || state.suspended) await discardAndroidRecording(state);
         record.disabled = close.disabled = false;
+        if (recordingReady) send.disabled = false;
         if (!state.androidSession) {
           record.textContent = state.file?.size ? 'Записать заново' : 'Начать запись';
           file.disabled = consent.disabled = false;
           send.disabled = !state.file?.size;
         }
       }
-      if (recordingReady && capture === state && !state.suspended) send.click();
+      if (recordingReady && capture === state && !state.suspended && !restoring) {
+        if (navigator.onLine === false && state.savedAudio) message.textContent =
+          'Запись на устройстве. После подключения её можно отправить на расшифровку.';
+        if (navigator.onLine !== false) send.click();
+      }
     }
     file.addEventListener('change',() => {
+      freshDraft();
       state.file = file.files[0];
       send.disabled = !state.file?.size;
+      download.hidden = !state.file?.size;
       message.textContent = state.file ? 'Аудиофайл выбран.' : '';
     });
     record.dataset.ntStop='true';
     const close = button('Закрыть',() => {
-      if (state.busy || state.androidSession || state.recorder?.state === 'recording') return;
-      if (state.file?.size && !state.sent && !confirm('Закрыть без отправки записи?')) return;
+      if (state.busy || state.recorder?.state === 'recording') return;
+      if (state.file?.size && !state.sent && !state.savedAudio && !state.androidSession &&
+          !confirm('Запись ещё не сохранена. Закрыть окно?')) return;
       dialog.close();
     });
     const send = button(context.attachOnly?'Сохранить аудио':'Отправить на расшифровку',() => operation(send,message,async () => {
@@ -1274,17 +1437,32 @@
       if (!type) {message.textContent = 'Формат записи не поддерживается.'; return;}
       state.busy = true; file.disabled = true; record.disabled = true; close.disabled = true;
       try {
-        const id = (state.id ||= context.id || crypto.randomUUID());
-        if (!context.id) await api({...context,action:'create',id});
-        const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly});
-        const count = Math.ceil(state.file.size / meta.partSize);
-        for (let index = 0; index < count; index++) {
-          message.textContent = 'Загрузка · ' + (index + 1) + ' из ' + count;
-          const offset = index * meta.partSize;
-          await api({id,part:index},state.file.slice(offset,offset + meta.partSize));
+        const id = (state.id ||= context.id || state.localId);
+        state.consent = true;
+        try { await saveFile(); await saveDraft(state); } catch {}
+        if (navigator.onLine === false) {
+          message.textContent = state.savedAudio ? 'Запись на устройстве. Когда появится интернет, нажмите «Отправить на расшифровку».' : localFailure;
+          return;
         }
-        await api({action:'complete',id});
+        const starting = !context.id ? await api({...context,action:'create',id}) : null;
+        try {
+          if (!['queued','ready'].includes(starting?.row?.audio_state)) {
+            const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly});
+            const count = Math.ceil(state.file.size / meta.partSize);
+            for (let index = 0; index < count; index++) {
+              message.textContent = 'Загрузка · ' + (index + 1) + ' из ' + count;
+              const offset = index * meta.partSize;
+              await api({id,part:index},state.file.slice(offset,offset + meta.partSize));
+            }
+          }
+          await api({action:'complete',id});
+        } catch (error) {
+          if (error.message !== 'already_submitted') throw error;
+          await api({action:'complete',id});
+        }
         state.sent = true;
+        await discardAndroidRecording(state);
+        await removeDraft(state.owner,state.localId).catch(() => {});
         dialog.close();
         if (context.visitForm) {
           if (state.visitId) {
@@ -1300,7 +1478,7 @@
         }
       } catch (error) {
         delete dialog.dataset.docked;
-        throw error;
+        message.textContent = (state.savedAudio ? 'Запись осталась на устройстве. ' : '') + errorText(error);
       } finally {
         state.busy = false; file.disabled = false; close.disabled = false;
         record.disabled = false;
@@ -1313,24 +1491,38 @@
     const primary=group(record,returnToVisit,settings);
     primary.hidden=!!context.attachOnly;
     primary.classList.add('nt-record-actions');
-    const options=group(close,send);
+    const options=group(close,download,send);
     options.classList.add('nt-record-options');
     dialog.append(agreement,primary,field('Или выберите аудиофайл',file),message,options);
     dialog.show();
+    if (draft?.hasAudio) {
+      record.disabled = file.disabled = true;
+      localAudio(['chunks'],'readonly', table => table('chunks').getAll(draftRange(draft.owner,draft.id)))
+        .then(rows => {
+          if (capture !== state || !rows?.length) return;
+          const parts = rows.map(row => row.audio);
+          state.file = new Blob(parts,{type:parts[0]?.type});
+          state.persistedFile = state.file;
+          download.hidden = send.disabled = !state.file.size;
+          message.textContent = 'Запись восстановлена с этого устройства.';
+        }).catch(() => { message.textContent = 'Не удалось открыть сохранённое аудио.'; })
+        .finally(() => { record.disabled = file.disabled = false; });
+    } else if (draft?.androidSession && state.android) {
+      void recordAndroid(true);
+    }
   }
   dialog.addEventListener('cancel',event => event.preventDefault());
   dialog.addEventListener('close',() => {
     const finished = capture;
     capture = null;
     delete dialog.dataset.docked;
-    void discardAndroidRecording(finished);
     if (finished?.recorder?.state === 'recording') finished.recorder.stop();
     finished?.stream?.getTracks().forEach(track => track.stop());
   });
   window.addEventListener('pagehide',() => {
     if (!capture) return;
     capture.suspended = true;
-    void discardAndroidRecording(capture);
+    if (capture.recorder?.state === 'recording') capture.recorder.stop();
     capture.stream?.getTracks().forEach(track => track.stop());
   });
   window.addEventListener('pageshow',() => {
@@ -1365,6 +1557,7 @@
     if (state && state.context.visitForm===detail?.form && detail.visit?.id &&
         state.context.client_id===detail.visit.client_id && state.owner===currentUser?.id) {
       state.visitId=detail.visit.id;
+      if (state.savedAudio || state.androidSession) void saveDraft(state).catch(() => {});
     }
     const draft = visitLinks.get(detail?.form);
     if (!draft || !detail.visit?.id || draft.client !== detail.visit.client_id || draft.owner !== currentUser?.id) return;

@@ -44,6 +44,13 @@ function ensure(){
  windowEl.querySelector('#my-mileage-month-v1').addEventListener('change',load);
 }
 function close(){windowEl?.classList.remove('open');}
+function trackStatus(day){
+ if(day.status==='incomplete')return '⏳ Предварительно';
+ if(day.status==='ok')return 'День закрыт';
+ const reasons={no_track:'нет GPS-трека',track_gap:'разрыв GPS-трека',track_edge:'пропущено начало или конец'};
+ const reason=reasons[day.coverage_issue];
+ return reason?'⚠ Проверить · '+reason:'⚠ Проверить';
+}
 async function open(){
  if(!mine())return;ensure();windowEl.querySelector('#my-mileage-month-v1').value=monthNow();
  windowEl.classList.add('open');await load();
@@ -71,7 +78,7 @@ async function load(){
    '<div style="overflow:auto"><table class="tbl"><thead><tr><th>Дата</th><th>Пробег</th><th>Сессий</th><th>Топливо</th><th>Статус</th></tr></thead><tbody>'+
    (rows.length?rows.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+km(x.distance_km)+'</td>'+
     '<td>'+Number(x.sessions||0)+'</td><td>'+(x.fuel_l==null?'—':Number(x.fuel_l)+' л')+'</td>'+
-    '<td>'+(x.status==='ok'?'✓ Завершён':x.status==='incomplete'?'⏳ Предварительно':'⚠ Проверить')+'</td></tr>').join(''):
+    '<td>'+trackStatus(x)+'</td></tr>').join(''):
     '<tr><td colspan="5">GPS-дней в этом месяце нет.</td></tr>')+'</tbody></table></div>';
  }catch(e){content.textContent='Не удалось загрузить собственный пробег: '+String(e.message||e);}
  finally{busy=false;}

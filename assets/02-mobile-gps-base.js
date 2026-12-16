@@ -362,12 +362,23 @@ async function v19StopWorkday(){
   if(!confirm('Завершить рабочий день и остановить запись маршрута?'))return;
   const btn=document.getElementById('workday-stop-btn');if(btn){btn.disabled=true;btn.textContent='Завершаю…';}
   try{
-    const geo=await getGeoNow(12000);
-    const tracker=v19NativeTracker();if(tracker&&typeof tracker.stop==='function')await tracker.stop();
-    await new Promise(r=>setTimeout(r,1200));
-    const {error}=await db.rpc('gps_finish_my_workday',{p_workday_id:v19MyWorkday.id,p_lat:geo?.lat||null,p_lng:geo?.lng||null,p_accuracy:geo?.accuracy||null,p_reason:'manager_finished'});
-    if(error)throw error;v19MyWorkday=null;await v19RenderManagerWorkday();v19RenderWorkdayCard();alert('Рабочий день завершён. Запись GPS остановлена.');
-  }catch(e){alert('Не удалось завершить рабочий день: '+(e.message||e));}
+    const id=v19MyWorkday.id;
+    const geo=await getGeoNow(12000).catch(()=>null);
+    const {error}=await db.rpc('gps_finish_my_workday',{p_workday_id:id,p_lat:geo?.lat??null,p_lng:geo?.lng??null,p_accuracy:geo?.accuracy??null,p_reason:'manager_finished'});
+    if(error) {
+      // The reply may have been lost after the server committed the close.
+      const {data:closed}=await db.from('gps_workdays').select('status').eq('id',id).eq('user_id',currentUser.id).maybeSingle();
+      if(closed?.status!=='completed')throw error;
+    }
+    v19MyWorkday=null;
+    const tracker=v19NativeTracker();
+    let stopped=true;
+    try { if(typeof tracker?.stop==='function')await tracker.stop(); }
+    catch { stopped=false; }
+    await v19RenderManagerWorkday();v19RenderWorkdayCard();
+    alert(stopped?'Рабочий день завершён. Оставшиеся GPS-точки будут отправлены при подключении.':
+      'Рабочий день завершён в CRM. Приложение не подтвердило остановку GPS. Откройте «Рабочий день» ещё раз.');
+  }catch(e){alert('Не удалось подтвердить завершение дня. Запись маршрута продолжится, повторите после восстановления связи.\n'+(e.message||e));}
   finally{if(btn){btn.disabled=false;btn.textContent='■ Завершить рабочий день';}}
 }
 async function v19RenderManagerWorkday(){
