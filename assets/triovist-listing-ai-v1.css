@@ -1,0 +1,24 @@
+.tla-workspace { display: grid; gap: 16px; color: var(--text); min-width: 0; }
+.tla-workspace h2, .tla-workspace h3, .tla-workspace p { margin: 0; }
+.tla-workspace header, .tla-workspace .tla-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tla-workspace h2 { font-size: 24px; }
+.tla-workspace .tla-muted { color: var(--sub); font-size: 13px; }
+.tla-workspace .tla-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.tla-workspace .tla-tabs [aria-pressed=true] { border-color: var(--accent, #2563eb); font-weight: 650; }
+.tla-workspace .tla-body, .tla-workspace article { display: grid; gap: 12px; }
+.tla-workspace article, .tla-workspace .tla-chart { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+.tla-workspace .tla-table { overflow-x: auto; }
+.tla-workspace table { width: 100%; border-collapse: collapse; text-align: left; }
+.tla-workspace th, .tla-workspace td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tla-workspace thead { background: var(--card); }
+.tla-workspace svg { width: min(660px,100%); height: auto; color: var(--accent, #2563eb); }
+.tla-workspace .tla-chart svg text { fill: var(--sub); font-size: 10px; }
+.tla-workspace .tla-chart svg circle { fill: currentColor; }
+.tla-workspace .tla-chart svg line { stroke: currentColor; stroke-width: 2; }
+.tla-workspace .tla-chart { margin-bottom: 12px; }
+.tla-workspace .tla-chart ol { display: flex; flex-wrap: wrap; gap: 8px 26px; padding-left: 22px; }
+.tla-workspace .form-input { width: auto; max-width: 100%; }
+@media (max-width: 600px) {
+  .tla-workspace .tla-controls label { display: grid; gap: 4px; width: 100%; }
+  .tla-workspace .tla-table { font-size: 13px; }
+}

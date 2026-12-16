@@ -1,12 +1,12 @@
 /* RESANTA CRM v23.6.377 · TRIOVIST ROOT · direct workspace router + stable access */
 (function(){
 'use strict';
-const V='v23.6.417-triovist-commerce',STORE='resanta_triovist_root_v23614_tab',LEADERS=new Set(['payushin_ar@resanta.ru','sidarovich_kn@resanta.ru']),INFOGRAPHIC_OWNER='payushin_ar@resanta.ru';
+const V='v23.6.417-triovist-commerce-listing-ai',STORE='resanta_triovist_root_v23614_tab',LEADERS=new Set(['payushin_ar@resanta.ru','sidarovich_kn@resanta.ru']),INFOGRAPHIC_OWNER='payushin_ar@resanta.ru';
 if(window.RESANTA_TRIOVIST_ROOT_V23614?.version===V)return;
 if(window.RESANTA_TRIOVIST_ROOT_BOOTING_V23614===V)return;
 window.RESANTA_TRIOVIST_ROOT_BOOTING_V23614=V;
 if(window.RESANTA_TRIOVIST_ROOT_V23614){try{delete window.RESANTA_TRIOVIST_ROOT_V23614}catch(_){try{window.RESANTA_TRIOVIST_ROOT_V23614=null}catch(__){}}}
-const WORK=['home','sales','groups','shares','stock','tasks','motivation','parser','competitors','infographics'],COMM=['anp','si','budget'];
+const WORK=['home','sales','groups','shares','stock','tasks','motivation','parser','competitors','listing-ai','infographics'],COMM=['anp','si','budget'];
 let ctx=null,shell=null,panel=null,active='home',unixHealthy=false,busy=false,refreshBusy=false,navEpoch=0,mo=null,salesChannel=null,pendingSalesRefresh=false,lastSalesStamp='',commerceRequest=0;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=v=>(Number(v)||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' BYN';
@@ -146,11 +146,56 @@ async function prepareDirectWork(k){
 function hideOld(){const p=page();if(!p||!p.classList.contains('active')||(active==='home'&&unixHealthy))return;const legacyHead=p.firstElementChild;if(legacyHead&&/Триовист\s*\/\s*21vek\.by/i.test(text(legacyHead)))legacyHead.style.setProperty('display','none','important');const bars=[];for(const b of p.querySelectorAll('button')){const t=text(b);if(/Отгрузки\s*1С|Новинки|Карточки\s*21vek/i.test(t))b.style.setProperty('display','none','important');if(!/Сводка/i.test(t))continue;const x=b.parentElement,all=x?[...x.querySelectorAll(':scope > button')].map(text).join('|'):'';if(/Продажи/i.test(all)&&/Остатки/i.test(all))bars.push(x)}bars.forEach(x=>x.style.setProperty('display','none','important'))}
 function choose(k){active=k;const pg=page();if(pg)pg.dataset.triovistView=k;window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.show?.(k==='home'&&unixHealthy&&!!pg?.classList.contains('active'));shell?.querySelectorAll('[data-tr14]').forEach(b=>b.classList.toggle('on',b.dataset.tr14===k));try{localStorage.setItem(STORE+'|'+(ctx?.email||''),k)}catch(_){}}
 function canSeeInfographics(){return String(ctx?.email||'').trim().toLowerCase()===INFOGRAPHIC_OWNER}
-function visibleWorkKeys(){return WORK.filter(k=>k!=='infographics')}
+let listingAllowed=false, listingActor=null, listingAccessEpoch=0, listingAccessInit=false, listingWorkspace=null, listingMount=null;
+function closeListing(){listingWorkspace?.close();listingWorkspace=null;listingMount?.remove();listingMount=null}
+function setListingAllowed(allowed){
+ listingAllowed=allowed;
+ const button=shell?.querySelector('[data-tr14="listing-ai"]');
+ if(!allowed){button?.remove();return}
+ if(button)return;
+ const neighbor=shell?.querySelector('[data-tr14="competitors"]');
+ if(!neighbor)return;
+ const item=document.createElement('button');
+ item.type='button';item.dataset.tr14='listing-ai';item.textContent='Листинг AI';
+ neighbor.after(item);
+}
+async function checkListingAccess(session){
+ const next=session?.user?.id||null,epoch=++listingAccessEpoch;
+ if(next!==listingActor){
+  listingActor=next;setListingAllowed(false);closeListing();
+  if(active==='listing-ai'&&shell?.isConnected)await activate('home');
+ }
+ if(!next)return;
+ try{
+  const result=await rpc('triovist_listing_ai_access_v1');
+  if(epoch!==listingAccessEpoch)return;
+  setListingAllowed(result===true);
+  if(!listingAllowed&&active==='listing-ai'&&shell?.isConnected)await activate('home');
+ }catch(_){
+  if(epoch!==listingAccessEpoch)return;
+  setListingAllowed(false);closeListing();
+  if(active==='listing-ai'&&shell?.isConnected)await activate('home');
+ }
+}
+function initListingAccess(){
+ if(listingAccessInit)return;
+ const auth=dbx()?.auth;
+ if(!auth?.onAuthStateChange)return;
+ listingAccessInit=true;
+ auth.onAuthStateChange((event,session)=>{
+  if(session?.user?.id!==listingActor||event==='SIGNED_OUT'){
+   closeListing();setListingAllowed(false);
+   if(active==='listing-ai')panel?.replaceChildren();
+   ++listingAccessEpoch;
+  }
+  setTimeout(()=>checkListingAccess(session).catch(()=>{}),0);
+ });
+}
+function visibleWorkKeys(){return WORK.filter(k=>k!=='infographics'&&(k!=='listing-ai'||listingAllowed))}
 function remembered(){try{const k=localStorage.getItem(STORE+'|'+(ctx?.email||''));if(k==='cards')return'parser';if(k==='infographics'&&!canSeeInfographics())return'home';return[...visibleWorkKeys(),...COMM].includes(k)?k:'home'}catch(_){return'home'}}
 function shellComplete(el=shell){if(!el?.isConnected)return false;const need=[...visibleWorkKeys(),...COMM],keys=[...el.querySelectorAll('[data-tr14]')].map(b=>b.dataset.tr14),got=new Set(keys);return keys.length===need.length&&need.every(k=>got.has(k))}
 function repairShell(){const el=shell?.isConnected?shell:document.getElementById('tr14-shell');if(!el)return false;const orphan=el!==shell;if(orphan||!shellComplete(el)){el.remove();const pp=panel?.isConnected?panel:document.getElementById('tr14-panel');pp?.remove();shell=null;panel=null;return true}return false}
-function dom(){const p=page(),h=host();if(!p||!h)return false;repairShell();if(!shell?.isConnected){shell=document.createElement('div');shell.id='tr14-shell';const w=[['home','📊 Сводка'],['sales','💰 Продажи'],['groups','📈 Товарные группы'],['shares','📊 Доли 21vek'],['stock','📦 Остатки и заказ'],['tasks','🤖 Задачи ИИ'],['motivation','🏆 Бонусы и план'],['parser','🌐 Парсер 21vek'],['competitors','⚔️ Конкуренты 21vek'],...[]],c=[['anp','🧾 АНП'],['si','🛠 Компенсация СИ'],['budget','💼 Бюджет']],r=a=>a.map(x=>`<button type="button" data-tr14="${x[0]}">${x[1]}</button>`).join('');shell.innerHTML=`<div class="tr14-head"><b>Триовист (21vek.by)</b><div class="tr14-head-actions"><span>${esc(ctx?.name||ctx?.email||'')}</span><button type="button" class="tr14-refresh" data-tr14-refresh>↻ Обновить</button></div></div><div class="tr14-g"><div class="tr14-box"><div class="tr14-label">РАБОТА</div><div class="tr14-row">${r(w)}</div></div><div class="tr14-box c"><div class="tr14-label">КОММЕРЦИЯ</div><div class="tr14-row">${r(c)}</div></div></div>`;shell.onclick=e=>{const rb=e.target.closest('[data-tr14-refresh]');if(rb){e.preventDefault();refreshCurrent();return}const b=e.target.closest('[data-tr14]');if(b)activate(b.dataset.tr14,true).catch(error)};h.insertBefore(shell,h.firstChild)}if(!panel?.isConnected){panel=document.createElement('div');panel.id='tr14-panel';shell.insertAdjacentElement('afterend',panel);bind()}hideOld();sync();return true}
+function dom(){const p=page(),h=host();if(!p||!h)return false;repairShell();if(!shell?.isConnected){shell=document.createElement('div');shell.id='tr14-shell';const w=[['home','📊 Сводка'],['sales','💰 Продажи'],['groups','📈 Товарные группы'],['shares','📊 Доли 21vek'],['stock','📦 Остатки и заказ'],['tasks','🤖 Задачи ИИ'],['motivation','🏆 Бонусы и план'],['parser','🌐 Парсер 21vek'],['competitors','⚔️ Конкуренты 21vek'],...(listingAllowed?[['listing-ai','Листинг AI']]:[])],c=[['anp','🧾 АНП'],['si','🛠 Компенсация СИ'],['budget','💼 Бюджет']],r=a=>a.map(x=>`<button type="button" data-tr14="${x[0]}">${x[1]}</button>`).join('');shell.innerHTML=`<div class="tr14-head"><b>Триовист (21vek.by)</b><div class="tr14-head-actions"><span>${esc(ctx?.name||ctx?.email||'')}</span><button type="button" class="tr14-refresh" data-tr14-refresh>↻ Обновить</button></div></div><div class="tr14-g"><div class="tr14-box"><div class="tr14-label">РАБОТА</div><div class="tr14-row">${r(w)}</div></div><div class="tr14-box c"><div class="tr14-label">КОММЕРЦИЯ</div><div class="tr14-row">${r(c)}</div></div></div>`;shell.onclick=e=>{const rb=e.target.closest('[data-tr14-refresh]');if(rb){e.preventDefault();refreshCurrent();return}const b=e.target.closest('[data-tr14]');if(b)activate(b.dataset.tr14,true).catch(error)};h.insertBefore(shell,h.firstChild)}if(!panel?.isConnected){panel=document.createElement('div');panel.id='tr14-panel';shell.insertAdjacentElement('afterend',panel);bind()}hideOld();sync();return true}
 async function refreshCurrent(){
  if(refreshBusy)return;
  const b=shell?.querySelector('[data-tr14-refresh]'),label=b?.textContent||'↻ Обновить',k=active;
@@ -173,6 +218,7 @@ async function refreshCurrent(){
      const mod=window.RESANTA_TRIOVIST_GROUP_DYNAMICS_V236120;
      if(mod?.refresh)await mod.refresh();else if(mod?.open)await mod.open(panel,ctx);
    }else if(k==='shares')await window.RESANTA_TRIOVIST_SHARES360_V1?.refresh?.();
+   else if(k==='listing-ai')await listingWorkspace?.refresh();
    else if(k==='competitors'){
      const mod=window.RESANTA_TRIOVIST_COMPETITORS_V236218;
      if(mod?.open)await mod.open(panel,ctx,true);
@@ -213,9 +259,26 @@ function subscribeSalesImport(){
 function sync(){const p=page();if(!p||!shell||!panel)return;const on=p.classList.contains('active');
  const mot=document.getElementById('tri-mot-compare-v236200');
  if(mot)mot.style.setProperty('display',on&&active==='motivation'?'block':'none','important');
- shell.style.setProperty('display',on?'block':'none','important');if(!on){panel.style.setProperty('display','none','important');p.style.removeProperty('display');window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.show?.(false);return}if(active==='home'&&unixHealthy&&window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.open){p.style.setProperty('display','none','important');panel.style.setProperty('display','none','important');window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1.show(true)}else if(active==='motivation'){p.style.setProperty('display','none','important');panel.style.setProperty('display','none','important')}else if(COMM.includes(active)||active==='groups'||active==='shares'||active==='competitors'||active==='infographics'){p.style.setProperty('display','none','important');panel.style.setProperty('display','block','important')}else{p.style.setProperty('display','block','important');panel.style.setProperty('display','none','important')}if(active!=='home'||!unixHealthy)window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.show?.(false);hideOld();
+ shell.style.setProperty('display',on?'block':'none','important');if(!on){if(active==='listing-ai'){closeListing();panel.replaceChildren()}panel.style.setProperty('display','none','important');p.style.removeProperty('display');window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.show?.(false);return}if(active==='home'&&unixHealthy&&window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.open){p.style.setProperty('display','none','important');panel.style.setProperty('display','none','important');window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1.show(true)}else if(active==='motivation'){p.style.setProperty('display','none','important');panel.style.setProperty('display','none','important')}else if(COMM.includes(active)||active==='groups'||active==='shares'||active==='competitors'||active==='listing-ai'||active==='infographics'){p.style.setProperty('display','none','important');panel.style.setProperty('display','block','important')}else{p.style.setProperty('display','block','important');panel.style.setProperty('display','none','important')}if(active!=='home'||!unixHealthy)window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.show?.(false);hideOld();
  // On first entry, start() may have opened the saved tab while Triovist was hidden.
  if(on)window.RESANTA_TRIOVIST_NATIVE_SECTIONS_V1?.mount?.(active,ctx);
+}
+function showListing(){
+ closeListing();
+ const mount=document.createElement('div');listingMount=mount;
+ panel.replaceChildren(mount);
+ if(!document.getElementById('triovist-listing-ai-styles')){
+  const sheet=document.createElement('link');
+  sheet.id='triovist-listing-ai-styles';sheet.rel='stylesheet';
+  sheet.href='./assets/triovist-listing-ai-v1.css?v=1';document.head.appendChild(sheet);
+ }
+ return import('./triovist-listing-ai-v1.mjs?v=1').then(({openListingWorkspace})=>{
+  if(!mount.isConnected||active!=='listing-ai'||!listingAllowed)return;
+  listingWorkspace=openListingWorkspace(mount,rpc);
+  return listingWorkspace.refresh();
+ }).catch(()=>{
+  if(mount.isConnected)mount.textContent='Не удалось открыть «Листинг AI». Повторите попытку.';
+ });
 }
 function error(e){panel.innerHTML=`<div class="tr14-warn"><b>Ошибка.</b><br>${esc(e?.message||e)}</div>`;panel.style.setProperty('display','block','important')}
 async function work(k,token){
@@ -282,6 +345,7 @@ async function activate(k,save=false){
  if(k==='infographics'&&!canSeeInfographics())k='home';
  if(![...visibleWorkKeys(),...COMM].includes(k))k='home';
  const token=++navEpoch;
+ if(k!=='listing-ai')closeListing();
  if(k==='home'&&window.RESANTA_TRIOVIST_UNIX_DIRECTOR_V1?.open){
   choose(k);
   // Keep legacy page available until the new read-only overview has rendered.
@@ -304,7 +368,10 @@ async function activate(k,save=false){
   if(token===navEpoch&&active===k)sync();
   return;
  }
- if(k==='shares'){
+ if(k==='listing-ai'){
+   choose(k);sync();
+   await showListing();
+ }else if(k==='shares'){
    choose(k);page().style.setProperty('display','none','important');panel.style.setProperty('display','block','important');
    panel.innerHTML='<div class="tr14-info">Загружаю Доли 21vek…</div>';
    const mod=window.RESANTA_TRIOVIST_SHARES360_V1;
@@ -564,7 +631,7 @@ function setBudgetHelp(button,open){
  help.toggleAttribute('data-open',open);
  help.toggleAttribute('data-dismissed',!open);
 }
-async function ensure(){if(busy)return false;busy=true;try{if(!ctx){ctx=await context();if(!ctx)return false}css();return dom()}finally{busy=false}}
+async function ensure(){if(busy)return false;busy=true;try{if(!ctx){ctx=await context();if(!ctx)return false}initListingAccess();css();return dom()}finally{busy=false}}
 // Observe only the Triovist navigation state, never unrelated CRM DOM churn.
 let observedPage=null;
 function watch(){
@@ -573,6 +640,7 @@ function watch(){
   mo=new MutationObserver(()=>{
    ensure().then(async()=>{
     sync();
+    if(active==='listing-ai'&&listingAllowed&&page()?.classList.contains('active')&&!listingMount?.isConnected)void showListing();
     if(pendingSalesRefresh&&page()?.classList.contains('active')&&(active==='home'||active==='sales')){
      pendingSalesRefresh=false;await refreshCurrent()
     }
@@ -606,7 +674,7 @@ function watch(){
 // Reconcile visibility without reloading finance/budget content or losing typed inputs.
 function resumeView(){
  if(document.hidden||!page()?.classList.contains('active')||!panel?.isConnected)return false;
- sync();return true;
+ sync();if(active==='listing-ai'&&listingAllowed&&!listingMount?.isConnected)void showListing();return true;
 }
 async function start(){if(!await ensure())return false;watch();subscribeSalesImport();const preferred=remembered();active=preferred;try{await activate(preferred)}catch(e){console.warn('Triovist '+V+' saved tab failed, fallback to summary',e);try{localStorage.removeItem(STORE+'|'+(ctx?.email||''))}catch(_){}active='home';await activate('home')}sync();window.RESANTA_TRIOVIST_ROOT_V23614=Object.freeze({version:V,singleOwner:true,shellOutsidePage:true,asciiStorageKeys:true,originalFileNamePreserved:true,budgetExVat:true,managerTabRecovery:true,managerTabVisibilityRecovery:true,parserTab:true,directWorkspaceRouter:true,instantTabSwitch:true,sectionRefreshIsolation:true,navigationEpoch:true,lazyDataByTab:true,fastMonthlyTasks:true,singleMotivationSurface:true,forcedDirectCardVisibility:true,nonStickyMenu:true,separateSalesWorkspace:true,noLegacyButtonDependency:true,salesRealtimeRefresh:true,noSalesPolling:true,infographicPayushinOnly:true,infographicArchived:true,readOnlyResume:true,resumeView});console.info('RESANTA Triovist '+V+' ROOT',ctx);return true}
 // Only one initialization (including the home RPC) may run at a time.
