@@ -23,15 +23,21 @@ const standRows=()=>rows(state.data?.stands);
 const photoNeedsUpdate=p=>!photo(p)||(p.photo_days==null||Number(p.photo_days)>30);
 const help=(label,content)=>window.crmWorkspaceHelp?.(label,content,{floating:true})||
  '<details><summary>✦ '+esc(label)+'</summary>'+content+'</details>';
-function shipmentState(p){
- if(dataOk(p)&&p.ship_6m!=null){
-  if(Number(p.ship_rows_6m)===0)return 'Нет отгрузок по артикулам стенда';
-  return money(p.ship_6m)+(p.ship_units_6m!=null?' · '+Number(p.ship_units_6m).toLocaleString('ru-RU')+' шт.':'');
- }
- if(p.sales_confidence==='period_incomplete')return 'В 1С загружены не все месяцы';
- if(p.client_history_rows===0)return 'Сверить контрагента 1С';
- if(p.unresolved_skus>0||p.registered_skus===0)return 'Уточнить артикулы';
- return 'Отгрузки 1С не подтверждены';
+function shipmentAction(p){
+ if(Number(p.client_history_rows)===0)return 'Сверить контрагента 1С';
+ if(Number(p.unresolved_groups??p.unresolved_skus)>0||Number(p.unique_skus)===0)return 'Уточнить артикулы стенда';
+ if(Number(p.months_loaded)<6||p.sales_confidence==='period_incomplete')return 'Проверить загрузку 1С за период';
+ return '';
+}
+function shipmentAmount(value,units){
+ return money(value)+' BYN'+(units==null?'':' · '+Number(units).toLocaleString('ru-RU')+' шт.');
+}
+function shipmentsForRow(row,s){
+ if(!row.chosen)return 'Нужен артикул';
+ if(!Number(s.client_history_rows))return 'Требуется контрагент';
+ if(!Number(s.months_loaded))return 'Нет загруженных месяцев';
+ if(!Number(row.ship_rows_6m))return Number(s.months_loaded)===6?'Нет отгрузок':'Нет отгрузок в загруженных месяцах';
+ return shipmentAmount(row.ship_6m,row.ship_units_6m);
 }
 const messages={
  asset_check:['Учёт имущества','warn','Инвентарный номер не привязан. Ответственный руководитель может сверить оборудование с реестром ОС.'], 
@@ -46,11 +52,13 @@ const messages={
 };
 const stateOf=p=>messages[p.priority_code]||messages.maintain;
 function attachCSS(){
- if(el('s268-css-link'))return;
+ if(el('s268-css-link')?.href.includes('20261216-stand-workspace'))return;
+ el('s268-css-link')?.remove();
+ el('s269-css-link')?.remove();
  const l=document.createElement('link');l.id='s268-css-link';l.rel='stylesheet';
- l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261209-stand-advice';
+ l.href='./assets/268-stands360-uniai-unix-v2.css?v=20261216-stand-workspace';
  document.head.appendChild(l);
- const extra=document.createElement('link');extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261201-stands-visits';document.head.appendChild(extra);
+ const extra=document.createElement('link');extra.id='s269-css-link';extra.rel='stylesheet';extra.href='./assets/269-stands360-feedback-v3.css?v=20261216-stand-workspace';document.head.appendChild(extra);
 }
 async function rpc(fn,args){
  const d=dbclient();if(!d)throw new Error('Нет подключения к CRM');
@@ -117,7 +125,7 @@ function table(){
  '<th>Фото стенда</th><th>Следующий визит</th><th>Что сделать</th></tr></thead><tbody>'+
  selected.map(p=>{
   const action=!p.asset_code?'Подтвердить инвентарный номер':(p.remind_on_visit||photoNeedsUpdate(p))?(photo(p)?'Обновить фото':'Добавить фото'):
-   !dataOk(p)?shipmentState(p):stateOf(p)[0];
+   (!dataOk(p)&&shipmentAction(p))||stateOf(p)[0];
   return '<tr data-s268-detail="'+esc(p.id)+'" tabindex="0">'+
    '<td><b>'+esc(p.client_name)+'</b><small>'+esc([brandName(p.stand_brand),p.manager_name,p.address].filter(Boolean).join(' · '))+'</small></td>'+
    '<td data-label="Инвентарный номер">'+esc(p.asset_code||'Не привязан')+'</td>'+
@@ -159,7 +167,8 @@ function explain(p){
   actions.push(p.vision_status==='bad_photo'?'Сделать новый снимок стенда.':
    'Обновить фото или запросить у продавца. Напоминание появится после утверждения визита.');
  }
- if(!dataOk(p))actions.push(shipmentState(p)+'.');
+ const shipmentNext=shipmentAction(p);
+ if(!dataOk(p)&&shipmentNext)actions.push(shipmentNext+'.');
  if(!actions.length)actions.push(stateOf(p)[2]);
  return '<section class="s268-panel s268-next"><h3>Что сделать по стенду</h3><ul>'+
   actions.map(action=>'<li>'+esc(action)+'</li>').join('')+'</ul></section>';
@@ -170,11 +179,11 @@ function photoHTML(p,source){
  const older=rows(source).find(x=>x.storage_path&&x.storage_path!==photo(p));
  if(older)pic.push(older);
  state.photoPaths=pic.map(x=>x.storage_path);
- return '<div class="s268-photos">'+pic.map((x,i)=>'<div class="s268-photo"><b>'+
- (i?'Предыдущее фото':photoNeedsUpdate(p)?'Последнее фото':'Актуальное фото')+'</b>'+
- '<img alt="Фото стенда" data-s268-path="'+esc(x.storage_path)+'" data-s268-full="'+esc(x.storage_path)+'" title="Нажмите для увеличения">'+
- '<button class="s268-secondary" data-s268-full="'+esc(x.storage_path)+'">Увеличить</button><small>'+date(x.captured_at)+'</small></div>').join('')+
- (pic.length===0?'<p class="s268-muted">У этого стенда пока нет фотографии.</p>':'')+'</div>';
+ return '<div class="s268-photos">'+pic.map((x,i)=>'<figure class="s268-photo"><button type="button" class="s268-photo-thumb" data-s268-full="'+esc(x.storage_path)+'" aria-label="'+
+  (i?'Открыть предыдущее фото стенда':'Открыть последнее фото стенда')+'">'+
+  '<img alt="Фото стенда" data-s268-path="'+esc(x.storage_path)+'"><span>Открыть оригинал</span></button>'+
+  '<figcaption><b>'+(i?'Предыдущее фото':'Последнее фото')+'</b> · '+date(x.captured_at)+'</figcaption></figure>').join('')+
+  (pic.length===0?'<p class="s268-muted">У этого стенда пока нет фотографии.</p>':'')+'</div>';
 }
 function brandEvidence(s){
  const totals=s?.brand_skus;
@@ -188,7 +197,7 @@ function brandEvidence(s){
     '<p><b>'+esc(brandName(brand))+'</b> · '+esc(rows(totals[brand]).join(', '))+'</p>').join('')+'</details>':
    '<p class="s268-muted">Бренды по подтверждённым артикулам пока не определены.</p>')+'</section>';
 }
-async function detail(id){
+async function detail(id,photoFeedback='',focusSection=false){
  const p=standRows().find(x=>x.id===id);if(!p)return;
  state.detailId=id;
  modal(p.client_name,[brandName(p.stand_brand),p.asset_code,p.manager_name,p.address].filter(Boolean).join(' · '),'<div class="s268-panel">Сверяю фотографии, SKU и историю 1С…</div>',
@@ -198,141 +207,229 @@ async function detail(id){
  (['dfs','df'].includes(state.data?.actor_role)?'<button class="s268-secondary" data-s268-asset="'+esc(id)+'">Учёт ОС</button>':'')+
  '<button class="s268-secondary" data-s268-close>Закрыть</button>');
  try{
-  const [s,ph,vr]=await Promise.all([
+  const [skuData,ph,vr]=await Promise.all([
    rpc('crm_stands_360_skus_v3',{p_placement_id:id}),
    dbclient().from('stand_photos_v236346').select('storage_path,captured_at')
     .eq('placement_id',id).in('stage',['control','install','installation']).order('captured_at',{ascending:false}).limit(2),
-   dbclient().from('stand_vision_checks_v236347').select('stand_present,fill_pct,own_brand_share_pct,photo_quality_score,summary,created_at,storage_path').eq('placement_id',id).order('created_at',{ascending:false}).limit(1).maybeSingle()
+   dbclient().from('stand_vision_checks_v236347').select('stand_present,fill_pct,own_brand_share_pct,photo_quality_score,summary,created_at,storage_path').eq('placement_id',id).eq('storage_path',photo(p)).eq('status','completed').order('created_at',{ascending:false}).limit(1).maybeSingle()
   ]);
 
   const host=el('s268-modalbody');if(!host||state.detailId!==id)return;
-  state.skuRows=rows(s?.rows);
+  const s=skuData||{};
+  state.skuRows=rows(s.rows);
+  state.boundPoint=s.physical_point_id;
   const metric=[
    ['Инвентарный номер в реестре ОС',p.asset_code||'Не привязан'],
    ['Фото стенда',photo(p)?date(photoDate(p)):'Нет фото'],
-   ['Подтверждённые SKU',p.sku_selected+' / '+p.sku_expected],
+   ['Подтверждённые SKU',s.unique_skus??p.unique_skus??'—'],
    ['Последний визит',p.last_visit_date?date(p.last_visit_date):'Нет подтверждённой записи'],
-   ['Следующий визит',p.next_visit_date?date(p.next_visit_date):p.point_ambiguous?'Уточнить торговую точку':'Маршрут пока не утверждён']];
+   ['Следующий визит',p.next_visit_date?date(p.next_visit_date):p.point_ambiguous?'Уточнить торговую точку':'Дата ещё не назначена']];
   const rowsHTML=state.skuRows.map((x,i)=>{
    const isValid=!['unresolved','partial'].includes(x.sku_state);
    const multi=Number(x.expected)>1;
-   let shipment='—';
-   if(isValid&&x.chosen&&Number(s?.client_history_rows)>0&&Number(s?.months_loaded)===6){
-    shipment=Number(x.ship_rows_6m)===0?'Нет отгрузок':money(x.ship_6m)+' · '+Number(x.ship_units_6m||0).toLocaleString('ru-RU')+' шт.';
-   }
-   return '<tr><td><b>'+esc(x.raw_sku)+'</b>'+(x.product_name?'<small class="s268-muted">'+esc(x.product_name)+'</small>':'')+(multi?'<small class="s268-muted">'+esc(x.chosen)+' из '+esc(x.expected)+' подтверждено</small>':'')+
+   const shipment=shipmentsForRow(x,s);
+   return '<tr><td><b>'+esc(x.raw_sku)+'</b>'+(x.product_name?'<small class="s268-sku-name">'+esc(x.product_name)+'</small>':'')+(multi?'<small class="s268-muted">'+esc(x.chosen)+' из '+esc(x.expected)+' подтверждено</small>':'')+
     (rows(x.multi_skus).length?'<div class="s268-muted">'+esc(x.multi_skus.join(', '))+'</div>':'')+'</td>'+
     '<td><span class="s268-pill '+(isValid?'good':'warn')+'">'+
-    esc(isValid?'Артикулы подтверждены':x.sku_state==='partial'?'Сверка не завершена':multi?'Несколько SKU':'SKU не определён')+'</span></td>'+
+    esc(isValid?(x.from_photo?'Подтверждён по фото':'Подтверждён'):x.sku_state==='partial'?'Сверка не завершена':multi?'Несколько SKU':'SKU не определён')+'</span></td>'+
     '<td>'+esc(shipment)+'</td>'+
-    '<td>'+(isValid&&x.exact_sku&&!x.legacy_sku&&!rows(x.multi_skus).length?'✓':
+    '<td>'+(x.from_photo?'В карточке фото':isValid&&x.exact_sku&&!x.legacy_sku&&!rows(x.multi_skus).length?'✓':
     '<button class="s268-secondary" data-s268-match="'+i+'">'+
     (multi?'Выбрать несколько':x.sku_state==='verified_multi'?'Изменить состав':'Уточнить SKU')+'</button>')+'</td></tr>';
   }).join('');
-  const dataNote=p.client_history_rows===0
-   ?'По текущей привязке нет отчётов 1С. Сверьте контрагента, на которого оформляли накладные.'
-   :'Шесть закрытых месяцев. Суммы и количество из 1С по подтверждённому контрагенту и артикулам стенда.';
-  const source='<p>'+esc(dataNote)+'</p><p>Торговая точка · '+esc(p.client_code||p.client_id)+
-   '</p><p>Контрагент 1С · '+esc(p.legal_client_name||'Требуется сверка')+'</p>'+
-   '<p>Загружено месяцев в 1С · '+esc(p.months_loaded??'—')+' из 6.</p>';
-  const period=p.sales_from&&p.sales_to?date(p.sales_from)+'–'+date(p.sales_to):'';
-  host.innerHTML='<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
-   brandEvidence(s)+explain(p)+
+  const hasAccount=Number(s.client_history_rows)>0;
+  const months=Number(s.months_loaded)||0;
+  const period=s.sales_from&&s.sales_to?date(s.sales_from)+'–'+date(s.sales_to):'';
+  const heading=hasAccount&&months?
+   'Отгрузки подтверждённых SKU · '+shipmentAmount(s.ship_6m):hasAccount?'Нет загруженных месяцев 1С':'Требуется контрагент 1С';
+  const salesNote=hasAccount&&months?'Отгрузки всего контрагента · '+shipmentAmount(s.client_ship_6m):
+   hasAccount?'После загрузки 1С здесь появятся суммы.':'По карточке нет отгрузок в 1С. Укажите контрагента по накладной.';
+  host.innerHTML=(photoFeedback?'<p class="s268-pill good" role="status">'+esc(photoFeedback)+'</p>':'')+
+   '<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
+   scoreCard(p,s,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,storage_path:p.vision_photo_evidence_path})+
+   brandEvidence(s)+explain({...p,...s})+
    '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph?.data)+
    (photo(p)?'<section class="s268-archive-recognition" data-s268-archive><p class="s268-muted">Загружаю распознавание фото…</p></section>':'')+
    help('Источник фото и результат проверки','<p>Источник · '+esc(p.photo_origin==='seller'?'продавец':p.photo_origin==='manager'?'менеджер':'нет записи')+
     '</p><p>'+esc(p.vision_summary||'Проверка фото пока не записана.')+'</p>')+'</section>'+
-   '<details class="s268-detailsection s268-technical"><summary>Артикулы и отгрузки 1С</summary>'+
-   '<div class="crm-workspace-heading"><div><b>'+esc(shipmentState(p))+'</b>'+
-   (period?'<div class="s268-muted">'+esc(period)+'</div>':'')+'</div>'+help('Источник отгрузок 1С',source)+'</div>'+
-   '<div class="s268-skus"><table><thead><tr><th>Артикул</th><th>Подтверждение</th><th>Отгрузки за 6 мес.</th><th>Действие</th></tr></thead><tbody>'+
-   rowsHTML+'</tbody></table></div></details>'+
-   scoreCard(p,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,own_brand_share_pct:p.vision_own_brand_pct,photo_quality_score:p.vision_photo_quality_score,storage_path:p.vision_photo_evidence_path});
+   '<details class="s268-detailsection s268-technical" data-s268-sales><summary>Артикулы и отгрузки 1С</summary>'+
+   '<div class="crm-workspace-heading"><div><b>'+esc(heading)+'</b>'+
+   '<p class="s268-muted">'+esc([period,months+' из 6 месяцев'].filter(Boolean).join(' · '))+'</p>'+
+   '<p class="s268-muted">'+esc(salesNote)+'</p>'+
+   (Number(s.unresolved_groups)?'<p class="s268-muted">Показаны данные по сверенным позициям. Осталось сверить групп · '+esc(s.unresolved_groups)+'</p>':'')+'</div>'+
+   '<button class="s268-secondary" data-s268-client="'+esc(id)+'">'+(hasAccount?'Проверить привязку 1С':'Указать контрагента по накладной')+'</button></div>'+
+   '<div class="s268-skus s268-commerce-rows"><table><thead><tr><th>Артикул</th><th>Подтверждение</th><th>Отгрузки за период</th><th>Действие</th></tr></thead><tbody>'+
+   rowsHTML+'</tbody></table></div></details>';
   const recognition=host.querySelector('[data-s268-archive]');
-  if(recognition)import('./stands-archive-recognition-v1.js?v=20261209-stand-advice').then(module=>{
-   if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient());
+  if(recognition)import('./stands-archive-recognition-v1.js?v=20261216-stand-workspace').then(module=>{
+   if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient(),{
+    onSkuSaved:message=>void detail(id,message,true),
+    openPhoto:(opener,point)=>openOriginalPhoto(photo(p),opener,point),
+   });
+   if(focusSection&&recognition.isConnected)recognition.scrollIntoView({block:'start'});
   }).catch(()=>{recognition.textContent='Не удалось загрузить распознавание фото.'});
   loadThumbs();
  }catch(e){const host=el('s268-modalbody');if(host&&state.detailId===id)host.innerHTML='<div class="s268-ai">Ошибка открытия: '+esc(e?.message||e)+'</div>'}
 }
 
-function scoreCard(p,v){
- const usable=!!v&&v.storage_path===photo(p)&&Boolean(p.vision_checked_at);
- const metrics=[];
- let total=0,available=0;
- const add=(name,weight,earned,why)=>{
-  if(earned==null||!Number.isFinite(Number(earned)))metrics.push({name,weight,earned:null,why});
-  else{const e=Math.max(0,Math.min(weight,Number(earned)));available+=weight;total+=e;metrics.push({name,weight,earned:Math.round(e),why})}
- };
- add('Наличие нашего стенда',25,usable&&typeof v.stand_present==='boolean'?(v.stand_present?25:0):null,'По последнему подтверждённому Vision');
- const fill=Number(v?.fill_pct),own=Number(v?.own_brand_share_pct),quality=Number(v?.photo_quality_score);
- const photoCondition=usable&&v.fill_pct!=null&&v.own_brand_share_pct!=null&&v.photo_quality_score!=null?
-  25*(.35*fill+.45*own+.20*quality)/100:null;
- add('Состояние и бренд',25,photoCondition,photoCondition==null?'Нужна проверка текущего фото':
-  'Заполненность '+fill+'%, доля бренда '+own+'%, качество фото '+quality+'/100');
- const current=Number(p.ship_6m),previous=Number(p.ship_prev_6m);
- let sales=null;
- if(dataOk(p)&&p.ship_6m!=null&&p.ship_prev_6m!=null&&Number(p.sku_expected)>0&&Number(p.client_history_rows)>0&&Number(p.previous_months_loaded)===6){
-  sales=previous>0?35*Math.min(1.2,current/previous)/1.2:current>0?31:0;
- }
- add('Отгрузки SKU · 1С',35,sales,sales==null?'Нужна сверка клиента, артикулов и обоих периодов 1С':
-  'Косвенный коммерческий сигнал. За последние шесть закрытых месяцев '+money(current)+
-  ', за предыдущие шесть '+money(previous)+'.');
- const days=Number(p.photo_days);
- add('Актуальность контроля',15,photo(p)&&p.photo_days!=null?(days<=30?15:days<=60?9:3):null,photo(p)&&p.photo_days!=null?'Фото от '+date(photoDate(p))+' · '+days+' дн. назад':'Нужна дата снимка');
- const hasScore=available===100;
- const scoreLabel=hasScore?Math.round(total)+'/100':sales==null?'Ожидается сверка 1С':'Нужны данные по стенду';
- const points=metrics.map(x=>'<p><b>'+esc(x.name)+' · '+(x.earned==null?'Нужны данные':x.earned+' / '+x.weight+' баллов')+
-  '</b><br>'+esc(x.why)+'</p>').join('');
- return '<section class="s268-score"><div class="s268-scoremain"><b>Эффективность стенда</b>'+
-  '<strong>'+esc(scoreLabel)+'</strong>'+help('Из чего складывается оценка',points+
-   '<p>Давность фото: до 30 дней — 15 баллов, от 31 до 60 — 9, старше — 3.</p>'+
-   '<p>Учёт ОС · '+(p.asset_code?esc(p.asset_code):'требуется подтверждение номера руководителем')+'.</p>')+'</div></section>';
+function scoreCard(p,s,v){
+ const fill=v?.storage_path===photo(p)&&v.fill_pct!=null&&Number.isFinite(Number(v.fill_pct))?
+  Math.round(Math.max(0,Math.min(100,Number(v.fill_pct)))):null;
+ const current=Number(s.ship_6m);
+ const previous=Number(s.ship_prev_6m);
+ const hasSales=Number(s.client_history_rows)>0&&Number(s.months_loaded)>0&&Number(s.unique_skus)>0;
+ const comparable=hasSales&&Number(s.months_loaded)===6&&Number(s.previous_months_loaded)===6;
+ const commercial=comparable?(previous>0?60*Math.max(0,Math.min(1,current/previous)):current>0?60:0):null;
+ const points=fill==null||commercial==null?null:Math.round(commercial+.4*fill);
+ const delta=comparable?(previous>0?((current-previous)/previous*100).toLocaleString('ru-RU',{maximumFractionDigits:0,signDisplay:'exceptZero'})+'%':
+  current>0?'Появились отгрузки':'Движения нет'):'';
+ const missing=[fill==null?'заполненность по текущему фото':'',!comparable?'два полных периода 1С по подтверждённым SKU':''].filter(Boolean);
+ return '<section class="s268-score"><div class="s268-scoremain"><b>Эффективность стенда</b><strong>'+
+  (points==null?'Оценка пока неполная':points+'/100'+(Number(s.unresolved_groups)?' · предварительно':''))+'</strong></div>'+
+  '<div class="s268-scoregrid"><div class="s268-scorefactor"><span>Отгрузки 1С по SKU стенда · до 60 баллов</span><b>'+
+   esc(hasSales?shipmentAmount(s.ship_6m):'Требуются данные')+'</b>'+
+   (comparable?'<small>Предыдущие 6 мес. · '+esc(shipmentAmount(s.ship_prev_6m))+' · '+esc(delta)+'</small>':'')+'</div>'+
+  '<div class="s268-scorefactor"><span>Заполненность актуального фото · до 40 баллов</span><b>'+
+   (fill==null?'Требуется оценка фото':fill+'%')+'</b></div></div>'+
+  (missing.length?'<p class="s268-muted">Для общей оценки нужны '+esc(missing.join(' и '))+'.</p>':'')+
+  '<details class="s268-technical"><summary>Как считается эффективность</summary><p>До 60 баллов за сохранение объёма отгрузок за два последовательных периода по шесть закрытых месяцев. Если отгрузки появились после нулевого периода, начисляется 60 баллов.</p>'+
+  '<p>До 40 баллов по доле заполненного пространства стенда на текущем фото. Суммы 1С показывают отгрузки контрагенту. Розничные продажи торговой точки в CRM для этой оценки недоступны.</p></details></section>';
 }
-async function openOriginalPhoto(path){
+function openOriginalPhoto(path,opener,point){
  if(!path)return;
- let paths=state.photoPaths.filter(Boolean);if(!paths.includes(path))paths=[path,...paths];
- el('s268-photo-overlay')?.remove();
- const node=document.createElement('div');node.id='s268-photo-overlay';node.className='s268-photo-overlay';
- node.innerHTML='<div class="s268-photo-toolbar"><small id="s268-photo-count">Фотография стенда · оригинал</small>'+
- '<div class="s268-buttongroup"><button data-s268-photo-prev>← До</button><button data-s268-photo-next>После →</button>'+
- '<button data-s268-zoom-out>−</button><button data-s268-zoom-reset>100%</button>'+
- '<button data-s268-zoom-in>+</button><button data-s268-photo-close>Закрыть ×</button></div></div>'+
- '<div class="s268-photo-stage" id="s268-photo-stage"><img alt="Оригинал фотографии стенда" id="s268-original" draggable="false"></div>'+
- '<div class="s268-photo-help">Колесо мыши / кнопки + − / движение пальцами для увеличения. Фотографии доступны только с учётной записью CRM.</div>';
+ const paths=[...new Set([path,...state.photoPaths.filter(Boolean)])];
+ el('s268-photo-overlay')?.closePhoto();
+ const node=document.createElement('div');
+ node.id='s268-photo-overlay';
+ node.className='s268-photo-overlay';
+ node.setAttribute('role','dialog');
+ node.setAttribute('aria-modal','true');
+ node.setAttribute('aria-label','Просмотр фото стенда');
+ node.innerHTML='<header class="s268-photo-toolbar"><small data-photo-status role="status">Загружаю оригинал…</small>'+
+  '<div class="s268-photo-controls">'+(paths.length>1?'<button data-photo-step="-1" aria-label="Предыдущий снимок">←</button><button data-photo-step="1" aria-label="Следующий снимок">→</button>':'')+
+  '<button data-photo-zoom="out" aria-label="Уменьшить" disabled>−</button><button data-photo-zoom="in" aria-label="Приблизить" disabled>+</button>'+
+  '<button data-photo-zoom="fit" disabled>Вписать</button><button data-photo-zoom="native" aria-label="Исходный размер 1 к 1" disabled>1:1</button>'+
+  '<button data-s268-photo-close>Закрыть</button></div></header>'+
+  '<div class="s268-photo-stage"><img alt="Оригинал фотографии стенда" id="s268-original" draggable="false" hidden>'+
+  '<button class="s268-photo-retry" type="button" hidden>Повторить загрузку</button></div>'+
+  '<p class="s268-photo-help">Приближайте фото кнопками, колесом или жестом. Перетащите снимок, чтобы рассмотреть маркировку.</p>';
  document.body.appendChild(node);
- const img=el('s268-original'),stage=el('s268-photo-stage'),pointers=new Map();
- let index=paths.indexOf(path),scale=1,offsetX=0,offsetY=0,lastDist=0,lastPoint=null;
- const update=()=>img.style.transform='translate('+offsetX+'px,'+offsetY+'px) scale('+scale+')';
- const resize=delta=>{const next=Math.min(8,Math.max(1,scale*delta));scale=next;if(scale===1){offsetX=0;offsetY=0}update()};
- const show=async()=>{
-  const current=paths[index];scale=1;offsetX=0;offsetY=0;update();img.removeAttribute('src');
-  el('s268-photo-count').textContent='Фото '+(index+1)+' из '+paths.length+' · оригинал';
-  const signed=await dbclient().storage.from('stand-files').createSignedUrl(current,600);
-  if(signed.error||!signed.data?.signedUrl){el('s268-photo-count').textContent='Ошибка доступа к оригиналу';return}
-  if(node.isConnected)img.src=signed.data.signedUrl;
+ const stage=node.querySelector('.s268-photo-stage'),img=stage.querySelector('img');
+ const count=node.querySelector('[data-photo-status]'),close=node.querySelector('[data-s268-photo-close]');
+ const retry=stage.querySelector('.s268-photo-retry'),zoomButtons=[...node.querySelectorAll('[data-photo-zoom]')];
+ const pointers=new Map();
+ const previousOverflow=document.body.style.overflow;
+ document.body.style.overflow='hidden';
+ let index=paths.indexOf(path),scale=1,fit=1,x=0,y=0,request=0,loaded=false;
+ const layout=()=>{
+  if(!loaded||!stage.clientWidth||!stage.clientHeight)return;
+  fit=Math.min(1,stage.clientWidth/img.naturalWidth,stage.clientHeight/img.naturalHeight);
+  const width=img.naturalWidth*fit*scale,height=img.naturalHeight*fit*scale;
+  const maxX=Math.max(0,(width-stage.clientWidth)/2),maxY=Math.max(0,(height-stage.clientHeight)/2);
+  x=Math.max(-maxX,Math.min(maxX,x));y=Math.max(-maxY,Math.min(maxY,y));
+  img.style.width=width+'px';
+  img.style.height=height+'px';
+  img.style.transform='translate(calc(-50% + '+x+'px),calc(-50% + '+y+'px))';
+  count.textContent='Фото '+(index+1)+' из '+paths.length+' · '+img.naturalWidth+' × '+img.naturalHeight+' · '+Math.round(fit*scale*100)+'%';
  };
- node.querySelector('[data-s268-photo-close]').onclick=()=>node.remove();
- node.querySelector('[data-s268-photo-prev]').onclick=()=>{index=(index+paths.length-1)%paths.length;show()};
- node.querySelector('[data-s268-photo-next]').onclick=()=>{index=(index+1)%paths.length;show()};
- node.querySelector('[data-s268-zoom-in]').onclick=()=>resize(1.35);
- node.querySelector('[data-s268-zoom-out]').onclick=()=>resize(1/1.35);
- node.querySelector('[data-s268-zoom-reset]').onclick=()=>{scale=1;offsetX=0;offsetY=0;update()};
- stage.addEventListener('wheel',e=>{e.preventDefault();resize(e.deltaY<0?1.2:1/1.2)},{passive:false});
- stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});lastDist=0;lastPoint=null;stage.classList.add('dragging')});
- stage.addEventListener('pointermove',e=>{
-  if(!pointers.has(e.pointerId))return;
-  const before=pointers.get(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pointers.size>=2){
-   const v=[...pointers.values()],dist=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);
-   if(lastDist>0)resize(dist/lastDist);
-   lastDist=dist;lastPoint=null;
-  }else if(scale>1&&before){offsetX+=e.clientX-before.x;offsetY+=e.clientY-before.y;update()}
+ function zoom(next,px,py){
+  if(!loaded)return;
+  next=Math.max(1,Math.min(Math.max(8,2/fit),next));
+  if(px!=null&&py!=null){
+   const b=stage.getBoundingClientRect();
+   const left=px-b.left-b.width/2,top=py-b.top-b.height/2;
+   x=left+(x-left)*next/scale;y=top+(y-top)*next/scale;
+  }else{
+   x*=next/scale;y*=next/scale;
+  }
+  scale=next;
+  layout();
+ }
+ const zoomAction={out:()=>zoom(scale/1.35),in:()=>zoom(scale*1.35),
+  fit:()=>{x=0;y=0;zoom(1);},native:()=>zoom(1/fit)};
+ const observer=new ResizeObserver(layout);
+ observer.observe(stage);
+ node.closePhoto=()=>{
+  observer.disconnect();request++;node.remove();document.body.style.overflow=previousOverflow;
+  if(opener?.isConnected)opener.focus({preventScroll:true});
+ };
+ const show=async()=>{
+  const current=paths[index],seq=++request;
+  loaded=false;scale=1;x=0;y=0;pointers.clear();stage.classList.remove('dragging');
+  img.hidden=true;img.removeAttribute('src');retry.hidden=true;
+  zoomButtons.forEach(button=>{button.disabled=true;});
+  count.textContent='Загружаю оригинал…';
+  const fail=()=>{
+   if(!node.isConnected||seq!==request)return;
+   count.textContent='Не удалось открыть оригинал.';
+   retry.hidden=false;
+  };
+  try{
+   const {data,error}=await dbclient().storage.from('stand-files').createSignedUrl(current,600);
+   if(!node.isConnected||seq!==request)return;
+   if(error||!data?.signedUrl){fail();return;}
+   img.onload=()=>{
+    if(seq!==request)return;
+    loaded=true;img.hidden=false;
+    layout();
+    zoomButtons.forEach(button=>{button.disabled=false;});
+    if(point&&current===path){
+     scale=Math.max(1/fit,2);
+     x=(.5-point[0])*img.naturalWidth*fit*scale;
+     y=(.5-point[1])*img.naturalHeight*fit*scale;
+     point=null;
+     layout();
+    }
+   };
+   img.onerror=fail;
+   img.src=data.signedUrl;
+  }catch(_){fail();}
+ };
+ retry.onclick=show;
+ close.onclick=node.closePhoto;close.focus();
+ for(const button of node.querySelectorAll('[data-photo-step]')){
+  button.onclick=()=>{index=(index+Number(button.dataset.photoStep)+paths.length)%paths.length;void show();};
+ }
+ zoomButtons.forEach(button=>{button.onclick=zoomAction[button.dataset.photoZoom];});
+ node.addEventListener('keydown',event=>{
+  const action={'+':'in','=':'in','-':'out','0':'fit','1':'native'}[event.key];
+  if(action&&loaded){event.preventDefault();zoomAction[action]();}
+  if(event.key!=='Tab')return;
+  const buttons=[...node.querySelectorAll('button:not(:disabled):not([hidden])')];
+  const first=buttons[0],last=buttons.at(-1);
+  if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
+  if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
  });
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(ev,e=>{
-  pointers.delete(e.pointerId);lastDist=0;lastPoint=null;if(!pointers.size)stage.classList.remove('dragging');
+ stage.addEventListener('wheel',event=>{
+  if(!loaded||!event.deltaY)return;
+  event.preventDefault();
+  zoom(scale*(event.deltaY<0?1.2:1/1.2),event.clientX,event.clientY);
+ },{passive:false});
+ stage.addEventListener('pointerdown',event=>{
+  if(!loaded||event.button!==0||event.target.closest('button'))return;
+  stage.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId,[event.clientX,event.clientY]);
+  stage.classList.add('dragging');
  });
- show();
+ stage.addEventListener('pointermove',event=>{
+  const before=pointers.get(event.pointerId);
+  if(!before)return;
+  const [px,py]=[event.clientX,event.clientY],dx=px-before[0],dy=py-before[1];
+  pointers.set(event.pointerId,[px,py]);
+  const other=[...pointers.entries()].find(([id])=>id!==event.pointerId)?.[1];
+  if(other){
+   const previous=Math.hypot(before[0]-other[0],before[1]-other[1]);
+   if(previous>0){
+    x+=dx/2;y+=dy/2;
+    zoom(scale*Math.hypot(px-other[0],py-other[1])/previous,(px+other[0])/2,(py+other[1])/2);
+   }
+  }else if(scale>1){x+=dx;y+=dy;layout();}
+ });
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])stage.addEventListener(type,event=>{
+  pointers.delete(event.pointerId);
+  if(!pointers.size)stage.classList.remove('dragging');
+ });
+ void show();
 }
 async function assetForm(id){
  const p=standRows().find(x=>x.id===id);if(!p||!['dfs','df'].includes(state.data?.actor_role))return;
@@ -391,11 +488,21 @@ async function chooseClient(id){
  state.clientCandidate=c;
  const host=el('s268-client-selected');host.innerHTML='<p class="s268-verify-row"><b>Выбрано юрлицо:</b> '+esc(c.name)+'</p>'+
  '<label>Торговая точка (если есть подтверждённая связь)</label><select class="s268-input" id="s268-point-select"><option value="">ТТ не подтверждена — оставить пустой</option></select>';
+ const sel=el('s268-point-select');
+ const save=host.closest('.s268-modal')?.querySelector('[data-s268-client-save]');
+ if(save)save.disabled=true;
  try{
   const points=rows(await rpc('crm_stands_points_find_v3',{p_placement_id:p.id,p_legal_client_id:c.id}));
-  const sel=el('s268-point-select');if(sel)sel.innerHTML+=[...points].map(x=>
-   '<option value="'+esc(x.id)+'">'+esc([x.city,x.address].filter(Boolean).join(', '))+'</option>').join('');
- }catch(e){host.innerHTML+='<p class="s268-muted">Точки недоступны: '+esc(e.message||e)+'</p>'}
+  if(!sel?.isConnected)return;
+  for(const point of points)sel.add(new Option([point.city,point.address].filter(Boolean).join(', '),point.id));
+  if(points.some(point=>point.id===state.boundPoint))sel.value=state.boundPoint;
+ }catch(e){
+  if(sel?.isConnected){
+   if(state.boundPoint)sel.add(new Option('Сохранить текущую торговую точку',state.boundPoint,true,true));
+   host.insertAdjacentHTML('beforeend','<p class="s268-muted">Точки недоступны: '+esc(e.message||e)+'</p>');
+  }
+ }
+ finally{if(save&&sel?.isConnected)save.disabled=false;}
 }
 async function saveClient(){
  const p=standRows().find(x=>x.id===state.detailId),c=state.clientCandidate;
@@ -411,7 +518,7 @@ function photoForm(id){
  const p=standRows().find(x=>x.id===id);if(!p)return;
  modal('Актуальное фото нашего стенда',p.client_name+' · '+(p.asset_code||'ОС не сверено'),
  '<p class="s268-muted">Маршрут и GPS не обязательны. Продавец может прислать фотографию, а менеджер загрузит её с указанием источника. SKU не изменяются.</p>'+
- '<div style="margin:12px 0"><label>Фотография целого стенда</label>'+
+ '<div style="margin:12px 0"><label for="s268-file">Фотография целого стенда</label>'+
  '<input class="s268-input" id="s268-file" type="file" accept="image/jpeg,image/png,image/webp"></div>'+
  '<div style="margin:12px 0"><label>Источник</label><select class="s268-input" id="s268-origin"><option value="manager">МПП сделал фото</option><option value="seller">Прислал продавец</option></select></div>'+
  '<div style="margin:12px 0"><label>От кого фото / комментарий</label><textarea class="s268-input" id="s268-note" rows="3" placeholder="Для продавца укажите от кого и дату получения"></textarea></div>',
@@ -429,9 +536,11 @@ async function upload(id,btn){
   const path='control/'+id+'/'+Date.now()+'_'+Math.random().toString(36).slice(2)+'.'+ext;
   const response=await dbclient().storage.from('stand-files').upload(path,file,{upsert:false,contentType:file.type});
   if(response.error)throw response.error;
-  await rpc('crm_stands_photo_control_v1',{p_placement_id:id,p_photo_path:path,p_origin:origin,p_source_note:note||null});
-  el('s268-overlay')?.remove();window.crmStandPhotoReminders?.invalidate();await refresh();
-  await detail(id);
+  const saved=await rpc('crm_stands_photo_control_v1',{p_placement_id:id,p_photo_path:path,p_origin:origin,p_source_note:note||null});
+  el('s268-overlay')?.remove();window.crmStandPhotoReminders?.invalidate();
+  if(saved.tasks_closed)window.dispatchEvent(new CustomEvent('crm-stand-task-photo-saved'));
+  await refresh();
+  await detail(id,saved.tasks_closed?'Фото сохранено. Закрыто задач по стенду: '+saved.tasks_closed+'.':'Фото стенда сохранено.');
  }catch(e){alert('Ошибка сохранения фото: '+str(e?.message||e))}
  finally{btn.disabled=false;btn.textContent='Сохранить фото'}
 }
@@ -525,7 +634,7 @@ document.addEventListener('click',e=>{
  const uploadBtn=e.target.closest?.('[data-s268-upload]');if(uploadBtn){upload(uploadBtn.dataset.s268Upload,uploadBtn);return}
  const match=e.target.closest?.('[data-s268-match]');if(match){skuForm(Number(match.dataset.s268Match));return}
  const find=e.target.closest?.('[data-s268-find]');if(find){findCatalog();return}
- const full=e.target.closest?.('[data-s268-full]');if(full){openOriginalPhoto(full.dataset.s268Full);return}
+ const full=e.target.closest?.('[data-s268-full]');if(full){openOriginalPhoto(full.dataset.s268Full,full);return}
  const legal=e.target.closest?.('[data-s268-client]');if(legal){clientForm(legal.dataset.s268Client);return}
  const cf=e.target.closest?.('[data-s268-client-find]');if(cf){findClients();return}
  const choice=e.target.closest?.('[data-s268-client-pick]');if(choice){chooseClient(choice.dataset.s268ClientPick);return}
@@ -546,13 +655,19 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target?.id==='s268-catalog-query'){e.preventDefault();findCatalog()}
  if((e.key==='Enter'||e.key===' ')&&e.target?.matches?.('[data-s268-detail]')){e.preventDefault();detail(e.target.dataset.s268Detail)}
  if(e.key==='Enter'&&e.target?.id==='s268-client-query'){e.preventDefault();findClients()}
- if(e.key==='Escape'){if(el('s268-photo-overlay')){el('s268-photo-overlay').remove();e.stopImmediatePropagation();return}el('s268-overlay')?.remove();}
+ if(e.key==='Escape'){if(el('s268-photo-overlay')){el('s268-photo-overlay').closePhoto();e.stopImmediatePropagation();return}el('s268-overlay')?.remove();}
 },true);
 function render(){
  attachCSS();if(!el('st360-root'))return;
  if(!state.data&&!state.loading&&!state.error)refresh();else paint();
 }
-window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,version:'stands360-closed-months',
+async function openVisitPhoto(id){
+ attachCSS();
+ if(!standRows().some(stand=>stand.id===id))await refresh();
+ if(!standRows().some(stand=>stand.id===id))throw Error('Карточка стенда недоступна');
+ photoForm(id);
+}
+window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,openVisitPhoto,version:'stands360-closed-months',
  gpsRequired:false, skuVerified:true, originalDataUntouched:true});
 if(el('st360-root'))render();
 })();

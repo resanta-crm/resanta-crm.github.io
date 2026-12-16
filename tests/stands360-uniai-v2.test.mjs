@@ -32,8 +32,10 @@ test('one stand workspace for overview and account documents',()=>{
  assert.match(css,/--s268-brand:var\(--a/);
 });
 test('unverified stock descriptions cannot be labelled zero sales and source 1C remains protected',()=>{
- assert.match(ui,/Сверить контрагента 1С/);
- assert.match(ui,/x.chosen&&Number\(s\?\.client_history_rows\)>0&&Number\(s\?\.months_loaded\)===6/);
+ assert.match(ui,/Указать контрагента по накладной/);
+ assert.match(ui,/if\(!row.chosen\)return 'Нужен артикул'/);
+ assert.match(ui,/if\(!Number\(s.client_history_rows\)\)return 'Требуется контрагент'/);
+ assert.match(ui,/Нет отгрузок в загруженных месяцах/);
  assert.match(ui,/sales_confidence/);
  assert.match(sql,/client_history_rows/);
  assert.match(sql,/sku_unverified/);

@@ -762,8 +762,8 @@ w.addEventListener('resanta-negotiation-visit-saved',({detail})=>{
 });
 const visitResult=id=>document.getElementById(id==='qv-open-tasks'?'qv-result-val':'v-result')?.value||'';
 const oldVisitRenderer=w.renderOpenTasksBlock;
-if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId,containerId,prefix,decisions){
- oldVisitRenderer.call(this,clientId,containerId,prefix,decisions);
+if(typeof oldVisitRenderer==='function')w.renderOpenTasksBlock=function(clientId,containerId,prefix,decisions,standTasks){
+ oldVisitRenderer.call(this,clientId,containerId,prefix,decisions,standTasks);
  visitForms.delete(decisions);
  const container=document.getElementById(containerId);
  if(!container)return;

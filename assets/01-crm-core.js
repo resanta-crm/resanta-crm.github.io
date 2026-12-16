@@ -749,7 +749,7 @@ function _askNewDate(promptText,defaultDate){
 async function _shiftClientOverdueTasks(clientName,newDate){
   const mc=matchClientByName(clientName);
   if(!mc)return;
-  const ids=allTasks.filter(t=>t.client_id===mc.id&&isActiveTask(t)&&(t.due_date||'')<newDate).map(t=>t.id);
+  const ids=allTasks.filter(t=>t.client_id===mc.id&&t.source!=='stand_advice'&&isActiveTask(t)&&(t.due_date||'')<newDate).map(t=>t.id);
   if(!ids.length)return;
   await db.from('tasks').update({due_date:newDate}).in('id',ids);
   allTasks=allTasks.map(t=>ids.includes(t.id)?{...t,due_date:newDate}:t);
@@ -991,7 +991,9 @@ function renderMyRoutes(){
   const isPast=d=>d<TODAY;
   const isEditable=d=>d>=TODAY;
 
-  document.getElementById('mr-content').innerHTML=Object.entries(byDate).map(([date,rows])=>{
+  const standStops=[];
+  const routeContent=document.getElementById('mr-content');
+  routeContent.innerHTML=Object.entries(byDate).map(([date,rows])=>{
     const todayStyle=isToday(date)?'border-left:4px solid var(--a);':'';
     const pastStyle=isPast(date)&&!isToday(date)?'opacity:0.6;':'';
     const dayStatus=st(rows[0]);
@@ -1004,9 +1006,9 @@ function renderMyRoutes(){
     const rowsHtml=groupedRows.map((r,i)=>{
       const isNetwork=!!r.is_network_point,networkDone=isNetwork&&(r.network_transfer_status==='completed'||r.visited===true);
       const matchedClient=isNetwork?null:allClients.find(x=>nameLooseMatch(x.name,r.client_name));
-      const clientTasks=matchedClient?allTasks.filter(t=>t.client_id===matchedClient.id&&isActiveTask(t)):[];
+      const clientTasks=matchedClient?allTasks.filter(t=>t.client_id===matchedClient.id&&t.source!=='stand_advice'&&isActiveTask(t)):[];
       const mrTaskId='mrtask_'+r.id;
-      const taskLine=isNetwork?'':routeTaskHtml(clientTasks,mrTaskId);
+      const taskLine=isNetwork?'':routeTaskSlot(clientTasks,mrTaskId,r.id,standStops);
       const visitBtn=isNetwork
         ?(networkDone?'<span style="font-size:11px;color:var(--g);font-weight:700">✅ Передача выполнена</span>':date===TODAY?'<button onclick="event.stopPropagation();openNetworkTransfer(\''+r.id+'\')" style="padding:6px 10px;background:#1D4ED8;color:#fff;border:none;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap">Отметить передачу</button>':'<span style="font-size:11px;color:#1D4ED8;font-weight:700">Запланировано</span>')
         :((!r.visited&&matchedClient)?'<button onclick="event.stopPropagation();openQuickVisit(\''+matchedClient.id+'\',\''+date+'\',\''+r.id+'\')" style="padding:6px 10px;background:var(--a);color:#fff;border:none;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap">Визит ✍️</button>':'');
@@ -1022,6 +1024,7 @@ function renderMyRoutes(){
     }).join('');
     return'<div class="card" id="'+(isToday(date)?'mr-today-card':'')+'" style="margin-bottom:10px;'+todayStyle+pastStyle+'"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px"><div><span style="font-size:14px;font-weight:600'+(isToday(date)?';color:var(--a)':'')+'">'+(isToday(date)?'📍 Сегодня · ':'')+dateLabel(date)+'</span><span style="font-size:12px;color:var(--sub);margin-left:6px">'+rows.length+' точек</span></div><div style="display:flex;gap:8px;align-items:center">'+addBtn+todayBtn+doneTag+'</div></div><div style="display:flex;flex-direction:column;gap:6px">'+rowsHtml+'</div></div>';
   }).join('');
+  void window.crmStandPhotoReminders?.mergeTasks(routeContent,standStops);
 }
 
 function openAddRouteStop(date){
@@ -1274,7 +1277,7 @@ function taskRecency(t){
 function canonicalActiveTasks(rows){
   const keep=new Map(), free=[];
   (rows||[]).filter(isActiveTask).forEach(t=>{
-    if(!t.client_id){free.push(t);return;}
+    if(!t.client_id||t.source==='stand_advice'){free.push(t);return;}
     const key=t.client_id+'|'+taskLane(t);
     const prev=keep.get(key);
     if(!prev||taskRecency(t)>taskRecency(prev))keep.set(key,t);
@@ -1543,7 +1546,7 @@ async function cleanupDuplicateOpenTasks(){
   if(currentProfile?.role!=='boss')return 0;
   const groups=new Map();
   allTasks.filter(isActiveTask).forEach(t=>{
-    if(!t.client_id)return;
+    if(!t.client_id||t.source==='stand_advice')return;
     const key=t.client_id+'|'+taskLane(t);
     const arr=groups.get(key)||[];arr.push(t);groups.set(key,arr);
   });
@@ -4396,15 +4399,31 @@ function routeTaskHtml(tasks,id){
   if(!tasks||!tasks.length)return '';
   // Approved product names belong to the base route renderer as well as the
   // optional compatibility module. Never rewrite saved task text or quantities.
-  const items=tasks.map((t,i)=>'<div class="route-task-item">'+(tasks.length>1?'<b>'+(i+1)+'.</b> ':'')+esc(routeTaskDisplayText(t))+'</div>').join('');
+  const items=tasks.map((t,i)=>'<div class="route-task-item'+(t.source==='stand_advice'?' route-task-stand':'')+'">'+
+    (tasks.length>1?'<b>'+(i+1)+'.</b> ':'')+esc(routeTaskDisplayText(t))+'</div>').join('');
+  const photoPlacements=[...new Set(tasks.filter(t=>t.source==='stand_advice'&&t.ai_selection_context?.completion_visit_id&&!t.done)
+    .map(t=>t.ai_selection_context.placement_id).filter(value=>/^[\da-f-]{36}$/i.test(value)))];
+  const photoActions=photoPlacements.map(placement=>'<button type="button" class="btn-secondary" onclick="event.stopPropagation();window.crmOpenStandVisitPhoto(\''+placement+'\').catch(e=>alert(e.message))">Загрузить фото стенда</button>').join('');
   return '<div id="'+id+'" class="route-task-box route-task-collapsed" onclick="event.stopPropagation();toggleRouteTaskBlock(\''+id+'\')">'
     +'<div class="route-task-head">📌 '+(tasks.length===1?'Задача':'Задачи: '+tasks.length)+'</div>'
     +'<div class="route-task-text">'+items+'</div>'
     +'<span class="route-task-toggle">Показать полностью ▾</span>'
+    +photoActions
     +'</div>';
 }
+function routeTaskSlot(tasks,taskId,routeId,stops){
+  const html=routeTaskHtml(tasks,taskId);
+  if(!routeId)return html;
+  stops.push({routeId:String(routeId),taskId,tasks});
+  return '<div data-stand-route-tasks="'+escAttr(routeId)+'">'+html+'</div>';
+}
+window.addEventListener('crm-stand-task-photo-saved',()=>{
+  if(document.getElementById('page-route')?.classList.contains('active'))renderRoute();
+  if(document.getElementById('page-my-routes')?.classList.contains('active'))renderMyRoutes();
+});
 function routeTaskDisplayText(t){
   let text=String(t.text||'');
+  if(t.source==='stand_advice'&&t.ai_selection_context?.completion_visit_id&&!t.done)text+=' · Визит сохранён, ожидается новое фото стенда.';
   for(const item of Array.isArray(t.ai_stock_items)?t.ai_stock_items:[]){
     if(!item||typeof item!=='object')continue;
     const sku=String(item.sku||'').trim();
@@ -4453,7 +4472,9 @@ function renderRoute(){
   empty.style.display='none';wrap.style.display='block';
   document.getElementById('route-count').textContent=routeClients.length;
   let lastCity=null;
-  document.getElementById('route-list').innerHTML=routeClients.map((c,i)=>{
+  const standStops=[];
+  const routeList=document.getElementById('route-list');
+  routeList.innerHTML=routeClients.map((c,i)=>{
     const isNetwork=!!c.is_network_point;
     const linkedVisitIds=isNetwork?[]:[...new Set([c.id,...(Array.isArray(c.linked_client_ids)?c.linked_client_ids:[])].filter(Boolean).map(String))];
     const since=isNetwork?0:Math.min(...linkedVisitIds.map(id=>daysSinceVisit(id)));
@@ -4461,9 +4482,9 @@ function renderRoute(){
     const overdue=!isNetwork&&since>=freq;
     const sinceLabel=isNetwork?(c.network_transfer_status==='completed'||c.visited?'Передача выполнена':'Сетевая передача по маршруту'):(since===9999?'Ни разу не посещён':since+'д назад');
     const visited=isNetwork?(c.network_transfer_status==='completed'||c.visited===true):allVisits.some(v=>linkedVisitIds.includes(String(v.client_id))&&(v.date||v.created_at?.split('T')[0])===TODAY);
-    const clientTasks=isNetwork?[]:allTasks.filter(t=>linkedVisitIds.includes(String(t.client_id))&&isActiveTask(t));
+    const clientTasks=isNetwork?[]:allTasks.filter(t=>linkedVisitIds.includes(String(t.client_id))&&t.source!=='stand_advice'&&isActiveTask(t));
     const rtTaskId='rttask_'+i+'_'+c.id;
-    const taskLine=isNetwork?'':routeTaskHtml(clientTasks,rtTaskId);
+    const taskLine=isNetwork?'':routeTaskSlot(clientTasks,rtTaskId,c.route_plan_id,standStops);
     const cityNow=(c.city||c.region||'—').trim()||'—';
     const cityHeader=cityNow!==lastCity?'<div style="font-size:12px;font-weight:600;color:var(--at);margin:14px 0 6px;padding-top:'+(lastCity===null?'0':'8px')+'">📍 '+cityNow+'</div>':'';
     lastCity=cityNow;
@@ -4487,7 +4508,8 @@ function renderRoute(){
       +(isNetwork?'':'<button class="route-del" onclick="event.stopPropagation();removeFromRoute(\''+c.id+'\')">×</button>')
     +'</div>';
   }).join('');
-  window.crmStandPhotoReminders?.routeList(TODAY);
+  const stands=window.crmStandPhotoReminders;
+  if(stands)void stands.mergeTasks(routeList,standStops).then(()=>stands.routeList(TODAY));
   document.getElementById('btn-yandex-route').href=buildYandexUrl();
   document.getElementById('btn-google-route').href=buildGoogleUrl();
   const geoEl=document.getElementById('geo-status');
@@ -4538,11 +4560,12 @@ const QV_RESULT_BTN_BY_VALUE={'✅ Заказ':'qvr-order','🤝 Перегов�
 // записать визит и молча оставить задачу висеть нельзя.
 let qvTaskDecisions={};
 let vTaskDecisions={};
-function renderOpenTasksBlock(clientId,containerId,prefix,decisions){
+let qvStandTaskRequest=null;
+function renderOpenTasksBlock(clientId,containerId,prefix,decisions,standTasks=[]){
   for(const k in decisions)delete decisions[k];
   const el=document.getElementById(containerId);
   if(!el)return;
-  const tasks=allTasks.filter(t=>t.client_id===clientId&&isActiveTask(t));
+  const tasks=allTasks.filter(t=>t.client_id===clientId&&t.source!=='stand_advice'&&isActiveTask(t)).concat(standTasks);
   if(!tasks.length){el.style.display='none';el.innerHTML='';return;}
   el.style.display='block';
   const defaultNewDate=addLocalDays(TODAY,3);
@@ -4603,8 +4626,58 @@ async function applyOpenTasksDecisions(containerId,decisions){
     }
   }
 }
-function renderQvOpenTasks(clientId){renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions);}
-function validateQvOpenTasks(){return validateOpenTasksBlock('qv-open-tasks',qvTaskDecisions);}
+async function renderQvOpenTasks(clientId){
+  const stands=window.crmStandPhotoReminders;
+  const routeId=qvRoutePlanId;
+  const day=qvVisitDate;
+  const host=document.getElementById('qv-open-tasks');
+  const saveButton=document.getElementById('qv-save-visit');
+  if(saveButton)saveButton.textContent='✓ Сохранить и перейти к следующей точке';
+  qvStandTaskRequest=null;
+  if(!stands||!routeId||!host){
+    renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions);
+    return;
+  }
+  const request={pending:true};
+  qvStandTaskRequest=request;
+  host.style.display='block';
+  host.textContent='Загружаю задачи по визиту…';
+  try{
+    const tasks=await stands.tasks([routeId]);
+    if(qvStandTaskRequest!==request||!host.closest('#modal-quick-visit.open'))return;
+    for(const task of tasks){
+      allTasks=allTasks.filter(row=>row.id!==task.id);
+      allTasks.push(task);
+    }
+    renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions,tasks);
+    if(tasks.length){
+      if(saveButton)saveButton.textContent='✓ Сохранить визит';
+      const notice=document.createElement('p');
+      notice.style.cssText='font-size:12px;color:var(--sub);margin:8px 0';
+      notice.textContent='После визита загрузите новое фото стенда. Оно завершит отмеченные задачи.';
+      host.appendChild(notice);
+    }
+    void stands.visit(day,routeId,tasks);
+  }catch(_){
+    if(qvStandTaskRequest!==request||!host.closest('#modal-quick-visit.open'))return;
+    const cached=allTasks.filter(task=>task.source==='stand_advice'&&isActiveTask(task)&&task.ai_selection_context?.route_id===routeId);
+    renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions,cached);
+    host.style.display='block';
+    const notice=document.createElement('p');
+    notice.setAttribute('role','status');
+    notice.textContent='Не удалось обновить задачи по стенду. ';
+    const retry=document.createElement('button');
+    retry.type='button';retry.className='btn-secondary';retry.textContent='Повторить';
+    retry.onclick=()=>void renderQvOpenTasks(clientId);
+    notice.appendChild(retry);
+    host.appendChild(notice);
+    void stands.visit(day,routeId,cached);
+  }finally{request.pending=false;}
+}
+function validateQvOpenTasks(){
+  if(qvStandTaskRequest?.pending)return 'Дождитесь загрузки задач по визиту.';
+  return validateOpenTasksBlock('qv-open-tasks',qvTaskDecisions);
+}
 function applyQvTaskDecisions(){return applyOpenTasksDecisions('qv-open-tasks',qvTaskDecisions);}
 
 function setQVResult(val){
@@ -4679,7 +4752,6 @@ function openQuickVisit(clientId,visitDate,routePlanId){
   if(cur){var active=document.getElementById('cat-btn-'+cur.toLowerCase());if(active){active.style.background='var(--ab)';active.style.borderColor='var(--a)';}}
   document.querySelectorAll('.qv-result-btn').forEach(function(b){b.style.borderColor='var(--border)';});
   document.getElementById('qv-draft-notice').style.display='none';
-  renderQvOpenTasks(clientId);
   var draft=loadQVDraft(clientId);
   if(draft){
     if(draft.text)document.getElementById('qv-text').value=draft.text;
@@ -4698,7 +4770,9 @@ function openQuickVisit(clientId,visitDate,routePlanId){
     }
   }
   document.getElementById('modal-quick-visit').classList.add('open');
-  window.crmStandPhotoReminders?.visit(qvVisitDate,qvRoutePlanId);
+  const reminder=document.getElementById('qv-stand-photo-reminder');
+  if(reminder){reminder.hidden=true;reminder.replaceChildren();}
+  void renderQvOpenTasks(clientId);
 }
 
 
@@ -4895,7 +4969,8 @@ async function saveQuickVisit(){
   // "не посещена", хотя менеджер был и всё заполнил. Теперь передаём реальные
   // id точки и её дату — точка гарантированно отметится посещённой.
   const next=routeClients[qvCurrentIndex+1];
-  if(next){setTimeout(()=>openQuickVisit(next.id, next.route_plan_id?qvVisitDate:null, next.route_plan_id||null),400);}
+  const awaitingStandPhoto=saveBundle.tasks?.some(t=>t.source==='stand_advice'&&!t.done&&t.ai_selection_context?.completion_visit_id);
+  if(next&&!awaitingStandPhoto){setTimeout(()=>openQuickVisit(next.id, next.route_plan_id?qvVisitDate:null, next.route_plan_id||null),400);}
 }
 
 function setTaskFilter(f,btn){taskFilter=f;document.querySelectorAll('#page-tasks .chip').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderTasks();}

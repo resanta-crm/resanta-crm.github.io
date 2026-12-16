@@ -36,6 +36,46 @@ function render(host,routeId,rows,expanded=false){
   }
  }
 }
+async function tasks(routeIds){
+ const actor=actorId();
+ if(!actor||!routeIds.length)return [];
+ const query=db.rpc('crm_stand_route_tasks_v2',{p_route_ids:[...new Set(routeIds)]});
+ const {data,error}=await (typeof query.abortSignal==='function'?query.abortSignal(AbortSignal.timeout(8000)):query);
+ if(error)throw error;
+ return actorId()===actor&&Array.isArray(data)?data:[];
+}
+async function mergeTasks(container,stops){
+ const actor=actorId();
+ if(!actor||!container||!stops.length)return;
+ const generation=revision;
+ const slots=[...container.querySelectorAll('[data-stand-route-tasks]')];
+ try{
+  const rows=await tasks(stops.map(stop=>stop.routeId));
+  if(actorId()!==actor||generation!==revision)return;
+  for(const [i,slot] of slots.entries()){
+   if(!slot.isConnected)continue;
+   const stop=stops[i];
+   if(!stop||slot.dataset.standRouteTasks!==stop.routeId)continue;
+   const matched=rows.filter(task=>task.ai_selection_context?.route_id===stop.routeId);
+   if(matched.length)slot.innerHTML=routeTaskHtml([...stop.tasks,...matched],stop.taskId);
+   const reminder=slot.nextElementSibling;
+   if(reminder?.matches('[data-stand-photo-route]'))reminder.standTasks=matched;
+  }
+ }catch(_){
+  if(actorId()!==actor||generation!==revision)return;
+  for(const slot of slots)if(slot.isConnected){
+   const note=d.createElement('small');
+   note.textContent='Не удалось загрузить задачи по стенду.';
+   slot.appendChild(note);
+  }
+ }
+}
+function withoutDuplicateReminders(rows,tasks){
+ return rows.filter(row=>!tasks.some(task=>{
+  const ctx=task.ai_selection_context;
+  return ctx?.placement_id===row.placement_id&&ctx.advice_key===(row.advice_key||'photo');
+ }));
+}
 async function routeList(day){
  const actor=actorId(),generation=revision,page=d.getElementById('page-route');
  if(!actor||!page?.classList.contains('active'))return;
@@ -43,9 +83,9 @@ async function routeList(day){
  if(!items.length)return;
  const rows=await fetchDay(day,actor);
  if(actorId()!==actor||generation!==revision)return;
- for(const item of items)if(item.isConnected)render(item,item.dataset.standPhotoRoute,rows);
+ for(const item of items)if(item.isConnected)render(item,item.dataset.standPhotoRoute,withoutDuplicateReminders(rows,item.standTasks||[]));
 }
-async function visit(day,routeId){
+async function visit(day,routeId,standTasks=[]){
  const request=++visibleVisit,actor=actorId(),host=d.getElementById('qv-stand-photo-reminder');
  if(!host)return;
  host.hidden=true;
@@ -53,7 +93,7 @@ async function visit(day,routeId){
  if(!actor||!routeId||!day)return;
  const rows=await fetchDay(day,actor);
  if(request!==visibleVisit||actorId()!==actor||!host.closest('#modal-quick-visit.open'))return;
- render(host,routeId,rows,true);
+ render(host,routeId,withoutDuplicateReminders(rows,standTasks),true);
 }
 function invalidate(){
  revision++;visibleVisit++;requests.clear();
@@ -61,5 +101,5 @@ function invalidate(){
   host.hidden=true;host.replaceChildren();
  });
 }
-w.crmStandPhotoReminders=Object.freeze({routeList,visit,invalidate});
+w.crmStandPhotoReminders=Object.freeze({routeList,visit,invalidate,tasks,mergeTasks});
 })(window,document);

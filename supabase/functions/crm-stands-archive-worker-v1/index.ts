@@ -45,12 +45,19 @@ async function readBody(req: Request) {
 }
 
 function modelReport(value: any) {
+  const enhanced = value?.evidence_version === 3;
+  const hasTextEvidence = enhanced || value?.evidence_version === 2;
   if (!value || value.revision !== REVISION || typeof value.ocr_complete !== "boolean" ||
+      (value.evidence_version !== undefined && !hasTextEvidence) ||
       !Number.isInteger(value.width) || value.width < 1 ||
       !Number.isInteger(value.height) || value.height < 1 ||
       value.width * value.height > 60_000_000 ||
       !Array.isArray(value.shelves) || value.shelves.length > 300 ||
       !Array.isArray(value.products) || value.products.length > 1000) return null;
+  if (enhanced && (!["vision", "paddle", "unavailable"].includes(value.regional_ocr) ||
+      !Number.isInteger(value.regional_tiles) || value.regional_tiles < 0 || value.regional_tiles > 12 ||
+      !Number.isInteger(value.processing_ms) || value.processing_ms < 0 || value.processing_ms > 600_000 ||
+      !Array.isArray(value.regions) || value.regions.length > 60)) return null;
 
   const shelfIds = new Set<string>();
   const shelves = [];
@@ -64,19 +71,44 @@ function modelReport(value: any) {
   const products = [];
   for (const product of value.products) {
     if (!product || typeof product.id !== "string" || !/^product_\d{3,5}$/.test(product.id) ||
-        productIds.has(product.id) || !shelfIds.has(product.shelf) || !polygon(product.outline) ||
+        productIds.has(product.id) || (!shelfIds.has(product.shelf) &&
+          !(enhanced && product.origin === "package" && product.shelf === null)) || !polygon(product.outline) ||
         !SOURCES.has(product.source) || !label(product.brand) || !label(product.category) ||
         !label(product.subcategory) ||
         (["ocr_exact_alias", "ambiguous_ocr"].includes(product.source) && !value.ocr_complete) ||
         ((product.brand !== null) !== ["ocr_exact_alias", "joint_visual"].includes(product.source))) return null;
+    const lines = product.ocr_lines;
+    if (hasTextEvidence && (!Array.isArray(lines) || lines.length > 6 ||
+        ((!value.ocr_complete || product.source === "ambiguous_ocr") && lines.length > 0) ||
+        lines.some((line: unknown) => typeof line !== "string" || !line.trim() || Array.from(line).length > 64))) return null;
+    if (enhanced && (!["segment", "package"].includes(product.origin) ||
+        (product.reference_sku !== undefined && (product.origin !== "segment" ||
+          typeof product.reference_sku !== "string" || !/^\d{2,6}(?:\/\d{1,6}){1,4}$/.test(product.reference_sku))))) return null;
     productIds.add(product.id);
     products.push({
       id: product.id, shelf: product.shelf, outline: product.outline,
       brand: product.brand, source: product.source,
       category: product.category, subcategory: product.subcategory,
+      ...(hasTextEvidence ? { ocr_lines: lines } : {}),
+      ...(enhanced ? { origin: product.origin, ...(product.reference_sku ? { reference_sku: product.reference_sku } : {}) } : {}),
     });
   }
-  return { revision: REVISION, width: value.width, height: value.height, ocr_complete: value.ocr_complete, shelves, products };
+  const regions = [];
+  const regionIds = new Set<string>();
+  for (const region of enhanced ? value.regions : []) {
+    if (!region || typeof region.id !== "string" || !/^area_\d{3}$/.test(region.id) ||
+        regionIds.has(region.id) || !polygon(region.outline) || !["price", "brand", "marking"].includes(region.kind) ||
+        typeof region.text !== "string" || !region.text.trim() || Array.from(region.text).length > 64 ||
+        !value.ocr_complete) return null;
+    regionIds.add(region.id);
+    regions.push({ id: region.id, outline: region.outline, kind: region.kind, text: region.text });
+  }
+  return {
+    revision: REVISION, width: value.width, height: value.height, ocr_complete: value.ocr_complete, shelves, products,
+    ...(hasTextEvidence ? { evidence_version: value.evidence_version } : {}),
+    ...(enhanced ? { regional_ocr: value.regional_ocr, regional_tiles: value.regional_tiles,
+      processing_ms: value.processing_ms, regions } : {}),
+  };
 }
 
 Deno.serve(async (req) => {
