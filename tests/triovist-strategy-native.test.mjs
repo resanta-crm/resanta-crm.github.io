@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const migration=new URL('../supabase/migrations/20261216085526_triovist_strategy_native_v1.sql',import.meta.url);
+const goalMigration=new URL('../supabase/migrations/20261216123718_triovist_listing_goal_fields.sql',import.meta.url);
+const evidenceMigration=new URL('../supabase/migrations/20261216123821_triovist_listing_current_evidence.sql',import.meta.url);
 const owner=randomUUID(), outsider=randomUUID();
 const preset='5f86c24b-9470-4b6f-8136-f92dd79fc23b';
 const group=createHash('sha256').update('Бытовая техника\0Обогреватели').digest('hex').slice(0,32);
@@ -52,6 +54,8 @@ async function open(t,{catalogCount=32}={}) {
   await db.exec(`insert into triovist_listing_ai.example_catalog values
     ('radiator','Радиатор','Бытовая техника','Обогреватели'),('wrong','Конвектор','Инструмент','Обогреватели')`);
   await db.exec(await readFile(migration,'utf8'));
+  await db.exec(await readFile(goalMigration,'utf8'));
+  await db.exec(await readFile(evidenceMigration,'utf8'));
   return db;
 }
 
@@ -67,6 +71,34 @@ const worker=(db,kind,payload={})=>client(db,'service_role',null,
   'select public.triovist_strategy_worker_v1($1,$2::jsonb) value',[kind,JSON.stringify(payload)]);
 const point=(item,key='initial',observed_at=now(),result=null)=>({plan_id:item.plan.id,lease_token:item.lease_token,
   checkpoint_key:key,observed_at,summary:{metrics:{top_skus:1}},actions:[action,observing],result});
+
+test('preserves the pilot draft and validates the goal count and informational budget',async t=>{
+  const db=await open(t);
+  if (!db) return;
+  await db.exec(await readFile(goalMigration,'utf8'));
+  const pilot=(await read(db,'list')).experiments[0];
+  assert.equal(pilot.id,preset);
+  assert.equal(pilot.target_count,null);
+  assert.equal(pilot.budget_byn,0);
+  assert.equal(pilot.status,'draft');
+  await assert.rejects(change(db,'create',null,draft({target_count:2})),{code:'22023'});
+  await assert.rejects(change(db,'create',null,draft({target_count:0})),{code:'22023'});
+  await assert.rejects(change(db,'create',null,draft({budget_byn:-1})),{code:'22023'});
+  await assert.rejects(change(db,'create',null,draft({budget_byn:2.345})),{code:'22023'});
+  await assert.rejects(change(db,'create',null,draft({budget_byn:'1'})),{code:'22023'});
+  const input=draft({skus:['conv-1','conv-2'],target_count:1,budget_byn:10.45});
+  const created=await change(db,'create',null,input);
+  assert.equal(created.experiment.status,'draft');
+  assert.equal(created.experiment.target_count,1);
+  assert.equal(created.experiment.budget_byn,10.45);
+  assert.equal((await change(db,'create',null,input)).reused,true);
+  await assert.rejects(change(db,'start',created.id,{request_id:randomUUID(),target_count:2}),{code:'22023'});
+  await assert.rejects(change(db,'start',created.id,{request_id:randomUUID(),confirm:true,target_count:3}),{code:'22023'});
+  const started=await change(db,'start',created.id,{request_id:randomUUID(),confirm:true,target_count:2});
+  assert.equal(started.experiment.target_count,2);
+  assert.equal(started.experiment.budget_byn,10.45);
+  assert.equal((await read(db,'detail',preset)).experiment.status,'draft');
+});
 
 test('safe deterministic preset, strict ACL, group scope, target bounds and idempotent native action',async t=>{
   const db=await open(t);
@@ -136,6 +168,23 @@ test('leases, immutable manual action and final observation agree under worker a
   assert.equal(finished.experiment.status,'completed');
   assert.equal(finished.history[0].kind,'complete');
   for (const row of finished.history) assert.equal(row.owner_id,undefined);
+});
+
+test('marks recorded recommendations absent from the latest checkpoint as historical',async t=>{
+  const db=await open(t);
+  if (!db) return;
+  const {plans:[initial]}=await worker(db,'watch',{limit:1});
+  await worker(db,'checkpoint',point(initial));
+  await change(db,'approve',preset,{request_id:randomUUID(),recommendation_id:action.id});
+  assert.equal((await read(db,'detail',preset)).recommendations.find(row=>row.id===action.id).evidence_current,true);
+  await db.query('update triovist_strategy_private_v1.plans set next_check_at=clock_timestamp() where id=$1',[preset]);
+  const {plans:[latest]}=await worker(db,'watch',{limit:1});
+  await worker(db,'checkpoint',{...point(latest,'latest'),actions:[observing]});
+  const result=await read(db,'detail',preset);
+  const historical=result.recommendations.find(row=>row.id===action.id);
+  assert.equal(historical.status,'approved');
+  assert.equal(historical.evidence_current,false);
+  assert.equal(result.recommendations.find(row=>row.id===observing.id).evidence_current,true);
 });
 
 test('catalog drift skips preset; stopped feedback requires a recorded application; failures retry fairly',async t=>{

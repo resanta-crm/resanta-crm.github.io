@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { openRankingResearch } from '../assets/triovist-ranking-research-v2.mjs';
+import { listingTabs, recommendationCopy } from '../assets/triovist-listing-ai-v1.mjs';
+import { draftValues } from '../assets/triovist-listing-strategy-v1.mjs';
 
 class Element extends EventTarget {
   constructor(tag) {
@@ -118,14 +120,53 @@ test('research keeps the newest group, loads group-scoped versions and dismisses
   delete globalThis.window;
 });
 
-test('Listing AI keeps recommendations first and scopes only recorded changes to the comparison RPC', async () => {
+test('Listing AI opens director management and scopes only recorded changes to the comparison RPC', async () => {
   const source = await readFile(new URL('../assets/triovist-listing-ai-v1.mjs',import.meta.url),'utf8');
-  assert.match(source,/let view = 'recommendations'/);
-  assert.match(source,/research: 'Исследование'/);
+  assert.deepEqual(Object.values(listingTabs),['Управление','Исследование','История']);
+  assert.match(source,/let view = 'management'/);
   assert.match(source,/data-comparison-batch=.*item\.batch_id/);
   assert.match(source,/data-comparison-id=.*item\.id/);
   assert.match(source,/p_view: 'comparison', p_key: button\.dataset\.historyKey,[\s\S]*p_category: button\.dataset\.comparisonBatch, p_search: button\.dataset\.comparisonId/);
   assert.match(source,/p_view: 'history', p_key: button\.dataset\.historyKey/);
   assert.match(source,/later\.find\(point => Number\(point\.position\) > 0\)/);
   assert.match(source,/ожидается новый сопоставимый снимок/);
+});
+
+test('embedded research keeps technical navigation and comparison details in compact disclosures',async () => {
+  const root=fixture();
+  const ui=openRankingResearch(root,async (name,args) => {
+    assert.equal(name,'triovist_ranking_research_v2');
+    if (args.p_view==='groups') return {groups};
+    return {group:groups[0],hypotheses:[{id:'p',label:'Цена',status:'probable',reason:'Наблюдаемая связь',n:10,effect:2}],
+      model:{status:'improves_baseline',brier:.12,baseline_brier:.18}};
+  },{embedded:true});
+  await ui.refresh();
+  assert.equal(root.find(item=>item.tag==='nav'),undefined);
+  assert.equal(root.find(item=>item.tag==='summary')?.textContent,'Сведения об исследовании');
+  click(root,'Дрели');
+  await tick();
+  assert.match(root.textContent,/Наблюдаемая связь/);
+  assert.doesNotMatch(root.textContent,/Brier/);
+  ui.close();
+  delete globalThis.document;
+  delete globalThis.window;
+});
+
+test('a parser description signal remains a verification note and stale stock cannot be approved',() => {
+  const row={signal:'content',action:'Заменить описание',reason:'Описание отсутствует'};
+  const description=recommendationCopy(row,false);
+  assert.equal(description.canApprove,false);
+  assert.doesNotMatch(description.action,/Заменить|Изменить/);
+  assert.equal(recommendationCopy({signal:'availability'},true).canApprove,false);
+  assert.equal(recommendationCopy({signal:'availability'},false).canApprove,true);
+});
+
+test('draft target count and informational budget are validated independently of watch confirmation',() => {
+  const selected=new Set(['75/1','75/2']);
+  const body=draftValues('g','selected',selected,'5','14','2','125.35');
+  assert.deepEqual(body,{group_id:'g',sku_mode:'selected',skus:['75/1','75/2'],target_rank:5,
+    duration_days:14,target_count:2,budget_byn:125.35});
+  assert.equal(draftValues('g','selected',selected,'5','14','3','0'),null);
+  assert.equal(draftValues('g','all',[],'5','14','1','-0.01'),null);
+  assert.equal(draftValues('g','all',[],'5','14','1','2.001'),null);
 });

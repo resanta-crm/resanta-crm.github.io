@@ -171,7 +171,7 @@ export function createListingHelp(id) {
   }};
 }
 
-export function openRankingResearch(mount, rpc) {
+export function openRankingResearch(mount,rpc,{embedded=false}={}) {
   let view = 'groups', groupId, groupFilter = '', subgroupSearch = '', request = 0, historyRequest = 0, closed = false;
   const panel = node('section', null, 'tla-research');
   const tooltip = createListingHelp('tla-research-tooltip');
@@ -188,6 +188,21 @@ export function openRankingResearch(mount, rpc) {
   }
 
   function nav() {
+    if (embedded) {
+      if (view === 'group') return null;
+      const tools = node('details',null,'tla-director-disclosure');
+      tools.append(node('summary','Сведения об исследовании'));
+      const menu = node('div',null,'tla-controls');
+      for (const [key,label] of [['runs','Запуски'],['handoff','Для стратегии']]) {
+        menu.append(control(label,() => navigate(key)));
+      }
+      if (view !== 'groups') {
+        menu.prepend(control('К подгруппам',() => navigate('groups')));
+        tools.open = true;
+      }
+      tools.append(menu);
+      return tools;
+    }
     const menu = node('nav',null,'tla-controls');
     menu.setAttribute('aria-label','Исследование');
     for (const [key,label] of [['groups','Подгруппы'],['runs','Запуски'],['handoff','Для стратегии']]) {
@@ -233,19 +248,33 @@ export function openRankingResearch(mount, rpc) {
     searchLabel.append(search);
     filters.append(categoryLabel,searchLabel);
     const list = node('div');
+    let page = 0;
     function filterRows() {
       const needle = subgroupSearch.trim().toLocaleLowerCase('ru');
       const matched = groups.filter(row => (!groupFilter || row.category === groupFilter) &&
         (!needle || String(row.subgroup || '').toLocaleLowerCase('ru').includes(needle)));
-      list.replaceChildren(matched.length ? table('Подгруппы',[
+      const limit = embedded ? 25 : matched.length;
+      page = Math.min(page,Math.max(0,Math.ceil(matched.length/limit)-1 || 0));
+      const visible = matched.slice(page*limit,(page+1)*limit);
+      list.replaceChildren(visible.length ? table('Подгруппы',[
         'Подгруппа','Категория','SKU',help('С точным местом',notes.positions),'Гипотезы','Снимок',
-      ], matched.map(row => [
+      ], visible.map(row => [
         control(row.subgroup || DASH, () => navigate('group',row.id),'tla-research-link'),
         row.category || DASH,number(row.sku_count),number(row.ranked_sku),number(row.hypothesis_count),moment(row.last_at),
       ])) : status(groups.length ? 'По фильтру подгрупп нет.' : 'Нет опубликованного исследования.'));
+      if (embedded && matched.length > limit) {
+        const pages = node('div',null,'tla-controls');
+        const back = control('Назад',() => { page--; filterRows(); });
+        const next = control('Далее',() => { page++; filterRows(); });
+        back.disabled = page === 0;
+        next.disabled = (page+1)*limit >= matched.length;
+        pages.append(back,node('span',number(page*limit+1)+'–'+number(Math.min((page+1)*limit,matched.length))+
+          ' из '+number(matched.length)),next);
+        list.append(pages);
+      }
     }
-    category.addEventListener('change', () => { groupFilter = category.value; filterRows(); });
-    search.addEventListener('input', () => { subgroupSearch = search.value; filterRows(); });
+    category.addEventListener('change', () => { groupFilter = category.value; page=0; filterRows(); });
+    search.addEventListener('input', () => { subgroupSearch = search.value; page=0; filterRows(); });
     filterRows();
     return [header('Товарные подгруппы',notes.groups,meta),filters,list];
   }
@@ -308,9 +337,11 @@ export function openRankingResearch(mount, rpc) {
       help('Свой снимок ' + moment(group.last_at),notes.groups),
       help('Рыночный снимок ' + moment(group.latest_market_at),notes.positions));
     const modelPanel = node('div',null,'tla-controls');
-    modelPanel.append(help('Модель',[notes.model,model?.method,model?.reason].filter(Boolean).join(' ')),
+    const comparison = numeric(model?.brier) && numeric(model?.baseline_brier)
+      ? 'Brier '+number(model.brier)+', базовый прогноз '+number(model.baseline_brier)+'.' : '';
+    modelPanel.append(help('Модель',[notes.model,model?.method,model?.reason,embedded ? comparison : null].filter(Boolean).join(' ')),
       chip(model?.status || 'insufficient_data'));
-    if (numeric(model?.brier) && numeric(model?.baseline_brier)) {
+    if (comparison && !embedded) {
       modelPanel.append('Brier ' + number(model.brier) + ' / ' + number(model.baseline_brier));
     }
     const hypotheses = data.hypotheses || [], detail = node('article',null,'tla-research-detail');
@@ -334,6 +365,10 @@ export function openRankingResearch(mount, rpc) {
       const choice = control(row.label || row.factor || 'Гипотеза', () => select(row,choice),'tla-research-link');
       choice.setAttribute('aria-pressed','false');
       choices.push(choice);
+      const stats = [row.n != null && 'Наблюдения '+number(row.n),row.effect != null && 'Оценка '+number(row.effect),
+        '95% ДИ '+interval(row),'p '+prob(row.p_value),'q '+prob(row.q_value)].filter(Boolean).join('. ');
+      if (embedded) return [choice,chip(row.status),help(row.reason || 'Сведения об оценке',
+        [stats,hypothesisInfo(row)].filter(Boolean).join(' '))];
       return [
         choice,chip(row.status),number(row.n),numeric(row.effect) ? number(row.effect) + (row.unit ? ' ' + row.unit : '') : DASH,
         interval(row),prob(row.p_value),prob(row.q_value),
@@ -341,7 +376,7 @@ export function openRankingResearch(mount, rpc) {
     });
     return [
       header(group.subgroup || 'Подгруппа',notes.groups,control('К подгруппам', () => navigate('groups'))),
-      summary,modelPanel,rows.length ? table('Гипотезы',[
+      summary,modelPanel,rows.length ? table('Гипотезы',embedded?['Фактор','Статус','Вывод']:[
         'Фактор','Статус',help('n',notes.n),help('Оценка',notes.effect),help('95% ДИ',notes.interval),
         help('p',notes.p),help('q',notes.p),
       ], rows) : status('Гипотез пока нет.'),detail,
@@ -379,15 +414,15 @@ export function openRankingResearch(mount, rpc) {
     ++historyRequest;
     tooltip.hide();
     panel.setAttribute('aria-busy','true');
-    panel.replaceChildren(nav(),status('Загрузка…'));
+    panel.replaceChildren(...[nav(),status('Загрузка…')].filter(Boolean));
     try {
       const data = await load(view,view === 'group' ? groupId : null);
       if (!valid(token)) return;
       const render = {groups:showGroups,group:showGroup,runs:showRuns,handoff:showHandoff};
-      panel.replaceChildren(nav(),...render[view](data || {},token));
+      panel.replaceChildren(...[nav(),...render[view](data || {},token)].filter(Boolean));
       if (moveFocus) panel.querySelector('h3')?.focus();
     } catch (error) {
-      if (valid(token)) panel.replaceChildren(nav(),
+      if (valid(token)) panel.replaceChildren(...[nav()].filter(Boolean),
         status(error?.code === '42501' ? 'Доступ к исследованию закрыт.' : 'Результаты исследования недоступны.'),
         control('Повторить', () => { void refresh(true); }),
       );

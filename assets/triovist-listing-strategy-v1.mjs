@@ -1,6 +1,6 @@
 import {
   createListingHelp, node as make, control as button, table, number as asNumber, moment as asTime, status as pauseText,
-} from './triovist-ranking-research-v2.mjs?v=2';
+} from './triovist-ranking-research-v2.mjs?v=3';
 
 const DASH = '—';
 const statuses = {
@@ -30,6 +30,11 @@ const items = value => Array.isArray(value) ? value : [];
 const active = value => value === 'active' || value === 'running';
 const recorded = row => row.recorded_at || row.changed_at || ['recorded','change_recorded','applied'].includes(row.status);
 const approved = row => row.approved_at || row.status === 'approved';
+const currentEvidence = row => {
+  const at = Date.parse(row.evidence?.card_at ?? row.card_at);
+  return Number.isFinite(at) && Date.now() >= at && Date.now() - at <= 3 * 86400000 &&
+    (row.kind !== 'description' || row.evidence?.public_verified === true);
+};
 const minskTime = new Intl.DateTimeFormat('sv-SE', {
   year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',
   hourCycle:'h23',timeZone:'Europe/Minsk',
@@ -46,13 +51,23 @@ export function changeTimestamp(local, pickedNow) {
   return Date.parse(local + (local.length === 16 ? ':00' : '') + '+03:00');
 }
 
-export function draftValues(groupId, mode, selection, target, days) {
+export function draftValues(groupId,mode,selection,target,days,count,budget) {
   const targetRank = Number(target), durationDays = Number(days);
   const skus = mode === 'all' ? [] : [...new Set(selection)];
   if (!groupId || !['all','selected'].includes(mode) || (mode === 'selected' && !skus.length) ||
       !Number.isSafeInteger(targetRank) || targetRank < 1 || targetRank > 120 ||
       !Number.isSafeInteger(durationDays) || durationDays < 1 || durationDays > 365) return null;
-  return {group_id:groupId,sku_mode:mode,skus,target_rank:targetRank,duration_days:durationDays};
+  const result={group_id:groupId,sku_mode:mode,skus,target_rank:targetRank,duration_days:durationDays};
+  if (count != null && count !== '') {
+    const quantity=Number(count);
+    if (!Number.isSafeInteger(quantity)||quantity<1||quantity>500||(mode==='selected'&&quantity>skus.length)) return null;
+    result.target_count=quantity;
+  }
+  if (budget != null && budget !== '') {
+    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(budget))) return null;
+    result.budget_byn=Number(budget);
+  }
+  return result;
 }
 
 export function evidenceRanks(row) {
@@ -141,14 +156,33 @@ async function renderStrategy(view, context) {
 
   function form(groups) {
     const draft = make('form',null,'strategy-form');
-    const groupField = selectField('Подгруппа',[['Выберите подгруппу',''],...groups.map(row =>
-      [[row.category,row.subgroup].filter(Boolean).join(' → '),row.id])]);
+    const categories = [...new Set(groups.map(row => row.category).filter(Boolean))].sort((a,b) => a.localeCompare(b,'ru'));
+    const categoryField = selectField('Категория',[['Все категории',''],...categories.map(name => [name,name])]);
+    const groupField = selectField('Подгруппа',[]);
+    function updateGroups() {
+      const current = groupField.select.value;
+      const matching = groups.filter(row => !categoryField.select.value || row.category === categoryField.select.value);
+      groupField.select.replaceChildren(option('Выберите подгруппу',''),
+        ...matching.map(row => option(categoryField.select.value ? row.subgroup :
+          [row.category,row.subgroup].filter(Boolean).join(' → '),row.id)));
+      groupField.select.value = matching.some(row => String(row.id) === current) ? current : '';
+    }
+    updateGroups();
     groupField.select.required = true;
     const mode = selectField('Товары',[['Все SKU','all'],['Выбрать SKU','selected']]);
     const target = numericField('Целевое место',[3,5,10],5,120);
     const days = numericField('Период, дней',[7,14,30],14,365);
+    const quantity=make('input',null,'form-input');
+    quantity.type='number'; quantity.min='1'; quantity.max='500'; quantity.step='1'; quantity.value='1';
+    const budget=make('input',null,'form-input');
+    budget.type='number'; budget.min='0'; budget.step='0.01'; budget.value='0';
+    const countField=make('label','Товаров в целевом ТОП');
+    countField.append(quantity);
+    const budgetField=make('label','Лимит, BYN');
+    budgetField.append(budget);
     const controls = make('div',null,'tla-controls');
-    controls.append(groupField.wrapper,mode.wrapper,target.wrapper,days.wrapper,help('цель наблюдения',fields.target));
+    controls.append(categoryField.wrapper,groupField.wrapper,mode.wrapper,target.wrapper,countField,days.wrapper,budgetField,
+      help('Цель и бюджет',fields.target+' Сумма служит лимитом плана. Расходы из вкладки не списываются.'));
     const skuPanel = make('div',null,'strategy-sku-panel');
     const feedback = make('p',null,'tla-strategy-error');
     feedback.setAttribute('role','alert');
@@ -206,15 +240,19 @@ async function renderStrategy(view, context) {
       } finally { if (serial === catalogRequest) catalogPending = false; }
     }
     groupField.select.addEventListener('change',() => { void catalog(); });
+    categoryField.select.addEventListener('change',() => {
+      updateGroups();
+      void catalog();
+    });
     mode.select.addEventListener('change',() => { void catalog(); });
     skuPanel.hidden = true;
     draft.append(controls,skuPanel,help('выбор товаров',fields.products),create,feedback);
     draft.addEventListener('submit',async event => {
       event.preventDefault();
       if (catalogPending || create.disabled || pending) return;
-      const body = draftValues(groupField.select.value,mode.select.value,chosen,target.value(),days.value());
+      const body = draftValues(groupField.select.value,mode.select.value,chosen,target.value(),days.value(),quantity.value,budget.value);
       if (!body) {
-        feedback.textContent = 'Выберите подгруппу, товары, целевое место и период.';
+        feedback.textContent = 'Проверьте товары, целевое место, количество, период и лимит.';
         return;
       }
       create.disabled = true;
@@ -225,11 +263,11 @@ async function renderStrategy(view, context) {
     return draft;
   }
 
-  function confirmAction(slot, title, action, callback, initialDuration) {
+  function confirmAction(slot,title,action,callback,initialDuration,plan) {
     const confirm = make('section',null,'strategy-confirm');
     confirm.setAttribute('aria-label',title);
     confirm.append(make('strong',title));
-    let duration;
+    let duration,quantity;
     const warning = make('span',null,'tla-strategy-error');
     warning.setAttribute('role','alert');
     if (initialDuration != null) {
@@ -243,6 +281,17 @@ async function renderStrategy(view, context) {
       duration.value = String(initialDuration);
       field.append(duration);
       confirm.append(field);
+      if (plan) {
+        const label=make('label','Товаров в целевом ТОП ');
+        quantity=make('input',null,'form-input');
+        quantity.type='number';
+        quantity.min='1';
+        quantity.max=String(plan.skus?.length || 500);
+        quantity.step='1';
+        quantity.value=plan.target_count ?? '';
+        label.append(quantity);
+        confirm.append(label);
+      }
     }
     const apply = button(action,async () => {
       const next = duration ? Number(duration.value) : undefined;
@@ -251,9 +300,15 @@ async function renderStrategy(view, context) {
         duration.focus();
         return;
       }
+      const target = quantity?.value ? Number(quantity.value) : undefined;
+      if (target != null && (!Number.isInteger(target)||target<1||target>Number(quantity.max))) {
+        warning.textContent='Укажите количество от 1 до '+quantity.max+'.';
+        quantity.focus();
+        return;
+      }
       warning.textContent = '';
       apply.disabled = true;
-      try { await callback(next,warning); } finally { apply.disabled = false; }
+      try { await callback(next,warning,target); } finally { apply.disabled = false; }
     },'btn-primary');
     confirm.append(apply,button('Отмена',() => slot.replaceChildren()),warning);
     slot.replaceChildren(confirm);
@@ -310,20 +365,29 @@ async function renderStrategy(view, context) {
     return form;
   }
 
-  function recommendationCards(experiment, data, refresh) {
+  function recommendationCards(experiment, data, refresh, overview = false) {
     const list = make('div',null,'strategy-cards');
-    const rows = items(data.recommendations || data.actions);
+    const candidates = items(data.recommendations || data.actions);
+    const rows = overview ? candidates.filter(row => row.kind !== 'monitoring' || recorded(row)) : candidates;
     const planOpen = active(experiment.status) &&
       (!experiment.ends_at || Date.parse(experiment.ends_at) > Date.now());
     for (const row of rows) {
       const card = make('article',null,'panel');
       const header = make('header',null,'tla-strategy-heading');
-      const title = row.title || row.label || 'Действие на проверку';
-      header.append(make('h3',title),badge(row.kind === 'monitoring' ? 'Наблюдение' : statuses[row.status] || row.status || DASH));
-      const explanation = [row.reason,row.evidence_summary,row.expected_effect,row.risk].filter(Boolean).join(' ');
+      const dated = row.evidence_current === true && currentEvidence(row);
+      const unverifiedDescription = row.kind === 'description' && row.evidence?.public_verified !== true;
+      const title = unverifiedDescription ? 'Сверить описание карточки' : row.title || row.label || 'Действие на проверку';
+      header.append(make('h3',title),badge(row.kind === 'monitoring' || (!recorded(row) && !dated) ?
+        'Наблюдение' : statuses[row.status] || row.status || DASH));
+      const explanation = [unverifiedDescription ?
+        'Парсер подал сигнал о карточке. Актуальное состояние описания требует сверки на витрине.' : row.reason,
+        row.evidence_summary,dated ? row.expected_effect : null,row.risk].filter(Boolean).join(' ');
       if (explanation) header.append(help(title,explanation));
       card.append(header);
-      if (row.action) card.append(make('p',row.action));
+      if (unverifiedDescription) card.append(make('p','Сверка с карточкой 21vek пока не подтверждена.'));
+      else if (row.kind === 'monitoring' || dated || recorded(row)) {
+        if (row.action) card.append(make('p',row.action));
+      } else card.append(make('p','Требуется свежий снимок для решения.'));
       if (row.sku) card.append(badge('SKU ' + row.sku));
       if (recorded(row)) {
         const event = items(data.history || data.events).find(value => value.kind === 'apply' &&
@@ -332,13 +396,13 @@ async function renderStrategy(view, context) {
         if (changed) card.append(badge('Изменение ' + asTime(changed)));
         card.append(button('Сравнить позиции',() => context.reload('history',experiment.id)));
       }
-      else if (approved(row) && planOpen) {
+      else if (approved(row) && planOpen && dated && row.evidence_current === true) {
         const accepted = items(data.history || data.events).find(value => value.kind === 'approve' &&
           (value.action_id === row.id || value.recommendation_id === row.id));
         card.append(recordForm(experiment,row,refresh,row.approved_at || accepted?.created_at));
-      } else if (approved(row) && experiment.status === 'draft') {
+      } else if (approved(row) && experiment.status === 'draft' && dated) {
         card.append(button('К запуску',() => context.reload('overview',experiment.id)));
-      } else if (!approved(row) && row.kind !== 'monitoring' && (experiment.status === 'draft' || planOpen) &&
+      } else if (!approved(row) && dated && row.kind !== 'monitoring' && (experiment.status === 'draft' || planOpen) &&
         !['rejected','withdrawn','closed','invalidated'].includes(row.status)) {
         const activate = button('Согласовать действие',async () => {
           activate.disabled = true;
@@ -349,7 +413,7 @@ async function renderStrategy(view, context) {
       }
       list.append(card);
     }
-    if (!rows.length) list.append(pauseText('Рекомендаций пока нет.'));
+    if (!rows.length) list.append(pauseText('Пока достаточно наблюдения.'));
     return list;
   }
 
@@ -447,10 +511,35 @@ async function renderStrategy(view, context) {
   const meta = make('div',null,'tla-strategy-fields');
   meta.append(badge('Бюджет 0',fields.budget),badge('Экспериментов ' + asNumber(experiments.length)),
     badge('В работе ' + asNumber(experiments.filter(row => active(row.status)).length)));
-  if (view === 'overview') panel.append(meta);
+  if (view === 'overview' && !context.embedded) panel.append(meta);
+  function newDraft() {
+    const draft = make('details',null,'tla-director-disclosure');
+    const content = make('div',null,'tla-strategy-content');
+    draft.append(make('summary','Новый эксперимент'),content);
+    let loading = false, loaded = false;
+    async function prepare() {
+      if (loading || loaded || signal.aborted) return;
+      loading = true;
+      content.replaceChildren(pauseText('Загрузка подгрупп…'));
+      try {
+        const groups = items((await request('groups')).groups);
+        if (signal.aborted) return;
+        loaded = true;
+        content.replaceChildren(groups.length ? form(groups) : pauseText('Дождитесь первого расчёта подгрупп.'));
+      } catch (error) {
+        if (!signal.aborted) {
+          if ([401,403].includes(error?.status)) onDenied(error);
+          else content.replaceChildren(pauseText('Каталог подгрупп недоступен.'),button('Повторить',prepare));
+        }
+      } finally { loading = false; }
+    }
+    draft.addEventListener('toggle',() => { if (draft.open) void prepare(); });
+    return draft;
+  }
   if (!experiments.length) {
     panel.append(pauseText('Экспериментов пока нет.'));
-    if (view === 'overview') panel.append(button('Создать эксперимент',() => context.reload('experiments'),'btn-primary'));
+    if (view === 'overview') panel.append(context.embedded ? newDraft() :
+      button('Создать эксперимент',() => context.reload('experiments'),'btn-primary'));
     return panel;
   }
 
@@ -472,15 +561,30 @@ async function renderStrategy(view, context) {
       }
       const top = make('header',null,'tla-strategy-heading');
       top.append(make('h3',groupName(experiment)),badge(statuses[experiment.status] || experiment.status || DASH));
+      const products = items(payload.products);
       const info = make('div',null,'tla-strategy-fields');
-      info.append(badge('Цель ' + asNumber(experiment.target_rank)),badge('Дней ' + asNumber(experiment.duration_days)),
-        badge('Начало ' + asTime(experiment.started_at)),badge('До ' + asTime(experiment.ends_at || experiment.finished_at)));
+      info.append(badge('Цель ТОП-' + asNumber(experiment.target_rank)),badge('Дней ' + asNumber(experiment.duration_days)));
+      if (experiment.target_count != null) info.append(badge('В целевом ТОП ' + asNumber(experiment.target_count)));
+      if (experiment.budget_byn != null) info.append(badge('Лимит ' + asNumber(experiment.budget_byn)+' BYN',fields.budget));
+      if (experiment.started_at) info.append(badge('Начало ' + asTime(experiment.started_at)));
+      if (experiment.ends_at || experiment.finished_at) info.append(badge('До ' + asTime(experiment.ends_at || experiment.finished_at)));
       if (payload.hourly_source_at) info.append(badge('Внутридневный снимок ' + asTime(payload.hourly_source_at)));
       const metrics = payload.metrics;
       const observedCount = metrics?.observed_sku_count ?? metrics?.observed_skus;
       const topCount = metrics?.observed_top_count ?? metrics?.top_skus;
       if (observedCount != null) info.append(badge('С измерением ' + asNumber(observedCount)));
-      if (topCount != null) info.append(badge('В наблюдаемом топе ' + asNumber(topCount),fields.rank));
+      const comparableRanks = products.filter(row => row.measured === true && Number.isInteger(row.observed_rank) && row.observed_rank > 0);
+      if (context.embedded && view === 'overview' && comparableRanks.length) {
+        const totals = [5,10].map(limit => {
+          const value = comparableRanks.filter(row => row.observed_rank <= limit).length;
+          const box = make('div',null,'tla-director-stat');
+          box.append(make('strong',asNumber(value)),withHelp('ТОП-' + limit,fields.rank));
+          return box;
+        });
+        const box = make('div',null,'tla-director-stat');
+        box.append(make('strong',asNumber(experiment.skus?.length ?? metrics?.sku_count)),make('span','SKU в плане'));
+        info.prepend(box,...totals);
+      } else if (topCount != null) info.append(badge('В наблюдаемом топе ' + asNumber(topCount),fields.rank));
       const organicCount = Number(metrics?.organic_ranked_skus);
       if (metrics) info.append(badge(organicCount > 0
         ? 'С подтверждённым органическим местом ' + asNumber(organicCount)
@@ -496,16 +600,28 @@ async function renderStrategy(view, context) {
       const actions = make('div',null,'tla-strategy-fields');
       const confirm = make('div');
       if (experiment.status === 'draft') actions.append(button('Начать наблюдение',() => confirmAction(confirm,
-        'Запустить наблюдение для выбранных SKU?', 'Запустить', (duration_days,warning) =>
-          mutate(getPath(id) + '/start',{confirm:true,duration_days},warning,() => context.reload(view,id)),
-        experiment.duration_days || 14)));
+        'Запустить наблюдение для выбранных SKU?', 'Запустить', (duration_days,warning,target_count) =>
+          mutate(getPath(id) + '/start',{confirm:true,duration_days,target_count},warning,() => context.reload(view,id)),
+        experiment.duration_days || 14,experiment)));
       if (active(experiment.status)) actions.append(button('Остановить',() => confirmAction(confirm,
         'Остановить наблюдение?', 'Остановить', (_,warning) =>
           mutate(getPath(id) + '/stop',{},warning,() => context.reload(view,id)))));
       const next = payload.next_experiment;
-      const products = items(payload.products);
-      detail.replaceChildren(top,info,actions,confirm,...resultLine(payload.result),...trend(payload),...intraday(payload),
-        products.length ? productTable(products) : rankRows(payload));
+      const productDetails = products.length ? productTable(products) : rankRows(payload);
+      const positionList = context.embedded ? make('details',null,'tla-director-disclosure') : productDetails;
+      if (context.embedded) positionList.append(make('summary','Товары эксперимента'),productDetails);
+      const recommendations = context.embedded ? make('details',null,'tla-director-disclosure') : null;
+      const actionPending = items(payload.recommendations || payload.actions).some(row =>
+        row.kind!=='monitoring' && row.evidence_current === true && currentEvidence(row) && !recorded(row) &&
+        !['rejected','withdrawn','closed','invalidated'].includes(row.status));
+      if (recommendations) {
+        recommendations.open = actionPending;
+        recommendations.append(make('summary','Действия по эксперименту'),recommendationCards(experiment,payload,refresh,true));
+      }
+      const summary=make('p',actionPending ? 'Есть действие для вашего решения.' :
+        payload.result?.reason || 'Агент продолжает наблюдение.');
+      detail.replaceChildren(top,info,actions,confirm,...resultLine(payload.result),...trend(payload),...intraday(payload),positionList,
+        ...(recommendations ? [summary,recommendations] : []));
       if (next) detail.append(badge('Следующий эксперимент',typeof next === 'string' ? next : next.reason || next.title || next.label));
     } catch (error) {
       if (token !== selectedDetail || signal.aborted) return;
@@ -514,11 +630,13 @@ async function renderStrategy(view, context) {
     }
   }
 
-  if (view === 'recommendations' || view === 'history') {
+  if (view === 'recommendations' || view === 'history' || context.embedded) {
     const selected = selectField('Эксперимент',experiments.map(row => [groupName(row),row.id]));
     if (experiments.some(row => String(row.id) === String(context.selectedId))) selected.select.value = context.selectedId;
     selected.select.addEventListener('change',() => open(selected.select.value));
-    panel.append(selected.wrapper,detail);
+    panel.append(selected.wrapper);
+    if (context.embedded && view === 'overview') panel.append(newDraft());
+    panel.append(detail);
     open(selected.select.value);
   } else {
     const experimentList = table('Эксперименты',['Подгруппа','Статус','Цель','Дней','Создан','Начало'],experiments.map(row => [
@@ -567,15 +685,16 @@ async function strategyRequest(rpc, path, body) {
   }
 }
 
-export function openListingStrategy(mount, rpc) {
-  let view = 'overview', selectedId, activeRender, closed = false;
+export function openListingStrategy(mount,rpc,{embedded=false,initialView='overview',initialId,onView,onSelected}={}) {
+  let view = initialView, selectedId=initialId, activeRender, closed = false;
   const attempts = new Map();
   const tooltip = createListingHelp('tla-strategy-tooltip');
   const wrapper = make('section',null,'tla-research tla-strategy');
   const menu = make('nav',null,'tla-controls');
   menu.setAttribute('aria-label','Эксперименты');
   const contents = make('div',null,'tla-strategy-content');
-  wrapper.append(menu,contents);
+  if (!embedded) wrapper.append(menu);
+  wrapper.append(contents);
   mount.replaceChildren(wrapper);
   const controls = Object.entries(strategyViews).map(([key,label]) => [
     key,button(label,() => { void refresh(key); }),
@@ -604,10 +723,13 @@ export function openListingStrategy(mount, rpc) {
     }
     try {
       const panel = await renderStrategy(view,{
-        signal,attempts,selectedId,onDenied,help:tooltip.star,
+        signal,attempts,selectedId,onDenied,embedded,help:tooltip.star,
         request:(path,body) => strategyRequest(rpc,path,body),
-        onSelected:id => { selectedId = id; },
-        reload:(key,id) => { void refresh(key,id); },
+        onSelected:id => { selectedId = id; onSelected?.(id); },
+        reload:(key,id) => {
+          if (embedded && key === 'history' && key !== view && onView) onView(key,id);
+          else void refresh(key,id);
+        },
       });
       if (!signal.aborted) contents.replaceChildren(panel);
     } catch (error) {

@@ -35,6 +35,20 @@
 .tla-workspace .tla-controls .tla-check { display: inline-flex; align-items: center; gap: 6px; width: auto; }
 .tla-workspace .tla-recommendation-actions [hidden] { display: none; }
 .tla-workspace [data-more-recommendations] { justify-self: start; }
+.tla-workspace .tla-director-disclosure { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.tla-workspace .tla-director-disclosure > summary { cursor: pointer; font-weight: 600; padding-block: 4px; }
+.tla-workspace .tla-director-disclosure > :not(summary) { margin-top: 8px; }
+.tla-workspace .tla-director-stat { display: grid; min-width: 84px; gap: 2px; padding: 6px 10px; }
+.tla-workspace .tla-director-stat strong { font-size: 19px; line-height: 1; }
+.tla-workspace .tla-director-stat span { display: inline-flex; align-items: center; gap: 2px; color: var(--sub); font-size: 13px; }
+.tla-workspace .tla-director-recommendations { display: grid; min-width: 0; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+.tla-workspace .tla-director-recommendations [data-recommendation-help] { justify-self: end; grid-area: 1/2; }
+.tla-workspace .tla-director-recommendations [data-recommendation-proof] { justify-self: end; }
+.tla-workspace .tla-director-recommendations .tla-start { grid-template-columns: minmax(0,1fr) auto; align-items: center; }
+.tla-workspace [data-legacy-pane]:empty { display: none; }
+.tla-workspace [data-legacy-pane]:not(:empty) { min-width: 0; }
+.tla-workspace .tla-strategy-panel > label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tla-workspace .tla-strategy-panel input[type=number] { width: min(135px,100%); }
 .tla-research { display: grid; min-width: 0; gap: 12px; }
 .tla-research .tla-research-heading { justify-content: space-between; align-items: flex-start; }
 .tla-research h3 { font-size: 17px; }
