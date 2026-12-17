@@ -226,12 +226,32 @@ test('Workbook assigns five stages, cites real speakers and averages observed st
   const withObjection=workbookGrade({stages:stages.map(step=>({...step,client_line:1}))},dialogue);
   assert.equal(withObjection.stages[3].client_evidence.time,10);
   assert.equal(withObjection.overall,3.5);
-  assert.equal(workbookGrade({stages},dialogue.slice(0,1)).overall,null);
+  assert.equal(workbookGrade({stages},dialogue.slice(0,1)).overall,4);
+  assert.equal(workbookGrade({stages:[stages[0]]},dialogue).overall,4);
   const [summary]=report([{owner_id:'manager',manager_name:'Менеджер',audio_state:'ready',id:'ready'},
     {owner_id:'manager',manager_name:'Менеджер',audio_state:'ready',review:{quality:60,cases:[],workbook:grade}}],new Map());
   assert.equal(summary.workbook_mean,4);
   assert.equal(summary.ready_to_review,1);
   assert.equal(summary.workbook_steps[0].name,'Выявление потребностей');
+});
+
+test('Workbook grades confirmed manager speech even with three voices and keeps inferred roles provisional',async()=>{
+  const {workbookFromResponse}=await import('../supabase/functions/crm-negotiation-training-v1/workbook.mjs');
+  const lines=[{time:0,speaker:'seller',text:'Я представляю Ресанту, подскажите, что нужно?'},
+    {time:3,speaker:'person1',text:'Есть инструмент.'},{time:5,speaker:'person2',text:'Нужно уточнить.'},
+    {time:7,speaker:'seller',text:'Уточню остатки и пришлю предложение.'}];
+  const stages=[{id:'contact',score:4,line:0,reason:'Представился'},
+    {id:'close',score:3,line:3,reason:'Предложил следующий шаг'},
+    {id:'objections',score:2,line:3,client_line:2,reason:'Неизвестный собеседник'}];
+  const confirmed=workbookFromResponse({stages},lines,['seller']);
+  assert.equal(confirmed.overall,3.5);
+  assert.equal(confirmed.scored,2);
+  assert.equal(confirmed.role_source,'confirmed');
+  assert.equal(confirmed.stages[3].score,null);
+  const provisional=workbookFromResponse({stages,manager_voices:[{speaker:'seller',line:0,reason:'Назвал поставщика'}]},lines);
+  assert.equal(provisional.overall,3.5);
+  assert.equal(provisional.role_source,'inferred');
+  assert.equal(workbookFromResponse({stages,manager_voices:[{speaker:'seller',line:1,reason:'Неверная ссылка'}]},lines).overall,null);
 });
 
 test('History groups nearby failed attempts without hiding valid conversations or older work', async () => {

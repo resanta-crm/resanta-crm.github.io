@@ -174,7 +174,7 @@
     const result = await response.json().catch(() => ({}));
     if (actor !== currentUser?.id) throw Error('forbidden');
     if (!response.ok) throw Error(result.error || 'unavailable');
-    if (['answer','analyse','retry_speakers','archive','restore'].includes(body.action)) window.crmActionCounts?.refresh();
+    if (['answer','analyse','assess_workbook','retry_speakers','archive','restore'].includes(body.action)) window.crmActionCounts?.refresh();
     return result;
   }
 
@@ -424,6 +424,12 @@
       ? 'Аудио недоступно · текст есть' : 'Аудио нет на сервере','nt-history-badge');
     audio.dataset.tone = item.audio_available ? 'done' : 'neutral';
     badges.append(stateBadge,audio);
+    if (Number.isFinite(item.workbook_grade?.overall)) {
+      const score=node('span','Оценка · '+gradeLabel(item.workbook_grade.overall)+(item.workbook_grade.role_source==='inferred'?' · предварительная':''),'nt-history-badge');
+      score.dataset.tone='done'; badges.append(score);
+    } else if (item.audio_state==='ready' && ['pending','working'].includes(item.workbook_state) && !item.archived_at) {
+      const score=node('span','Оценка готовится','nt-history-badge');score.dataset.tone='processing';badges.append(score);
+    }
     meta.append(badges);
     if (item.recording_stop_reason && !['manual','notification_stop'].includes(item.recording_stop_reason)) meta.append(node('div',stopReasons[item.recording_stop_reason],'nt-muted'));
     const actions = group(button(action,() => {selectedId = item.id; render();},tone === 'work'));
@@ -521,8 +527,9 @@
           reportMetric('Разборы запущены', item.reviewed,
             'Записи, по которым ИИ уже подготовил полный разбор.'),
           reportMetric('Средняя оценка по тетради', item.workbook_mean==null?'— из 5':gradeLabel(item.workbook_mean),
-            item.workbook_count ? 'Средняя оценка по записям с итоговым баллом. Оценено записей · ' + item.workbook_count
-              : 'Пока нет записей с итоговым баллом. Для него нужны оценки минимум по трём этапам.'),
+            item.workbook_count ? 'Средняя по доступным оценкам. Записей · ' + item.workbook_count +
+              ' · предварительных · '+(item.workbook_inferred??0)+' · с неполным набором этапов · '+(item.workbook_partial??0)
+              : 'Оценка рассчитывается автоматически по доступным репликам менеджера.'),
           reportMetric('Переговоров ждут ответа', item.waiting_records ?? item.waiting,
             'Записи, по которым менеджеру осталось ответить хотя бы на один вопрос учебного разбора.'),
         );
@@ -630,7 +637,7 @@
       ...(action ? ['На следующем визите · '+action] : [])));
     const assessment=row.assessment || {state:row.recording_id?'unavailable':'no_recording'};
     const ratings={
-      scored:[assessment.overall==null?'—':gradeLabel(assessment.overall),'','Посмотреть разбор','summary'],
+      scored:[assessment.overall==null?'—':gradeLabel(assessment.overall),[assessment.role_source==='inferred'?'Предварительная':'',assessment.scored<5?'Этапов '+assessment.scored+' из 5':''].filter(Boolean).join(' · '),'Посмотреть оценку','summary'],
       partial:['Без итогового балла','Оценено этапов · '+(assessment.scored ?? 0)+' из 5','Посмотреть этапы','summary'],
       audio_error:['Без оценки','Ошибка расшифровки','Открыть запись','summary'],
       processing:['Без оценки','Идёт обработка','Открыть запись','summary'],
@@ -863,13 +870,15 @@
         renderVisitFollowup(row,guidance,ticket);
       }
       if (!archived && (row.audio_state==='queued' || row.speaker_retry==='queued' ||
+          (row.audio_state==='ready' && ['pending','working'].includes(row.workbook_state)) ||
           (!row.followup_stalled && ['pending','working'].includes(row.followup_state) && row.audio_state==='ready'))) {
         const poll=async () => {
           if (ticket !== layout || !page.classList.contains('active')) return;
           try {
             const {row:updated}=await api({action:'get',id});
             if (ticket!==layout || !page.classList.contains('active')) return;
-            if ((updated.archived_at || updated.audio_state!==row.audio_state || updated.speaker_retry!==row.speaker_retry) &&
+            if ((updated.archived_at || updated.audio_state!==row.audio_state || updated.speaker_retry!==row.speaker_retry ||
+                updated.workbook_state!==row.workbook_state) &&
                 (playback?.audio?.paused ?? true)) {
               render();
               return;
@@ -878,8 +887,9 @@
               renderVisitFollowup(updated,guidance,ticket);
               row.followup_state=updated.followup_state;
             }
-            if (updated.audio_state===row.audio_state&&updated.speaker_retry===row.speaker_retry&&
+            if (updated.audio_state===row.audio_state&&updated.speaker_retry===row.speaker_retry&&updated.workbook_state===row.workbook_state&&
                 updated.audio_state!=='queued'&&updated.speaker_retry!=='queued'&&
+                !['pending','working'].includes(updated.workbook_state)&&
                 (updated.followup_stalled||!['pending','working'].includes(updated.followup_state))) return;
           } catch (e) {message.textContent=errorText(e);}
           if (ticket===layout) pollTimer=setTimeout(poll,15_000);
@@ -926,7 +936,8 @@
           message.textContent = '';
           if (canRefresh) box.append(node('p', 'Обновите разбор, чтобы он опирался на реплики менеджера.', 'nt-muted'));
           chooseSpeaker(id, row.transcript, labels, box, message, ticket, owner,
-            canRefresh ? row.review.manager_speakers || [row.manager_speaker].filter(Boolean) : []);
+            canRefresh ? row.review.manager_speakers || [row.manager_speaker].filter(Boolean) :
+              row.workbook_assessment?.role_source==='inferred' ? row.workbook_assessment.manager_speakers || [] : []);
         }
         const transcript = node('details');
         const lines = node('div', undefined, 'nt-transcript');
@@ -1108,17 +1119,20 @@
     }
   }
   function renderWorkbookAssessment(row,box,{canCoach,canChoose,voices}) {
-    const workbook=row.review?.workbook;
+    const workbook=row.workbook_assessment ?? row.review?.workbook;
+    const hasGrade=Number.isFinite(workbook?.overall);
+    const calculating=!row.archived_at && ['pending','working'].includes(row.workbook_state);
     const panel=card('Оценка по тетради «Искусство переговоров»');
     panel.classList.add('nt-assessment');
     panel.dataset.ntFocus='summary';
     cardHelp(panel, 'Шкала оценки переговоров',
       '1 — существенная ошибка. 2 — попытка с существенным пробелом. 3 — базовый приём выполнен. 4 — приём выполнен уверенно, с небольшим пробелом. 5 — этап выполнен полно и уместно.',
-      'ИИ оценивает контакт, выявление потребностей, аргументацию, работу с возражениями и завершение контакта. Балл за этап опирается на реплики из записи. Итог — среднее по оценённым этапам, если их минимум три.');
-    panel.append(node('strong', workbook?.overall==null?'— из 5':gradeLabel(workbook.overall), 'nt-overall-grade'));
+      'ИИ автоматически оценивает пять этапов по репликам из записи. Итог — среднее по этапам, для которых есть основания. При неполной записи итог является частичным; автоматически определённый голос менеджера даёт предварительную оценку.');
+    panel.append(node('strong', hasGrade?gradeLabel(workbook.overall):calculating&&row.audio_state==='ready'?'Оценка готовится':'— из 5', 'nt-overall-grade'));
     if (workbook) {
       panel.append(node('p','Оценено этапов '+workbook.scored+' из 5'+
-        (workbook.overall==null?' · Для итогового балла нужны минимум 3 этапа.':'.'),'nt-muted'));
+        (hasGrade&&workbook.scored<5?' · Частичная оценка.':'.')+
+        (workbook.role_source==='inferred'?' · Предварительная: голос менеджера определён ИИ.':''),'nt-muted'));
       const overview=node('ul',undefined,'nt-stage-grades');
       const steps=node('details');
       steps.append(node('summary','Основания оценки и реплики из записи'));
@@ -1131,26 +1145,34 @@
         section.append(node('h4', stage.name));
         if (stage.evidence) {
           section.append(node('p',stage.reason),node('blockquote',
-            'Менеджер · '+timeLabel(stage.evidence.time)+' · '+stage.evidence.text));
+            (workbook.role_source==='inferred'?'Предполагаемый менеджер':'Менеджер')+' · '+timeLabel(stage.evidence.time)+' · '+stage.evidence.text));
         }
         if (stage.client_evidence) section.append(node('blockquote',
-          'Клиент · '+timeLabel(stage.client_evidence.time)+' · '+stage.client_evidence.text));
+            (workbook.role_source==='inferred'?'Собеседник':'Клиент')+' · '+timeLabel(stage.client_evidence.time)+' · '+stage.client_evidence.text));
         if (stage.practice) section.append(labelled('Что улучшить',stage.practice));
-        if (stage.score==null) section.append(node('p','Недостаточно реплик для оценки этапа.','nt-muted'));
+        if (stage.score==null) section.append(node('p',stage.reason||'Недостаточно реплик для оценки этапа.','nt-muted'));
         steps.append(section);
       }
       panel.append(overview);
       const practice=workbook.stages.filter(stage=>stage.score!=null&&stage.practice).sort((a,b)=>a.score-b.score)[0];
       if (practice) panel.append(labelled('Что отработать перед визитом',practice.practice));
       panel.append(steps);
+    }
+    if (row.audio_state==='error') {
+      panel.append(node('p','Расшифровка недоступна. После восстановления записи CRM рассчитает оценку.','nt-muted'));
     } else if (row.audio_state!=='ready' || !row.transcript?.length) {
-      panel.append(node('p','Оценка появится после расшифровки и разбора записи.','nt-muted'));
-    } else if (voices<2) {
-      panel.append(node('p',row.speaker_retry==='queued'
-        ?'Разделяем голоса. Для оценки нужны реплики менеджера и клиента.'
-        :'Голоса менеджера и клиента не разделены.','nt-muted'));
-    } else if (canChoose) {
-      panel.append(node('p','Подтвердите голос менеджера и запустите разбор.','nt-muted'));
+      panel.append(node('p','Оценка появится автоматически после расшифровки.','nt-muted'));
+    } else if (calculating && !hasGrade) {
+      panel.append(node('p','ИИ анализирует реплики по пяти этапам. Оценка появится автоматически.','nt-muted'));
+    } else if (!hasGrade && row.workbook_state==='insufficient') {
+      panel.append(node('p','В записи пока недостаточно подтверждённых действий менеджера для числовой оценки.','nt-muted'));
+    } else if (!hasGrade && row.workbook_state==='failed') {
+      panel.append(node('p','Автоматическая оценка не завершилась. Её можно повторить.','nt-muted'));
+    } else if (!hasGrade && !workbook && voices<2) {
+      panel.append(node('p','Голоса менеджера и клиента не разделены.','nt-muted'));
+    }
+    if (canChoose && (!hasGrade || workbook.role_source==='inferred')) {
+      panel.append(node('p','Подтвердите голос менеджера для полного учебного разбора.','nt-muted'));
       const choose=node('a','К выбору голоса');
       choose.href='#nt-workbook-speakers';
       choose.addEventListener('click',event=>{
@@ -1160,16 +1182,14 @@
         field?.scrollIntoView?.({block:'nearest'});
       });
       panel.append(choose);
-    } else if (canCoach && !row.review?.summary_only && row.manager_speaker) {
-      panel.append(node('p','Для этой записи ещё нет оценки по пяти этапам.','nt-muted'));
+    }
+    if (!hasGrade && !calculating && canCoach && row.audio_state==='ready' && row.transcript?.length) {
       const message=status();
       const score=button('Оценить по тетради',()=>operation(score,message,async()=>{
         await api({action:'assess_workbook',id:row.id});
         if (selectedId===row.id) render('summary');
       },'ИИ оценивает пять этапов…'),true);
       panel.append(score,message);
-    } else {
-      panel.append(node('p','Для оценки нужны подтверждённые реплики менеджера и клиента.','nt-muted'));
     }
     box.append(panel);
   }

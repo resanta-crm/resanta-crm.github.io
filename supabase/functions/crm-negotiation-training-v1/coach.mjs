@@ -192,7 +192,7 @@ export function report(rows, tasks) {
       id: row.owner_id, name: row.manager_name, reviewed: 0, waiting: 0, waiting_records: 0, to_assign: 0, completed: 0, points: 0,
       quality_count: 0, quality_sum: 0, first: 0, second: 0, third: 0, assisted: 0, tasks: 0, done: 0,
       recordings: 0, audio_pending: 0, ready_to_review: 0, queue: [],
-      workbook_count: 0, workbook_sum: 0, workbook_steps: {},
+      workbook_count: 0, workbook_sum: 0, workbook_inferred: 0, workbook_partial:0, workbook_steps: {},
     };
     if (row.audio_state && row.audio_state!=='draft') entry.recordings++;
     if (['uploading','queued','error'].includes(row.audio_state)) entry.audio_pending++;
@@ -200,20 +200,22 @@ export function report(rows, tasks) {
       entry.ready_to_review++;
       if (entry.queue.length<5) entry.queue.push({id:row.id,name:row.prospect_name,created_at:row.created_at});
     }
+    const workbook=row.workbook_assessment ?? row.review?.workbook;
+    if (Number.isFinite(workbook?.overall)) {
+      entry.workbook_count++;
+      entry.workbook_sum+=workbook.overall;
+      if (workbook.role_source==='inferred') entry.workbook_inferred++;
+      if (workbook.scored<5) entry.workbook_partial++;
+    }
+    for (const step of workbook?.stages || []) {
+      if (!Number.isFinite(step.score)) continue;
+      const total=entry.workbook_steps[step.id] ?? {name:step.name,count:0,points:0};
+      total.count++;
+      total.points+=step.score;
+      entry.workbook_steps[step.id]=total;
+    }
     if (row.review && !row.review.summary_only) {
       entry.reviewed++;
-      const workbook=row.review.workbook;
-      if (Number.isFinite(workbook?.overall)) {
-        entry.workbook_count++;
-        entry.workbook_sum+=workbook.overall;
-      }
-      for (const step of workbook?.stages || []) {
-        if (!Number.isFinite(step.score)) continue;
-        const total=entry.workbook_steps[step.id] ?? {name:step.name,count:0,points:0};
-        total.count++;
-        total.points+=step.score;
-        entry.workbook_steps[step.id]=total;
-      }
       if (row.review.cases.some(item => item.score === null)) entry.waiting_records++;
       if (Number.isFinite(row.review.quality)) {
         entry.quality_count++;

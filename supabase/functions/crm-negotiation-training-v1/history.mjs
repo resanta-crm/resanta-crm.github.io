@@ -16,10 +16,12 @@ function classify(row, now) {
 
 export function historyRows(rows, view, page, now = Date.now()) {
   const entries = rows.map(row => {
-    const {audio_parts, review, transcript, ...fields} = row;
+    const {audio_parts, review, transcript, workbook_assessment, ...fields} = row;
+    const workbook = workbook_assessment ?? review?.workbook;
     return {...fields, audio_available: !!audio_parts,
       voice_count: row.audio_state === 'ready' ? speakerCount(Array.isArray(transcript) ? transcript : []) : null,
       review: review ? {cases: review.cases.map(item => ({score:item.score}))} : null,
+      workbook_grade: workbook ? {overall:workbook.overall,scored:workbook.scored,role_source:workbook.role_source} : null,
       queue:classify(row,now)};
   });
   const groups = new Map();

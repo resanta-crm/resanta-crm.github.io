@@ -4,15 +4,15 @@ import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scrib
 import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
 import { followupDialogue, followupInstruction, followupResult, reviewedFollowupInstruction, speakerCount } from './followup.mjs';
 import { historyRows } from './history.mjs';
-import { workbookGrade, workbookInstruction } from './workbook.mjs';
+import { workbookFromResponse, workbookInstruction, inferWorkbookRoles } from './workbook.mjs';
 
 const table = 'crm_negotiation_training_v1';
 const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.site';
 const pilotDirector = '544fb1e2-ef70-44de-bc62-e0e1596a4bfc';
 const origins = new Set([pilot, 'https://resanta-crm.by', 'https://www.resanta-crm.by']);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review,archived_at,archived_by';
-const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures', 'transcript_previous'];
+const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review,archived_at,archived_by,workbook_assessment,workbook_state';
+const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures', 'transcript_previous','workbook_attempts','workbook_next_poll_at'];
 const fail = (code: string, status = 400) => Object.assign(Error(code), {status});
 const epoch = '1970-01-01T00:00:00.000Z';
 const now = () => new Date().toISOString();
@@ -78,38 +78,90 @@ async function coach(svc: any, userId: string, instruction: string, evidence: un
   return result;
 }
 
+const confirmedSpeakers = (row: any) => row.review?.manager_speakers || (row.manager_speaker ? [row.manager_speaker] : []);
+const scoringDialogue = (lines: any[], speakers: string[]) => followupDialogue(lines,speakers).map((line, index) => ({...line,speaker:lines[index].speaker}));
+const assessmentInstruction = (speakers: string[]) => workbookInstruction + (speakers.length ? '' : '\n' + inferWorkbookRoles);
+function assessmentPatch(row: any, value: any, lines: any[], attempts: number) {
+  const speakers=confirmedSpeakers(row);
+  const result=workbookFromResponse(value?.workbook,lines,speakers);
+  const hasGrade=Number.isFinite(result.overall);
+  const retry=!hasGrade && attempts<2 && lines.length>=5;
+  return {workbook_assessment:result,workbook_state:hasGrade?'ready':retry?'pending':'insufficient',
+    workbook_attempts:attempts,workbook_next_poll_at:retry?after(60):epoch,
+    ...(row.review && !row.review.summary_only && speakers.length && hasGrade ? {review:{...row.review,workbook:result}} : {})};
+}
+const assessmentFailure = (attempts: number) => ({workbook_state:attempts<2?'pending':'failed',workbook_attempts:attempts,workbook_next_poll_at:after(120)});
+
 async function prepareFollowup(svc: any) {
   const row=check(await svc.from(table).select(
-    'id,owner_id,client_id,visit_id,created_at,transcript,manager_speaker,review,version'
+    'id,owner_id,client_id,visit_id,created_at,transcript,manager_speaker,review,version,workbook_state,workbook_attempts,workbook_next_poll_at'
   ).eq('workspace','production').is('archived_at',null).eq('audio_state','ready').eq('followup_state','pending')
     .or('speaker_retry.is.null,speaker_retry.neq.queued')
     .lte('busy_until',now())
     .order('created_at',{ascending:false}).limit(1).maybeSingle());
   if (!row) return;
+  const scoreNow=['pending','working'].includes(row.workbook_state) && Number(row.workbook_attempts||0)<2 && row.workbook_next_poll_at<=now();
+  const attempts=Number(row.workbook_attempts||0)+1;
   const version=row.version+1;
-  const claimed=check(await svc.from(table).update({version,busy_until:after(105),followup_state:'working'})
+  const claimed=check(await svc.from(table).update({version,busy_until:after(105),followup_state:'working',
+    ...(scoreNow?{workbook_state:'working',workbook_attempts:attempts}:{})})
     .eq('id',row.id).is('archived_at',null).eq('followup_state','pending').eq('version',row.version).lte('busy_until',now())
     .select('id').maybeSingle());
   if (!claimed) return;
   let followup=null;
+  let assessment: Record<string,unknown> = {};
   try {
     const lines=Array.isArray(row.transcript)?row.transcript.map(normalizedLine):[];
-    const speakers=row.review?.manager_speakers || (row.manager_speaker?[row.manager_speaker]:[]);
-    const dialogue=followupDialogue(lines,speakers);
+    const speakers=confirmedSpeakers(row);
+    const dialogue=scoringDialogue(lines,speakers);
     if (!dialogue.length || JSON.stringify(dialogue).length>150_000) throw fail('missing_or_long_transcript');
     const resultFields='date,result,agreements,open_questions,next_contact_date';
     const visit = row.visit_id && row.client_id ? check(await svc.from('visits').select(resultFields)
       .eq('id',row.visit_id).eq('manager_id',row.owner_id).eq('client_id',row.client_id).maybeSingle()) : null;
-    const value=await coach(svc,row.owner_id,followupInstruction,{
+    const value=await coach(svc,row.owner_id,followupInstruction+(scoreNow?'\n'+assessmentInstruction(speakers):''),{
       dialogue, visit,
       contact_context:row.review?.mode || (row.client_id?'card_linked':'first_visit'),
-    },900);
+    },scoreNow?2700:900);
     followup=followupResult(value,dialogue);
+    if (scoreNow) assessment=assessmentPatch(row,value,lines,attempts);
   } catch (error) {
     console.warn('negotiation_followup_failed',(error as Error).message);
+    if (scoreNow) assessment=assessmentFailure(attempts);
   }
-  check(await svc.from(table).update({visit_followup:followup,followup_state:followup?'ready':'failed',busy_until:epoch})
+  check(await svc.from(table).update({...assessment,visit_followup:followup,followup_state:followup?'ready':'failed',busy_until:epoch})
     .eq('id',row.id).eq('version',version));
+}
+
+async function prepareWorkbook(svc: any) {
+  const row=check(await svc.from(table).select('id,owner_id,transcript,manager_speaker,review,workbook_state,workbook_attempts,version')
+    .eq('workspace','production').is('archived_at',null).eq('audio_state','ready')
+    .in('followup_state',['ready','failed','working']).in('workbook_state',['pending','working'])
+    .or('speaker_retry.is.null,speaker_retry.neq.queued')
+    .lte('busy_until',now()).lte('workbook_next_poll_at',now())
+    .order('created_at',{ascending:false}).limit(1).maybeSingle());
+  if (!row) return;
+  const attempts=Number(row.workbook_attempts||0)+1;
+  const version=row.version+1;
+  const claimed=check(await svc.from(table).update({version,busy_until:after(105),workbook_state:'working',workbook_attempts:attempts})
+    .eq('id',row.id).eq('version',row.version).is('archived_at',null).lte('busy_until',now()).select('id').maybeSingle());
+  if (!claimed) return;
+  let patch: Record<string,unknown>;
+  try {
+    const lines=Array.isArray(row.transcript)?row.transcript.map(normalizedLine):[];
+    if (attempts>2) patch={workbook_state:'failed',workbook_attempts:attempts-1};
+    else if (!lines.length) patch={workbook_state:'insufficient',workbook_attempts:attempts};
+    else {
+      const speakers=confirmedSpeakers(row);
+      const dialogue=scoringDialogue(lines,speakers);
+      if (JSON.stringify(dialogue).length>150_000) throw fail('transcript_too_long',422);
+      const value=await coach(svc,row.owner_id,assessmentInstruction(speakers),{dialogue},1800);
+      patch=assessmentPatch(row,value,lines,attempts);
+    }
+  } catch (error) {
+    console.warn('negotiation_workbook_failed',(error as Error).message);
+    patch=assessmentFailure(attempts);
+  }
+  check(await svc.from(table).update({...patch,busy_until:epoch}).eq('id',row.id).eq('version',version));
 }
 
 const answerInstruction = `Ты Лера, тренер торговых представителей. Оцени одно предложенное действие менеджера в контексте конкретного эпизода и предыдущих попыток. Спроси только об одном выполнимом шаге за раз. Менеджер — сотрудник, который продавал, а не покупатель.
@@ -147,8 +199,9 @@ Deno.serve(async (req: Request) => {
         throw fail('forbidden', 403);
       }
       if (!scribeKey) throw fail('scribe_not_configured', 503);
-      const [audio,followup] = await Promise.allSettled([processQueue(svc,scribe),prepareFollowup(svc)]);
+      const [audio,followup,workbook] = await Promise.allSettled([processQueue(svc,scribe),prepareFollowup(svc),prepareWorkbook(svc)]);
       if (followup.status==='rejected') console.warn('negotiation_followup_queue_failed');
+      if (workbook.status==='rejected') console.warn('negotiation_workbook_queue_failed');
       if (audio.status==='rejected') throw audio.reason;
       return reply(audio.value);
     }
@@ -340,7 +393,7 @@ Deno.serve(async (req: Request) => {
       if (!date(body.from) || !date(body.to) || body.from > body.to || Date.parse(body.to) - Date.parse(body.from) > 366 * 864e5) throw fail('invalid_period');
       const rows = [];
       for (let offset = 0; ; offset += 250) {
-        const page = check(await filtered(svc.from(table).select('id,owner_id,manager_name,prospect_name,created_at,audio_state,review'))
+        const page = check(await filtered(svc.from(table).select('id,owner_id,manager_name,prospect_name,created_at,audio_state,review,workbook_assessment'))
           .is('archived_at',null).neq('audio_state','draft').order('created_at',{ascending:false}).order('id').range(offset, offset + 249));
         rows.push(...page);
         if (page.length < 250) break;
@@ -530,17 +583,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === 'assess_workbook') {
-      if (!row.review || row.review.summary_only || row.audio_state!=='ready' || !Array.isArray(row.transcript)) {
-        throw fail('speaker_required',409);
-      }
-      if (row.review.workbook) return reply({row:outputRow(row)});
-      const dialogue=followupDialogue(row.transcript.map(normalizedLine),row.review.manager_speakers || [row.manager_speaker].filter(Boolean));
-      if (!dialogue.some(line=>line.role==='manager') || !dialogue.some(line=>line.role==='client')) throw fail('speaker_required',409);
+      if (row.audio_state!=='ready' || !Array.isArray(row.transcript) || !row.transcript.length) throw fail('transcript_pending',409);
+      if (Number.isFinite((row.workbook_assessment ?? row.review?.workbook)?.overall)) return reply({row:outputRow(row)});
+      const lines=row.transcript.map(normalizedLine);
+      const speakers=confirmedSpeakers(row);
+      const dialogue=scoringDialogue(lines,speakers);
       if (JSON.stringify(dialogue).length>150_000) throw fail('transcript_too_long',422);
       return reply(await leased(async()=>{
-        const value=await coach(svc,actor.id,workbookInstruction,{dialogue},1800);
-        const workbook=workbookGrade(value.workbook,dialogue);
-        return {review:{...row.review,workbook}};
+        const value=await coach(svc,actor.id,assessmentInstruction(speakers),{dialogue},1800);
+        return assessmentPatch(row,value,lines,2);
       }));
     }
 
@@ -587,16 +638,15 @@ Deno.serve(async (req: Request) => {
         }
         const visitContext = await coachingContext(row);
         const dialogue=followupDialogue(segments,speakers);
-        const canGrade=dialogue.some(line=>line.role==='manager')&&dialogue.some(line=>line.role==='client');
+        const canGrade=dialogue.some(line=>line.role==='manager');
         const value = await coach(svc, actor.id, initialInstruction+'\n'+reviewedFollowupInstruction+(canGrade?'\n'+workbookInstruction:''),
           {dialogue, visit_context: visitContext}, canGrade?4300:3300);
         const review=initialReview(value, segments, speakers, undefined, visitContext);
         const followup=followupResult(value.sales_followup,dialogue);
-        const workbook=workbookGrade(value.workbook,dialogue);
-        return {manager_speaker: speakers[0], ...(followup?{visit_followup:followup,followup_state:'ready'}:{}), review: {
-          ...review, workbook, manager_speakers: speakers, coach_version: 5,
-          ...(replacing ? {previous_review: row.review} : {}),
-        }};
+        const nextReview={...review,manager_speakers:speakers,coach_version:6,...(replacing?{previous_review:row.review}:{})};
+        const assessment=assessmentPatch({...row,review:nextReview,manager_speaker:speakers[0]},value,segments,1);
+        return {manager_speaker:speakers[0],...(followup?{visit_followup:followup,followup_state:'ready'}:{}),
+          review:{...nextReview,workbook:assessment.workbook_assessment},...assessment};
       }));
     }
     if (body.action === 'answer' || body.action === 'task') {

@@ -428,7 +428,7 @@ test('A director can open a private player and read the manager transcript',asyn
   const [unscored,scored,review]=root.querySelectorAll('.nt-visit-result');
   assert.match(unscored.querySelector('.nt-visit-cell').textContent,/Оценка ИИБез оценкиГолоса не разделены/);
   assert.match(unscored.textContent,/Отгрузка 1СЕсть отгрузка.*Проверить аудио/);
-  assert.match(scored.textContent,/Оценка ИИ4,3 из 5.*Сверка до 15.12.*Отработать · Выявление потребностей.*Посмотреть разбор/);
+  assert.match(scored.textContent,/Оценка ИИ4,3 из 5.*Сверка до 15.12.*Отработать · Выявление потребностей.*Посмотреть оценку/);
   assert.match(review.textContent,/Разбор не готов.*К разбору/);
   const logged=help('Подробности визита · Учебная запись');
   assert.match(logged,/Итог по отчёту.*Отгрузки по 1С.*240 BYN/);
@@ -461,6 +461,15 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.match(root.textContent,/Менеджер · 0:17 · Какие товары спрашивают?/);
   assert.deepEqual([...root.querySelectorAll('.nt-stage-grades li strong')].map(item=>item.textContent),['3 из 5','Без оценки']);
   assert.equal(root.querySelector('.nt-overall-grade').textContent,'4,3 из 5');
+  row.workbook_assessment={...row.review.workbook,overall:3,scored:1,role_source:'inferred',manager_speakers:['SPEAKER_00']};
+  row.workbook_state='ready';
+  row.review=null;
+  window.crmNegotiations.open();
+  await settle();
+  click('Разобрать');
+  await settle();
+  assert.equal(root.querySelector('.nt-overall-grade').textContent,'3 из 5');
+  assert.match(root.querySelector('.nt-assessment').textContent,/Частичная оценка.*Предварительная/);
 });
 
 test('Director archives a trial conversation and related attempts, then restores it from the archive', async () => {

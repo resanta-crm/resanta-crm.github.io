@@ -107,6 +107,7 @@ async function advance(storage,scribe,row) {
         return improved?{
           transcript,transcript_previous:row.transcript_previous || previous,speaker_retry:'improved',
           visit_followup:null,followup_state:'pending',processing_error:null,
+          workbook_assessment:null,workbook_state:'pending',workbook_attempts:0,workbook_next_poll_at:closed,
         }:{speaker_retry:'unchanged'};
       }
       return {audio_state:transcript.length?'ready':'error',transcript,processing_error:transcript.length?null:'no_speech'};
