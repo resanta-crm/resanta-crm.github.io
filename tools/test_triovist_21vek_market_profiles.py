@@ -55,6 +55,22 @@ class MarketProfilesTest(unittest.TestCase):
         unknown=dict(competitor["specs_normalized"]);unknown.pop("battery_count")
         self.assertTrue(verified_pair("battery_pruner",verified["70/13/70"],unknown,rules,None,None)[1])
 
+    def test_equally_matched_pruners_both_appear_as_primary(self):
+        profile="battery_pruner"
+        specs={"device_type":"секатор","tool_type":"секатор","power_source":"battery",
+               "voltage_v":20,"battery_capacity_ah":2,"max_cut_diameter_mm":30,
+               "motor_type":"бесщеточный","battery_count":2,"case_present":True}
+        own=[{"sku":sku,"specs_normalized":dict(specs,battery_count=count)}
+             for sku,count in (("70/13/140",2),("70/13/70",2),("70/13/69",1))]
+        competitors=[{"product_key":f"brait-{index}","model":f"Секатор аккумуляторный Brait {index}",
+                      "brand":"Brait","product_url":f"https://www.21vek.by/hedge_trimmers/brait{index}.html",
+                      "specs_normalized":dict(specs)} for index in (1,2)]
+        analyses,_,_=compare_market_scope({"scope_key":"pruner-fixture","profile_key":profile},
+            comparison_rules(profile,[]),competitors,own,{row["sku"] for row in own},"2026-12-17T10:00:00Z")
+        self.assertEqual({row["our_sku"] for row in analyses if row["is_primary"]},
+                         {"70/13/140","70/13/70"})
+        self.assertFalse(any(row["our_sku"]=="70/13/69" for row in analyses))
+
     def test_sprayer_battery_chemistry_and_tank_class(self):
         rules=comparison_rules("sprayer",[])
         document=load_own_document_index()["70/13/163"]

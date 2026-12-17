@@ -8707,6 +8707,7 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
     seen_cards = set()
     published_pairs = set()
     preferred = {}
+    primary_counts = {}
     for product in competitors:
         exclusion = competitor_exclusion(profile, product)
         if exclusion:
@@ -8807,6 +8808,15 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
         audit["pairs_compared"] += len(scored)
         scored.sort(key=lambda pair: (pair[2], -GRADE_ORDER[pair[1]], -pair[0], pair[3], pair[4]["sku"]))
         eligible = [pair for pair in scored if pair[0] >= threshold and pair[1] != "no_direct"]
+        if profile == "battery_pruner" and eligible and not eligible[0][2] and eligible[0][1] in ("direct", "close"):
+            quality = lambda pair: (pair[2], pair[1], pair[0], pair[3])
+            tied = [pair for pair in eligible if quality(pair) == quality(eligible[0])]
+            if len(tied) > 1:
+                primary = min(tied, key=lambda pair: (primary_counts.get(pair[4]["sku"], 0), pair[4]["sku"]))
+                eligible.remove(primary)
+                eligible.insert(0, primary)
+            sku = eligible[0][4]["sku"]
+            primary_counts[sku] = primary_counts.get(sku, 0) + 1
         best = max((x[0] for x in scored), default=0.0)
         commercial_block = unavailable_price or dissimilar_price
         if not eligible and not commercial_block and matrix_checked and scored and not any(x[2] for x in scored):
