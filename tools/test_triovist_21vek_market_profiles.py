@@ -10,6 +10,7 @@ from triovist_21vek_market import (
     compare_market_scope, extract_specs, load_price_scope, market_model_signatures,
     price_range, ranked_own_articles, search_meta, verified_pair, verified_specs,
     apply_own_document, market_timestamp, own_document_for,
+    load_own_document_index, load_competitor_document_index,
 )
 from triovist_21vek_market_profiles import (
     EXCLUDED_BRANDS, PROFILE_KEYS, comparison_rules, competitor_exclusion,
@@ -31,6 +32,44 @@ def raw_card(profile, observations):
 
 
 class MarketProfilesTest(unittest.TestCase):
+    def test_pruner_kit_size_uses_verified_model_and_rejects_mixed_kits(self):
+        rules=comparison_rules("battery_pruner",[])
+        documents=load_own_document_index()
+        baseline={"device_type":"секатор","tool_type":"секатор","power_source":"battery",
+                  "voltage_v":20,"max_cut_diameter_mm":30,"battery_capacity_ah":2}
+        verified={}
+        for sku,count in (("70/13/140",2),("70/13/70",2),("70/13/69",1)):
+            document=documents[sku]
+            row={"product_name":document["model"],"product_url":"https://www.21vek.by/hedge_trimmers/example.html",
+                 "specs_normalized":dict(baseline),"specs_raw":[]}
+            apply_own_document(row,rules,"battery_pruner",own_document_for(documents,sku,"battery_pruner",row["product_name"]))
+            self.assertEqual(row["specs_normalized"]["battery_count"],count)
+            verified[sku]=row["specs_normalized"]
+        competitor_document=next(x for x in load_competitor_document_index().values() if "bcp302vbl" in x["product_url"])
+        competitor={"product_name":competitor_document["model"],"product_url":competitor_document["product_url"],
+                    "specs_normalized":dict(baseline),"specs_raw":[]}
+        apply_own_document(competitor,rules,"battery_pruner",competitor_document)
+        self.assertEqual(competitor["specs_normalized"]["battery_count"],2)
+        self.assertEqual(verified_pair("battery_pruner",verified["70/13/69"],competitor["specs_normalized"],rules,None,None)[0],"no_direct")
+        self.assertEqual(verified_pair("battery_pruner",verified["70/13/70"],competitor["specs_normalized"],rules,None,None)[0],"direct")
+        unknown=dict(competitor["specs_normalized"]);unknown.pop("battery_count")
+        self.assertTrue(verified_pair("battery_pruner",verified["70/13/70"],unknown,rules,None,None)[1])
+
+    def test_sprayer_battery_chemistry_and_tank_class(self):
+        rules=comparison_rules("sprayer",[])
+        document=load_own_document_index()["70/13/163"]
+        ours={"product_name":document["model"],"product_url":"https://www.21vek.by/garden_sprayers/example.html",
+              "specs_normalized":{"device_type":"опрыскиватель","power_source":"battery","carry_type":"backpack",
+                                  "tank_capacity_l":12,"voltage_v":12,"flow_rate_lmin":3.4},"specs_raw":[]}
+        apply_own_document(ours,rules,"sprayer",document)
+        self.assertEqual(ours["specs_normalized"]["battery_type"],"sla")
+        deko={**ours["specs_normalized"],"battery_type":"li ion","tank_capacity_l":14}
+        self.assertEqual(verified_pair("sprayer",ours["specs_normalized"],deko,rules,None,None)[0],"no_direct")
+        same_tank={**deko,"tank_capacity_l":12}
+        self.assertEqual(verified_pair("sprayer",ours["specs_normalized"],same_tank,rules,None,None)[0],"no_direct")
+        unknown={**ours["specs_normalized"]};unknown.pop("battery_type")
+        self.assertTrue(verified_pair("sprayer",ours["specs_normalized"],unknown,rules,None,None)[1])
+
     def test_weights_per_subtype_sum_to_one(self):
         self.assertEqual(len(PROFILE_KEYS), 30)
         for profile in PROFILE_KEYS:
