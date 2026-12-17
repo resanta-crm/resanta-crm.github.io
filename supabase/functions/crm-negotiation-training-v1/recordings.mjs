@@ -129,10 +129,10 @@ async function advance(storage,scribe,row) {
 }
 
 export async function processOne(svc,scribe,row) {
-  if (row.next_poll_at > after(0) || row.busy_until > after(0)) return;
+  if (row.archived_at || row.next_poll_at > after(0) || row.busy_until > after(0)) return;
   const version=row.version+1;
   const claimed=checked(await svc.from(table).update({version,busy_until:after(90),next_poll_at:after(12)})
-    .eq('id',row.id).eq('version',row.version).lte('busy_until',after(0)).lte('next_poll_at',after(0))
+    .eq('id',row.id).is('archived_at',null).eq('version',row.version).lte('busy_until',after(0)).lte('next_poll_at',after(0))
     .select('id').maybeSingle(),'processing_claim_failed');
   if (!claimed) return;
   let patch;
@@ -157,7 +157,7 @@ export async function processOne(svc,scribe,row) {
 }
 
 export async function processQueue(svc,scribe) {
-  const rows=checked(await svc.from(table).select('*')
+  const rows=checked(await svc.from(table).select('*').is('archived_at',null)
     .or('audio_state.eq.queued,speaker_retry.eq.queued,and(audio_state.in.(ready,error),job_id.not.is.null)')
     .lte('next_poll_at',after(0)).lte('busy_until',after(0))
     .order('next_poll_at').order('created_at').limit(8),'processing_list_failed');

@@ -84,6 +84,7 @@
     ai_unavailable:'ИИ временно недоступен. Попробуйте ещё раз.',
     client_not_available:'Карточка клиента недоступна вашему аккаунту.',
     busy:'Операция уже выполняется. Повторите через несколько секунд.',
+    archived:'Запись в архиве. Руководитель может восстановить её.',
     transcript_too_long:'Диалог слишком длинный для одного разбора.',
     invalid_period:'Проверьте порядок дат. В сводке можно выбрать период до года.',
     no_speech:'Транскрибатор не распознал речь. Запись можно прослушать.',
@@ -173,7 +174,7 @@
     const result = await response.json().catch(() => ({}));
     if (actor !== currentUser?.id) throw Error('forbidden');
     if (!response.ok) throw Error(result.error || 'unavailable');
-    if (['answer','analyse','retry_speakers'].includes(body.action)) window.crmActionCounts?.refresh();
+    if (['answer','analyse','retry_speakers','archive','restore'].includes(body.action)) window.crmActionCounts?.refresh();
     return result;
   }
 
@@ -376,7 +377,7 @@
     return updatePeople;
   }
 
-  const historyViews = [['work','К работе'], ['processing','Обработка'], ['problem','Проблемы'], ['done','Завершены'], ['all','Все']];
+  const historyViews = [['work','К работе'], ['processing','Обработка'], ['problem','Проблемы'], ['done','Завершены'], ['all','Все активные'], ['archive','Архив']];
   const stopReasons = {manual:'Остановлено в CRM',notification_stop:'Остановлено через уведомление',recorder_error:'Сбой записи Android',microphone_silenced:'Android отключил микрофон',size_limit:'Достигнут лимит файла',service_destroyed:'Служба записи остановлена',session_closed:'Закрыта сессия CRM',browser_interrupted:'Запись прервана браузером',unknown:'Причина остановки неизвестна'};
   function audioDuration(ms) {
     if (!Number.isFinite(ms)) return '';
@@ -384,6 +385,7 @@
     return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
   }
   function historyStatus(item) {
+    if (item.archived_at) return ['В архиве','Открыть','neutral'];
     const remaining = item.review?.cases.filter(entry => entry.score === null).length || 0;
     if (item.review) return remaining ? ['Ждёт ответа','Открыть вопросы','work'] : ['Разбор завершён','Посмотреть разбор','done'];
     if (item.audio_state === 'ready') return item.voice_count !== null && item.voice_count !== undefined && item.voice_count < 2
@@ -393,6 +395,22 @@
     if (item.audio_state === 'uploading') return item.queue === 'processing'
       ? ['Загрузка','Открыть','processing'] : ['Файл не получен','Проверить','problem'];
     return ['Запись не отправлена','Проверить','problem'];
+  }
+  function archiveControl(item, message) {
+    const archived = !!item.archived_at;
+    const ids = [item.id, ...(item.attempts || []).map(attempt => attempt.id)];
+    const label = archived ? 'Восстановить' : 'Закрыть в архив';
+    const control = button(label, () => {
+      const related = ids.length > 1 ? ' (включая другие попытки: ' + (ids.length - 1) + ')' : '';
+      if (!confirm((archived ? 'Восстановить запись' : 'Закрыть запись и перенести в архив') + related + '?')) return;
+      operation(control,message,async () => {
+        await api({action:archived ? 'restore' : 'archive',ids});
+        selectedId = null;
+        listPage = 0;
+        render();
+      });
+    });
+    return control;
   }
   function historyCard(item, attempt = false) {
     const [state, action, tone] = historyStatus(item);
@@ -408,7 +426,14 @@
     badges.append(stateBadge,audio);
     meta.append(badges);
     if (item.recording_stop_reason && !['manual','notification_stop'].includes(item.recording_stop_reason)) meta.append(node('div',stopReasons[item.recording_stop_reason],'nt-muted'));
-    row.append(meta,button(action,() => {selectedId = item.id; render();},tone === 'work'));
+    const actions = group(button(action,() => {selectedId = item.id; render();},tone === 'work'));
+    actions.classList.add('nt-history-controls');
+    if (currentProfile?.role === 'boss') {
+      const message = status();
+      actions.append(archiveControl(item,message));
+      meta.append(message);
+    }
+    row.append(meta,actions);
     if (item.attempts?.length) {
       const details = node('details',undefined,'nt-history-attempts');
       details.append(node('summary','Другие попытки записи · ' + item.attempts.length));
@@ -436,7 +461,7 @@
       if (ticket !== layout) return;
       if (Array.isArray(managers)) {people = managers; populate();}
       if (counts) for (const [id,label] of historyViews) buttons.get(id).textContent = label + ' · ' + counts[id];
-      message.textContent = rows.length ? '' : historyView === 'work' ? 'Нет переговоров, ожидающих разбора или ответа.' : 'По выбранным условиям записей нет.';
+      message.textContent = rows.length ? '' : historyView === 'archive' ? 'Архив пока пуст.' : historyView === 'work' ? 'Нет переговоров, ожидающих разбора или ответа.' : 'По выбранным условиям записей нет.';
       for (const item of rows) box.append(historyCard(item));
       if (listPage > 0 || more) {
         const controls = group();
@@ -806,8 +831,10 @@
       if (ticket !== layout) return;
       box.firstElementChild.textContent = row.prospect_name;
       box.insertBefore(node('p',[stamp(row.created_at),row.city,row.address].filter(Boolean).join(' · '),'nt-muted'),message);
-      message.textContent = row.audio_state==='ready'?'Расшифровка готова':statuses[row.audio_state] || '';
-      const owner = row.owner_id === currentUser?.id;
+      const archived = !!row.archived_at;
+      message.textContent = archived ? 'Запись в архиве · ' + stamp(row.archived_at) : row.audio_state==='ready'?'Расшифровка готова':statuses[row.audio_state] || '';
+      if (currentProfile?.role === 'boss') box.append(archiveControl(row,message));
+      const owner = !archived && row.owner_id === currentUser?.id;
       if (row.audio_available) showPlayback(box,id,ticket);
       else if (row.audio_state==='ready') {
         box.append(node('p','Аудио пока недоступно. Расшифровка сохранена.','nt-muted'));
@@ -820,29 +847,29 @@
       }
       if (row.visit_id) box.append(node('p','Привязано к визиту','nt-muted'));
       else if (owner && row.client_id) visitLink(row,box);
-      if (row.audio_state === 'queued') {
+      if (!archived && row.audio_state === 'queued') {
         message.textContent = 'Запись обрабатывается. Можно закрыть карточку и вернуться позже.';
       }
       const labels = speakerLabels(row.transcript || []);
-      const canCoach=owner || currentProfile?.role==='boss';
+      const canCoach=!archived && (owner || currentProfile?.role==='boss');
       const canRefresh = canCoach && row.review && (row.review.summary_only ||
         (row.review.coach_version ?? 0) < 2 && row.manager_speaker &&
         row.review.cases.every(item => item.score === null && !item.task_id));
       const canChoose = canCoach && (!row.review || canRefresh) && row.audio_state === 'ready' && labels.size >= 2;
       renderWorkbookAssessment(row,box,{canCoach,canChoose,voices:labels.size});
       const guidance=node('div');
-      if (row.audio_state==='ready' && row.followup_state) {
+      if (row.audio_state==='ready' && row.followup_state && (!archived || row.visit_followup)) {
         box.append(guidance);
         renderVisitFollowup(row,guidance,ticket);
       }
-      if (row.audio_state==='queued' || row.speaker_retry==='queued' ||
-          (!row.followup_stalled && ['pending','working'].includes(row.followup_state) && row.audio_state==='ready')) {
+      if (!archived && (row.audio_state==='queued' || row.speaker_retry==='queued' ||
+          (!row.followup_stalled && ['pending','working'].includes(row.followup_state) && row.audio_state==='ready'))) {
         const poll=async () => {
           if (ticket !== layout || !page.classList.contains('active')) return;
           try {
             const {row:updated}=await api({action:'get',id});
             if (ticket!==layout || !page.classList.contains('active')) return;
-            if ((updated.audio_state!==row.audio_state || updated.speaker_retry!==row.speaker_retry) &&
+            if ((updated.archived_at || updated.audio_state!==row.audio_state || updated.speaker_retry!==row.speaker_retry) &&
                 (playback?.audio?.paused ?? true)) {
               render();
               return;
@@ -859,7 +886,7 @@
         };
         pollTimer=setTimeout(poll,15_000);
       }
-      if (row.audio_state === 'error') {
+      if (!archived && row.audio_state === 'error') {
         message.textContent=errors[row.processing_error] || 'Не удалось получить расшифровку.';
         if (owner && row.audio_available) {
           const retry=button('Повторить расшифровку',() => operation(retry,message,async () => {
@@ -870,7 +897,7 @@
         }
       }
       if (row.review) {
-        message.textContent = '';
+        if (!archived) message.textContent = '';
         if (canRefresh) {
           const prior = node('details');
           prior.append(node('summary', 'Предыдущий разбор'));
@@ -885,7 +912,7 @@
           warning.append(node('p','Записан один голос или голоса слились. Ответ клиента по тексту не подтверждён.','nt-muted'));
           if (row.speaker_retry==='queued') warning.append(node('p','Повторно разделяем голоса по исходной записи.','nt-muted'));
           else if (row.speaker_retry==='unchanged') warning.append(node('p','Повторная обработка не выделила голос клиента. Можно прослушать исходную запись.','nt-muted'));
-          else if ((owner||currentProfile?.role==='boss')&&row.audio_available&&!row.manager_speaker) {
+          else if (canCoach&&row.audio_available&&!row.manager_speaker) {
             const retryStatus=status();
             const retry=button('Повторно разделить голоса',()=>operation(retry,retryStatus,async()=>{
               await api({action:'retry_speakers',id});
@@ -914,7 +941,7 @@
         transcript.append(node('summary', 'Вся расшифровка'), lines);
         box.append(transcript);
       }
-      clientLink(row,box);
+      if (!archived) clientLink(row,box);
       if (focusTarget) {
         const target = [...box.querySelectorAll('[data-nt-focus]')].find(el => el.dataset.ntFocus === focusTarget);
         if (target) {
@@ -1046,7 +1073,7 @@
     const pending = review.cases.find(item => item.score === null);
     if (pending) {
       if (review.mode) box.append(node('h4','Что улучшить'));
-      const panel = card('Ситуация ' + (review.cases.indexOf(pending) + 1) + ' из ' + review.cases.length + ' · ждёт ответа');
+      const panel = card('Ситуация ' + (review.cases.indexOf(pending) + 1) + ' из ' + review.cases.length + (row.archived_at ? ' · в архиве' : ' · ждёт ответа'));
       panel.dataset.ntFocus = pending.id;
       panel.append(node('strong',pending.issue),
         node('blockquote', (review.coach_version >= 2 ? 'Менеджер · ' + timeLabel(pending.evidence.time) + ' · ' : '') + pending.evidence.text));

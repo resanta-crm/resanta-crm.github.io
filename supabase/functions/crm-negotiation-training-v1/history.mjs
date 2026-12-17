@@ -4,7 +4,7 @@ const retryWindow = 5 * 60_000;
 
 function pointKey(row) {
   const normalized = value => String(value || '').trim().toLowerCase().replace(/\s+/g,' ');
-  return JSON.stringify([row.owner_id, row.client_id || normalized(row.prospect_name), normalized(row.city), normalized(row.address)]);
+  return JSON.stringify([!!row.archived_at, row.owner_id, row.client_id || normalized(row.prospect_name), normalized(row.city), normalized(row.address)]);
 }
 
 function classify(row, now) {
@@ -48,9 +48,13 @@ export function historyRows(rows, view, page, now = Date.now()) {
     }
   }
   visible.sort((a,b) => Date.parse(b.created_at)-Date.parse(a.created_at) || a.id.localeCompare(b.id));
-  const counts = {work:0,processing:0,problem:0,done:0,all:visible.length};
-  for (const item of visible) counts[item.queue]++;
-  const selected = view === 'all' ? visible : visible.filter(item => item.queue === view);
+  const counts = {work:0,processing:0,problem:0,done:0,archive:0,all:0};
+  for (const item of visible) {
+    if (item.archived_at) item.queue = 'archive';
+    else counts.all++;
+    counts[item.queue]++;
+  }
+  const selected = view === 'all' ? visible.filter(item => !item.archived_at) : visible.filter(item => item.queue === view);
   const offset = page * 30;
   return {rows:selected.slice(offset,offset+30),more:selected.length>offset+30,counts};
 }

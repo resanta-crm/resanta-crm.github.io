@@ -165,7 +165,7 @@ test('Server queue saves the transcript before any provider cleanup', async () =
     audio_parts:null,scribe_failures:0,next_poll_at:'1970-01-01',busy_until:'1970-01-01'};
   const patches=[];
   const query={
-    eq(){return this;},lte(){return this;},select(){return this;},
+    eq(){return this;},is(){return this;},lte(){return this;},select(){return this;},
     maybeSingle(){return Promise.resolve({data:{id:row.id}});},
     then(resolve){return resolve({data:null});},
   };
@@ -245,10 +245,21 @@ test('History groups nearby failed attempts without hiding valid conversations o
   const older = row('older','2026-12-10T12:00:00Z',{audio_state:'uploading',audio_parts:null,transcript:null});
   const now=Date.parse('2026-12-17T12:00:00Z');
   const all=historyRows([retry,otherPoint,completed,separate,older],'all',0,now);
-  assert.deepEqual(all.counts,{work:1,processing:0,problem:2,done:1,all:4});
+  assert.deepEqual(all.counts,{work:1,processing:0,problem:2,done:1,archive:0,all:4});
   assert.equal(all.rows.find(item=>item.id==='completed').attempts[0].id,'retry');
   assert.equal(all.rows.find(item=>item.id==='completed').attempts[0].audio_available,true);
   assert.equal(all.rows.find(item=>item.id==='older').audio_available,false);
   assert.equal(all.rows.find(item=>item.id==='separate').voice_count,2);
   assert.deepEqual(historyRows([retry,otherPoint,completed,separate,older],'work',0,now).rows.map(item=>item.id),['separate']);
+  const archived = {...completed,archived_at:'2026-12-17T10:00:00Z'};
+  const archivedRetry = {...retry,archived_at:archived.archived_at};
+  const active = historyRows([archived,archivedRetry,otherPoint,separate,older],'all',0,now);
+  assert.deepEqual(active.counts,{work:1,processing:0,problem:2,done:0,archive:1,all:3});
+  assert.deepEqual(active.rows.map(item=>item.id),['other','separate','older']);
+  const archive = historyRows([archived,archivedRetry,otherPoint,separate,older],'archive',0,now);
+  assert.equal(archive.rows[0].id,'completed');
+  assert.equal(archive.rows[0].queue,'archive');
+  assert.equal(archive.rows[0].attempts[0].id,'retry');
+  assert.equal(archive.rows[0].attempts[0].audio_available,true);
+  assert.equal(historyRows([archived,retry,separate],'work',0,now).rows[0].attempts[0].id,'retry');
 });

@@ -462,3 +462,43 @@ test('A director can open a private player and read the manager transcript',asyn
   assert.deepEqual([...root.querySelectorAll('.nt-stage-grades li strong')].map(item=>item.textContent),['3 из 5','Без оценки']);
   assert.equal(root.querySelector('.nt-overall-grade').textContent,'4,3 из 5');
 });
+
+test('Director archives a trial conversation and related attempts, then restores it from the archive', async () => {
+  const {document,window}=parseHTML(readFileSync('index.html','utf8'));
+  const root=document.getElementById('page-negotiations');
+  const actor={id:'boss',role:'boss',access_scope:'standard',region:'Витебск'};
+  const calls=[];
+  const row={id:'main',owner_id:'manager',prospect_name:'Тестовая точка',manager_name:'Менеджер',created_at:'2026-12-17T10:00:00Z',audio_state:'ready',voice_count:1,audio_available:true,attempts:[{id:'retry',created_at:'2026-12-17T10:00:30Z',audio_state:'error',audio_available:false}]};
+  let archived=false, refreshes=0;
+  window.crmActionCounts={refresh(){refreshes++;}};
+  runInNewContext(readFileSync('assets/298-crm-negotiations-v1.js','utf8'),{
+    window,document,currentUser:actor,currentProfile:actor,allVisits:[],navigator:{},crypto,
+    AbortSignal,URLSearchParams,Intl,MutationObserver:window.MutationObserver,
+    setTimeout:()=>1,clearTimeout:()=>{},confirm:()=>true,
+    db:{auth:{getSession:async()=>({data:{session:{user:actor,access_token:'fixture'}}})}},
+    SUPABASE_URL:'https://fixture.invalid',SUPABASE_KEY:'fixture',goPage:()=>root.classList.add('active'),
+    fetch:async(url,options)=>{
+      const payload=JSON.parse(options.body);calls.push(payload);
+      if(payload.action==='archive'||payload.action==='restore') archived=payload.action==='archive';
+      const item=archived?{...row,archived_at:'2026-12-17T11:00:00Z',attempts:row.attempts.map(a=>({...a,archived_at:'2026-12-17T11:00:00Z'}))}:row;
+      if(payload.action==='list') return Response.json({rows:(payload.view==='archive')===archived?[item]:[],more:false,managers:[],counts:{work:archived?0:1,processing:0,problem:0,done:0,all:archived?0:1,archive:archived?1:0}});
+      return Response.json({changed:2});
+    },
+  });
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const click=label=>{
+    const control=[...root.querySelectorAll('button')].find(b=>b.textContent===label);assert(control,label);control.click();
+  };
+  window.crmNegotiations.open();await settle();
+  click('Закрыть в архив');await settle();await settle();
+  assert.deepEqual(calls.find(c=>c.action==='archive').ids,['main','retry']);
+  assert.match(root.textContent,/К работе · 0/);
+  assert.doesNotMatch(root.textContent,/Тестовая точка/);
+  click('Архив · 1');await settle();
+  assert.match(root.textContent,/Тестовая точка/);
+  assert.match(root.textContent,/В архиве/);
+  click('Восстановить');await settle();await settle();
+  assert.deepEqual(calls.find(c=>c.action==='restore').ids,['main','retry']);
+  assert.match(root.textContent,/Архив · 0/);
+  assert.equal(refreshes,2);
+});

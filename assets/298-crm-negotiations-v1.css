@@ -133,3 +133,8 @@
   #page-negotiations .nt-history-row > button,#page-negotiations .nt-history-attempt > button {justify-self:start}
   #page-negotiations .nt-history-views > button {min-height:40px;padding-inline:9px;font-size:.86rem}
 }
+
+#page-negotiations .nt-history-controls {display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;max-width:370px;margin:0}
+#page-negotiations .nt-history-controls button {white-space:normal;text-align:center}
+#page-negotiations .nt-history-meta > .nt-message:empty {display:none}
+@media (max-width:560px) { #page-negotiations .nt-history-controls {justify-content:flex-start;max-width:none} }

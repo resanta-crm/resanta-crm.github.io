@@ -11,7 +11,7 @@ const pilot = 'https://resanta-director-pilot-20261119.wigglybean257.chatgpt.sit
 const pilotDirector = '544fb1e2-ef70-44de-bc62-e0e1596a4bfc';
 const origins = new Set([pilot, 'https://resanta-crm.by', 'https://www.resanta-crm.by']);
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review';
+const shortFields = 'id,owner_id,manager_name,client_id,visit_id,prospect_name,city,address,audio_state,created_at,review,archived_at,archived_by';
 const privateFields = ['upload_id', 'upload_size', 'upload_part_size', 'job_id', 'busy_until', 'version', 'next_poll_at', 'audio_storage_id', 'audio_type', 'audio_parts', 'scribe_next_part', 'scribe_failures', 'transcript_previous'];
 const fail = (code: string, status = 400) => Object.assign(Error(code), {status});
 const epoch = '1970-01-01T00:00:00.000Z';
@@ -81,14 +81,14 @@ async function coach(svc: any, userId: string, instruction: string, evidence: un
 async function prepareFollowup(svc: any) {
   const row=check(await svc.from(table).select(
     'id,owner_id,client_id,visit_id,created_at,transcript,manager_speaker,review,version'
-  ).eq('workspace','production').eq('audio_state','ready').eq('followup_state','pending')
+  ).eq('workspace','production').is('archived_at',null).eq('audio_state','ready').eq('followup_state','pending')
     .or('speaker_retry.is.null,speaker_retry.neq.queued')
     .lte('busy_until',now())
     .order('created_at',{ascending:false}).limit(1).maybeSingle());
   if (!row) return;
   const version=row.version+1;
   const claimed=check(await svc.from(table).update({version,busy_until:after(105),followup_state:'working'})
-    .eq('id',row.id).eq('followup_state','pending').eq('version',row.version).lte('busy_until',now())
+    .eq('id',row.id).is('archived_at',null).eq('followup_state','pending').eq('version',row.version).lte('busy_until',now())
     .select('id').maybeSingle());
   if (!claimed) return;
   let followup=null;
@@ -285,7 +285,7 @@ Deno.serve(async (req: Request) => {
       const route = await selectedRoute(selected);
       const {addr, city, singlePoint, point, previous, tasks} = await visitNotes(selected, route);
       let meetings = scope(svc.from(table).select('id,created_at,address,review,visit_followup'))
-        .eq('client_id', selected.id).or('review.not.is.null,visit_followup.not.is.null');
+        .eq('client_id', selected.id).is('archived_at',null).or('review.not.is.null,visit_followup.not.is.null');
       if (!singlePoint) meetings = point && addr ? meetings.eq('address', addr).eq('city', city) : null;
       const lastReview = meetings ? check(await meetings.order('created_at', {ascending:false}).limit(1).maybeSingle()) : null;
       const plan = lastReview?.review?.cases.find((item: any) => item.plan?.source === 'manager')?.plan
@@ -308,7 +308,7 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'list') {
       const page = Number.isSafeInteger(body.page) && body.page >= 0 && body.page <= 30000 ? body.page : 0;
-      if (['work','processing','problem','done','all'].includes(body.view)) {
+      if (['work','processing','problem','done','archive','all'].includes(body.view)) {
         const rows = [];
         const search = clean(body.search, 120).replace(/[%_*\\]/g, '');
         for (let offset = 0; ; offset += 250) {
@@ -320,7 +320,7 @@ Deno.serve(async (req: Request) => {
         }
         return reply({...historyRows(rows,body.view,page),managers,recording:!!scribeKey});
       }
-      let query = filtered(svc.from(table).select(shortFields));
+      let query = filtered(svc.from(table).select(shortFields)).is('archived_at',null);
       const search = clean(body.search, 120).replace(/[%_*\\]/g, '');
       if (search) query = query.ilike('prospect_name', '%' + search + '%');
       const rows = check(await query.order('created_at', {ascending: false}).order('id').range(page * 30, page * 30 + 30));
@@ -341,7 +341,7 @@ Deno.serve(async (req: Request) => {
       const rows = [];
       for (let offset = 0; ; offset += 250) {
         const page = check(await filtered(svc.from(table).select('id,owner_id,manager_name,prospect_name,created_at,audio_state,review'))
-          .neq('audio_state','draft').order('created_at',{ascending:false}).order('id').range(offset, offset + 249));
+          .is('archived_at',null).neq('audio_state','draft').order('created_at',{ascending:false}).order('id').range(offset, offset + 249));
         rows.push(...page);
         if (page.length < 250) break;
       }
@@ -366,6 +366,18 @@ Deno.serve(async (req: Request) => {
       if (error) throw fail('storage_unavailable',503);
       return reply({...data,rows:data.rows.slice(0,30),more:data.rows.length>30});
     }
+    if (body.action === 'archive' || body.action === 'restore') {
+      if (!leader) throw fail('forbidden',403);
+      if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > 100 ||
+          body.ids.some((id: unknown) => typeof id !== 'string' || !uuid.test(id))) throw fail('invalid_id');
+      const {data,error} = await svc.rpc('crm_negotiation_archive_v1',{
+        p_actor:actor.id,p_workspace:workspace,p_ids:[...new Set(body.ids)],p_archive:body.action==='archive',
+      });
+      if (error?.code==='42501') throw fail('forbidden',403);
+      if (error?.code==='55P03') throw fail('busy',409);
+      if (error) throw fail('storage_unavailable',503);
+      return reply({changed:data});
+    }
     if (!uuid.test(body.id ?? '')) throw fail('invalid_id');
 
     if (body.action === 'create') {
@@ -387,6 +399,7 @@ Deno.serve(async (req: Request) => {
       try { return reply({audio:await signedParts(svc.storage.from(bucket),row)}); }
       catch { throw fail('audio_storage_unavailable',503); }
     }
+    if (row.archived_at) throw fail('archived',409);
     if (!owner && !['poll','retry_followup','retry_speakers','analyse','assess_workbook'].includes(body.action)) throw fail('forbidden', 403);
     const update = async (patch: Record<string, unknown>) => {
       const result = check(await svc.from(table).update(patch).eq('id', row.id).eq('version', row.version).select().maybeSingle());
@@ -395,7 +408,7 @@ Deno.serve(async (req: Request) => {
     };
     const leased = async (run: () => Promise<Record<string, unknown>>) => {
       const updated = check(await svc.from(table).update({busy_until: after(120), version: row.version + 1})
-        .eq('id', row.id).eq('version', row.version).lte('busy_until', now()).select('version').maybeSingle());
+        .eq('id', row.id).is('archived_at',null).eq('version', row.version).lte('busy_until', now()).select('version').maybeSingle());
       if (!updated) throw fail('busy', 409);
       row.version = updated.version;
       try { return await update({...await run(), busy_until: epoch}); }
