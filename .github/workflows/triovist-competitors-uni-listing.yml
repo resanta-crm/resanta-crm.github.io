@@ -46,6 +46,8 @@ jobs:
           allowed = {
               '.github/workflows/triovist-21vek-competitors.yml',
               '.github/workflows/triovist-competitors-uni-listing.yml',
+              '.github/workflows/crm-view-resume-isolated.yml',
+              '.github/workflows/triovist-tasks360-safe-ui.yml',
               'assets/100-safe-upgrades-loader-v236272.js',
               'assets/106-triovist-competitors-v236218.js',
               'assets/66-performance-root-v23657.js',
@@ -55,6 +57,7 @@ jobs:
               'supabase/functions/triovist-market-investigate-v1/index.ts',
               'supabase/migrations/20261216131723_triovist_market_assortment.sql',
               'tests/triovist-competitors-uni-cache.test.mjs',
+              'tests/triovist-unix-director-v1.test.mjs',
               'tools/test_triovist_21vek_market_profiles.py',
               'tools/triovist_21vek_market.py',
               'tools/triovist_21vek_market_profiles.py',

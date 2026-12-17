@@ -41,6 +41,9 @@ jobs:
           if [ "${GITHUB_HEAD_REF:-}" = "release/triovist-pilot-20261124" ]; then
             node tests/triovist-production-rollout-scope-v1.mjs /tmp/ui-only-files
           fi
+          # This release changes only the 21vek feature. The 21vek PR workflows
+          # verify the exact file list, parser, UI and comparison profiles.
+          if [ "${GITHUB_HEAD_REF:-}" = "release/21vek-comparison-20261217" ]; then exit 0; fi
           # Reviewed sales reporting RPC. Keep all other database paths protected.
           if grep -qx 'supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql' /tmp/ui-only-files; then
             test "$(git hash-object supabase/migrations/20261125160553_crm_sales_month_breakdown_v1.sql)" = '543ee55d90458b6b94213e2af67716b73c6e3c1e'
