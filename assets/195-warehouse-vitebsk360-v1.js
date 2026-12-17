@@ -59,7 +59,7 @@ function render(){
  if(root.querySelector('[data-vb360-comparison]')?.open)state.detailsOpen=true;
  if(!d){root.innerHTML='<div class="vb360-sub">'+esc(state.error||'Сверяю физический склад Витебск с отдельным отчётом себестоимости…')+'</div>';return}
  const f=d.overlimit_financial||{},fac=num(d.norm_factor)||0,exp=num(f.byn_realization),opening=num(d.opening_cost_byn);
- const formula='MAX(0; '+money(opening)+' − '+money(exp)+' × '+qty(fac)+') = '+money(d.sn_overlimit_byn);
+ const formula=(f.byn_realization_estimated?'Оценка · ':'')+'MAX(0; '+money(opening)+' − '+money(exp)+' × '+qty(fac)+') = '+money(d.sn_overlimit_byn);
  const inv=d.active_inventory||null;
  const paged=(d.rows||[]).map(x=>'<div class="vb360-row"><div><b>'+esc(x.sku)+'</b><small>'+esc(x.product||'')+'</small></div>'+
  '<div><b>'+(x.physical_onhand==null?'Нет данных':esc(qty(x.physical_onhand)))+'</b><small>Физический</small></div>'+

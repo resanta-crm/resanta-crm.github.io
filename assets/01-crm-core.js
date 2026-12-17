@@ -2288,7 +2288,7 @@ async function crmStartAuditorWarehouseV1(){
       if(window[globalName])return;
       await new Promise((resolve,reject)=>{
         const node=document.createElement('script');
-        node.src='./'+path+'?v=auditor-20261030-1&overlimit=20261217';
+        node.src='./'+path+'?v=auditor-20261030-1&overlimit=20261217c';
         node.onload=()=>window[globalName]?resolve():reject(new Error('Модуль склада не запустился: '+path));
         node.onerror=()=>reject(new Error('Не загружен складской модуль: '+path));
         document.head.appendChild(node);
