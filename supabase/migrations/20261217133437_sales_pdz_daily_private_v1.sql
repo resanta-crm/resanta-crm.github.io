@@ -165,7 +165,7 @@ declare
   today_minsk date := (now() at time zone 'Europe/Minsk')::date;
   first_day date;
   day_to_send date;
-  room_id uuid;
+  private_room_id uuid;
   message_id uuid;
   client_count integer;
   total_amount numeric;
@@ -215,18 +215,18 @@ begin
     insert into public.connect_rooms_v1(kind, title, direct_key)
       values('direct', 'Отгрузки в ПДЗ', 'crm-sales-pdz:' || owner_id::text)
       on conflict(direct_key) do nothing;
-    select r.id into strict room_id from public.connect_rooms_v1 r
+    select r.id into strict private_room_id from public.connect_rooms_v1 r
       where r.direct_key = 'crm-sales-pdz:' || owner_id::text and r.kind = 'direct';
     if exists(select 1 from public.connect_room_members_v1 m
-              where m.room_id = room_id and m.user_id <> owner_id) then
+              where m.room_id = private_room_id and m.user_id <> owner_id) then
       raise exception 'SALES_PDZ_PRIVATE_ROOM_INVALID' using errcode = '42501';
     end if;
     insert into public.connect_room_members_v1(room_id, user_id, role)
-      values(room_id, owner_id, 'owner') on conflict do nothing;
+      values(private_room_id, owner_id, 'owner') on conflict do nothing;
 
     message_id := gen_random_uuid();
     insert into public.connect_messages_v1(id, room_id, sender_id, body)
-      values(message_id, room_id, null,
+      values(message_id, private_room_id, null,
         'Отгрузки в ПДЗ · ' || to_char(day_to_send, 'DD.MM.YYYY') || E'\n' ||
         'Контрагентов: ' || client_count || ' · ' ||
         to_char(total_amount, 'FM999G999G999G990D00') || ' BYN' || E'\n\n' ||
