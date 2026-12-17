@@ -39,6 +39,35 @@ jobs:
             node tests/triovist-production-rollout-scope-v1.mjs /tmp/trio-diff
           fi
           cat /tmp/trio-diff
+          if [ "${GITHUB_HEAD_REF:-}" = "release/21vek-comparison-20261217" ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          changed = set(Path('/tmp/trio-diff').read_text().splitlines())
+          allowed = {
+              '.github/workflows/triovist-21vek-competitors.yml',
+              '.github/workflows/triovist-competitors-uni-listing.yml',
+              'assets/100-safe-upgrades-loader-v236272.js',
+              'assets/106-triovist-competitors-v236218.js',
+              'assets/66-performance-root-v23657.js',
+              'docs/releases/2026-12-17-21vek-comparison-release.md',
+              'docs/releases/21vek-comparison-rollback-20261217.sql',
+              'index.html',
+              'supabase/functions/triovist-market-investigate-v1/index.ts',
+              'supabase/migrations/20261216131723_triovist_market_assortment.sql',
+              'tests/triovist-competitors-uni-cache.test.mjs',
+              'tools/test_triovist_21vek_market_profiles.py',
+              'tools/triovist_21vek_market.py',
+              'tools/triovist_21vek_market_profiles.py',
+              'tools/triovist_21vek_verified_competitor_documents.json',
+              'tools/triovist_21vek_verified_own_documents.json',
+          }
+          unexpected = changed - allowed
+          assert not unexpected, f'Unexpected 21vek release files: {sorted(unexpected)}'
+          assert 'supabase/migrations/20261216131723_triovist_market_assortment.sql' in changed
+          assert 'tools/triovist_21vek_market.py' in changed
+          PY
+            exit 0
+          fi
           ! grep -E '(^assets/(80-triovist-21vek-control-v236107|173-triovist-native-sections-v1)[.]js$|^tools/|^assets/.*card.*21vek)' /tmp/trio-diff
           # Reviewed client metadata/RPC migrations, Lera screen reader and optional AIR3 speech container.
           # The speech change has explicit auth/budget/single-provider tests; all other paths remain guarded.

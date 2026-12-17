@@ -102,7 +102,7 @@ async function feed(svc,kind,managerEmail=""){
   page(svc,"triovist_market_own_position_snapshots_v1","scope_key,sku,position,observed_at",
     q=>q.gte("observed_at",new Date(Date.now()-5*864e5).toISOString())
       .order("scope_key").order("sku").order("observed_at",{ascending:false}),9000),
-  kind==="own"?[]:page(svc,"triovist_market_comp_position_current_v236352","scope_key,product_key,brand,model,movement,position,previous_position,position_delta,current_price,observed_at",
+  kind==="own"?[]:page(svc,"triovist_market_eligible_positions_v1","scope_key,product_key,brand,model,movement,position,previous_position,position_delta,current_price,observed_at",
     q=>q.in("movement",["up","down","exited","entered"])
       .gte("observed_at",new Date(Date.now()-3*864e5).toISOString())
       .order("scope_key").order("product_key"),5000)
@@ -159,14 +159,14 @@ async function feed(svc,kind,managerEmail=""){
 }
 async function itemEvidence(svc,scope,kind,key){
  const isOwn=kind==="own";
- const current=check(await svc.from(isOwn?"triovist_market_own_positions_current_v1":"triovist_market_comp_position_current_v236352")
+ const current=check(await svc.from(isOwn?"triovist_market_own_positions_current_v1":"triovist_market_eligible_positions_v1")
   .select(isOwn?"scope_key,sku,product_name,position,current_price,in_stock,observed_at":"scope_key,product_key,brand,model,position,previous_position,movement,current_price,in_stock,observed_at")
   .eq("scope_key",scope).eq(isOwn?"sku":"product_key",key).maybeSingle(),"current_position");
  if(!current)throw fail("product_missing",404);
  const h=check(await svc.from(isOwn?"triovist_market_own_position_snapshots_v1":"triovist_market_comp_position_snapshots_v236352")
    .select("observed_at,position,current_price,in_stock,listing_state")
    .eq("scope_key",scope).eq(isOwn?"sku":"product_key",key).order("observed_at",{ascending:false}).limit(9),"rank_history")||[];
- const peers=check(await svc.from("triovist_market_comp_position_current_v236352")
+ const peers=check(await svc.from("triovist_market_eligible_positions_v1")
    .select("brand,model,position,previous_position,movement,current_price,observed_at")
    .eq("scope_key",scope).in("movement",["up","entered"]).not("position","is",null)
    .order("position",{ascending:true}).limit(8),"competitor_context")||[];
