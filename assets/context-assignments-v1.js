@@ -33,8 +33,6 @@
  };
  function selectedObject(){
   if(!lastSelection||lastSelection.section!==currentSection())return null;
-  const el=lastSelection.element;
-  if(!el?.isConnected)return null;
   return lastSelection.object;
  }
  function pickObject(el){
@@ -53,6 +51,9 @@
   if(!event.target.closest('.page.active')&&!event.target.closest('[role="dialog"],.modal,.overlay'))return;
   const object=pickObject(event.target);
   if(object)lastSelection={section:currentSection(),element:event.target,object};
+ },true);
+ if(app)document.addEventListener('change',event=>{
+  if(event.target.closest('.page.active')&&!event.target.closest('[data-context-assignment]'))lastSelection=null;
  },true);
  function contextFor(override){
   if(override)return override;
