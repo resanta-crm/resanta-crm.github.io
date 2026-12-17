@@ -37,7 +37,7 @@ test('physical Vitebsk is separate from cost and Chekhov and missing stock is ne
 });
 test('director sees original SN components and separate 14-day per-SKU demand, packaging and source dates',()=>{
  assert.match(dash,/SN = MAX\(0; OT − VF × NO\)/);
- assert.match(screen,/expense_cost_byn/);
+ assert.match(screen,/byn_realization/);
  assert.match(screen,/opening_cost_byn/);
  assert.match(screen,/avg3_qty/);
  assert.match(screen,/ly_qty/);

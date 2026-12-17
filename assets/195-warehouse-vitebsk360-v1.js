@@ -58,7 +58,7 @@ function render(){
  const d=state.data;
  if(root.querySelector('[data-vb360-comparison]')?.open)state.detailsOpen=true;
  if(!d){root.innerHTML='<div class="vb360-sub">'+esc(state.error||'Сверяю физический склад Витебск с отдельным отчётом себестоимости…')+'</div>';return}
- const fac=num(d.norm_factor)||0,exp=num(d.expense_cost_byn),opening=num(d.opening_cost_byn);
+ const f=d.overlimit_financial||{},fac=num(d.norm_factor)||0,exp=num(f.byn_realization),opening=num(d.opening_cost_byn);
  const formula='MAX(0; '+money(opening)+' − '+money(exp)+' × '+qty(fac)+') = '+money(d.sn_overlimit_byn);
  const inv=d.active_inventory||null;
  const paged=(d.rows||[]).map(x=>'<div class="vb360-row"><div><b>'+esc(x.sku)+'</b><small>'+esc(x.product||'')+'</small></div>'+
@@ -67,8 +67,8 @@ function render(){
  '<div><b>'+esc(rowTitle(x))+'</b><small>'+esc(x.unit_cost_byn==null?'Стоимость неизвестна':money(x.unit_cost_byn)+' /шт.')+'</small></div></div>').join('');
  const help=window.crmWorkspaceHelp;
  const stockNote='Физический склад «Витебск» по данным 1С. Снимок от '+esc(day(d.stock_date))+'.';
- const monthNote='<p>'+esc(day(d.cost_month))+' · '+esc(formula)+'</p><p>Начальный остаток и расход взяты из отчёта 1С по себестоимости за '+esc(day(d.cost_date))+
-  '. Коэффициент месяца ×'+esc(qty(fac))+'. Остаток по себестоимости '+esc(money(d.closing_cost_byn))+'.</p>';
+ const monthNote='<p>'+esc(day(d.cost_month))+' · '+esc(formula)+'</p><p>Начальный остаток взят из отчёта 1С по себестоимости за '+esc(day(d.cost_date))+
+  '. Себестоимость реализации: '+esc(f.byn_realization_source||'ожидается отчёт')+'. Коэффициент месяца ×'+esc(qty(fac))+'. Остаток по себестоимости '+esc(money(d.closing_cost_byn))+'.</p>';
  const comparison='<p>Только в одном из двух отчётов '+esc(d.unmatched_sku)+' артикулов. Из них '+esc(d.cost_skus_not_in_physical_positive)+' с положительным остатком в отчёте себестоимости.</p>'+
   '<p>Если артикула нет в файле физического склада, его остаток неизвестен. Такой артикул исключён из автозаказа.</p>'+
   '<p>Складской файл · '+esc(d.stock_rows)+' SKU. Себестоимость · '+esc(d.cost_rows)+' SKU. Чехов · '+esc(day(d.chekhov_date_reference_only))+'.</p>';

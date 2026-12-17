@@ -105,24 +105,100 @@ function renderShell(){
   switchMode(mode,true);
   document.dispatchEvent(new Event('crm-warehouse-shell-ready'));
 }
+function financialMoney(value,currency='BYN'){return value==null?'—':money(value,currency)}
+function overlimitReportFromWorkbook(X,book,month){
+  const results=[];
+  for(const name of book.SheetNames){
+    const sheet=book.Sheets[name];
+    const rows=X.utils.sheet_to_json(sheet,{header:1,defval:'',blankrows:true});
+    const heading=rows.slice(0,8).flat().join(' ');
+    const period=heading.match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s*[-–—]\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
+    if(!period||!/оборотная ведомость/i.test(heading)||!/руб/i.test(heading))continue;
+    const year=period[3].length===2?'20'+period[3]:period[3];
+    const endYear=period[6].length===2?'20'+period[6]:period[6];
+    const m=String(period[2]).padStart(2,'0');
+    const last=new Date(Number(year),Number(m),0).getDate();
+    if(Number(period[1])!==1||Number(period[4])!==last||Number(period[5])!==Number(m)||year!==endYear||year+'-'+m+'-01'!==month)continue;
+    const header=rows.findIndex(r=>/нач остаток/i.test(r[4])&&/выручка по себ/i.test(r[8])&&/сверхнорматив/i.test(r[9]));
+    if(header<0)continue;
+    const range=X.utils.decode_range(sheet['!ref']);
+    rows.forEach((row,i)=>{
+      if(String(row[0]).trim().toLowerCase()!=='витебск')return;
+      if([1,4,5,7,8,10].some(j=>typeof row[j]!=='number'||!Number.isFinite(row[j])))throw Error('В строке Витебска отсутствуют числовые показатели');
+      const formula=sheet[X.utils.encode_cell({r:range.s.r+i,c:range.s.c+5})]?.f;
+      const deduction=formula?.match(/^\s*(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*$/);
+      if(formula&&!deduction)throw Error('Формулу корректировки остатка необходимо расшифровать перед загрузкой');
+      const raw=deduction?Number(deduction[1]):row[5];
+      const minus=deduction?Number(deduction[2]):0;
+      if(Math.abs(raw-minus-row[5])>.01)throw Error('Формула начального остатка расходится с итогом');
+      results.push({p_month:month,p_opening_raw:raw,p_deduction:minus,p_opening_qty:row[4],p_realization_cost:row[8],p_realization_qty:row[1],p_norm:row[7],p_assessed:Math.round(row[10]*100)/100,sheet:name,row:range.s.r+i+1});
+    });
+  }
+  if(results.length!==1)throw Error('В файле должна быть одна строка Витебска за выбранный полный месяц');
+  return results[0];
+}
+function financialSection(d){
+  const f=d.overlimit_financial||{},co=f.co;
+  const status={reconciled:'Сверено с ЦО',discrepancy:'Расхождение с ЦО',rub_pending:'Рублёвый расчёт ожидает сверки',byn_preliminary:'Предварительный расчёт в BYN',missing_realization:'Ожидается отчёт себестоимости реализации'}[f.status]||'Ожидается финансовый расчёт';
+  const line=(label,byn,rub,units=false)=>'<tr><td>'+esc(label)+'</td><td>'+esc(units?(byn==null?'—':qty(byn)+' шт.'):financialMoney(byn))+'</td><td>'+esc(units?(rub==null?'—':qty(rub)+' шт.'):financialMoney(rub,'RUB'))+'</td></tr>';
+  const owner=isBoss()&&currentEmail()==='payushin_ar@resanta.ru';
+  return '<div class="wc-card"><h3>Перелимит по требованиям ЦО</h3><div class="wc-alert '+(f.reconciled?'green':'blue')+'">'+esc(status)+' · '+esc(monthLabel(d.report_month))+' · норма ×'+esc(qty(f.norm_factor??d.norm_factor))+'</div>'+
+   '<div class="wc-table-wrap"><table style="min-width:0"><thead><tr><th>Показатель</th><th>1С · BYN</th><th>1С · RUB</th></tr></thead><tbody>'+
+   line('Начальный остаток',f.byn_opening,f.rub_opening)+line('Начальный остаток, шт.',f.byn_opening_qty,f.rub_opening_qty,true)+line('Себестоимость реализации',f.byn_realization,f.rub_realization)+line('Реализовано, шт.',f.byn_realization_qty,f.rub_realization_qty,true)+
+   line('Сверхнормативный остаток',f.byn_excess,f.rub_excess)+line('Начисление 1%',f.byn_penalty,f.rub_penalty)+
+   (!f.calendar_closed?line('Прогноз начисления на конец месяца',f.byn_forecast_penalty,f.rub_forecast_penalty):'')+'</tbody></table></div>'+
+   '<p class="wc-muted">Источники BYN: '+esc(f.byn_opening_source||'ожидается остаток')+' · '+esc(f.byn_realization_source||'ожидается реализованная себестоимость')+' · по '+esc(dateRu(f.byn_through))+'</p>'+
+   (f.byn_realization_note?'<p class="wc-muted">'+esc(f.byn_realization_note)+'</p>':'')+
+   '<p class="wc-muted">Источники RUB: '+esc(f.rub_opening_source||'ожидается согласованная оценка остатка')+' · '+esc(f.rub_realization_source||'ожидается себестоимость реализации в RUB')+' · по '+esc(dateRu(f.rub_through))+'</p>'+
+   '<p class="wc-muted">Автоматические источники: «Себестоимость реализации для CRM BYN / RUB» и «Начальный остаток для CRM RUB».</p>'+
+   (co?'<details open><summary><b>Отчёт ЦО · '+esc(financialMoney(co.penalty_rub,'RUB'))+'</b></summary><p>Начальный остаток: '+esc(financialMoney(co.opening_raw_rub,'RUB'))+' − '+esc(financialMoney(co.deduction_rub,'RUB'))+' = '+esc(financialMoney(co.opening_rub,'RUB'))+'</p><p>Себестоимость реализации: '+esc(financialMoney(co.realization_cost_rub,'RUB'))+' · начисление по формуле '+esc(financialMoney(co.recalculated_penalty_rub,'RUB'))+'</p><p>Количество: начальный остаток '+esc(co.opening_qty==null?'—':qty(co.opening_qty))+' шт. · реализация '+esc(co.realization_qty==null?'—':qty(co.realization_qty))+' шт.</p><p>'+esc(co.source_file)+' · '+(co.arithmetic_ok?'формула сходится':'расхождение в формуле')+' · '+(co.norm_matches?'норма соответствует требованиям':'норма отличается от требований')+'</p>'+
+   (co.deduction_rub>0?'<p class="wc-warn">Корректировка остатка: '+esc(co.deduction_note||'основание не указано')+'</p>':'')+
+   '<p>Разница ЦО − CRM: остаток '+esc(financialMoney(co.opening_gap_rub,'RUB'))+' · реализация '+esc(financialMoney(co.sales_gap_rub,'RUB'))+' · начисление '+esc(financialMoney(co.penalty_gap_rub,'RUB'))+'</p></details>':'<p class="wc-muted">Отчёт ЦО за месяц ещё не загружен.</p>')+
+   (owner&&f.calendar_closed?'<details><summary>Загрузить отчёт ЦО за месяц</summary><input type="file" id="wc-co-file" accept=".xls,.xlsx"><div id="wc-co-preview" aria-live="polite"></div><label>Основание корректировки, если известно <input id="wc-co-note" maxlength="500"></label><button id="wc-co-save" type="button" class="btn-secondary" disabled>Сохранить отчёт ЦО</button></details>':'')+'</div>';
+}
+function bindCoUpload(d){
+  const input=$('wc-co-file'),button=$('wc-co-save'),preview=$('wc-co-preview');
+  if(!input||!button||!preview)return;
+  let pending=null;
+  input.onchange=async()=>{
+    button.disabled=true;pending=null;preview.textContent='';
+    const file=input.files?.[0];if(!file)return;
+    try{
+      if(!window.XLSX&&typeof _loadSheetJS==='function')await _loadSheetJS();
+      const X=window.XLSX;if(!X)throw Error('Не удалось загрузить Excel');
+      const book=X.read(await file.arrayBuffer(),{type:'array',cellFormula:true});
+      const row=overlimitReportFromWorkbook(X,book,d.report_month);
+      const {sheet,row:rowNumber,...values}=row;
+      pending={...values,p_source:file.name+' · '+sheet+', строка '+rowNumber};
+      preview.textContent='Витебск · '+financialMoney(values.p_assessed,'RUB')+' · корректировка '+financialMoney(values.p_deduction,'RUB');
+      button.disabled=false;
+    }catch(error){preview.textContent=error.message||String(error)}
+  };
+  button.onclick=async()=>{
+    if(!pending)return;
+    button.disabled=true;
+    try{await rpc('warehouse_overlimit_record_co_v1',{...pending,p_deduction_note:$('wc-co-note').value.trim()||null});await open(true)}
+    catch(error){preview.textContent=error.message||String(error);button.disabled=false}
+  };
+}
 function renderOverview(){
  const d=dash;
  if(!d?.has_data){$('wc-body').innerHTML='<div class="wc-card">Ожидается отчёт 1С по себестоимости.</div>';return}
- const help=window.crmWorkspaceHelp,over=n(d.current_overlimit_byn);
- const rate=value=>n(value).toLocaleString('ru-RU',{maximumFractionDigits:4});
- const fx=`100 BYN / ${rate(d.byn_per_usd)} × ${rate(d.rub_per_usd)} = ${money(100*n(d.rub_per_byn),'RUB')}`;
- const formula=`<p><b>SN = MAX(0; OT − VF × NO)</b></p><p>${esc(monthLabel(d.report_month||d.report_date))} · ${money(d.opening_cost_byn)} − ${money(d.expense_cost_byn)} × ${qty(d.norm_factor)}.</p><p>OT — начальный остаток по себестоимости. VF — расход месяца по себестоимости. NO — коэффициент месячной нормы.</p><p>Коэффициент Витебска — 1,25 в ноябре, декабре и марте, 1,5 в январе и феврале, 1 в остальные месяцы.</p><p>${esc(fx)}</p>`;
- const adjustment=`<p>Сверхнорматив · ${money(over)} / ${money(d.current_overlimit_rub,'RUB')}<br>Расчёт 1% · ${money(d.current_penalty_byn)}</p>`+formula;
+ const help=window.crmWorkspaceHelp||(()=>''),f=d.overlimit_financial||{};
+ const isRub=f.rub_excess!=null,over=isRub?f.rub_excess:f.byn_excess;
+ const currency=isRub?'RUB':'BYN';
+ const adjustment='<p>SN = MAX(0; OT − VF × NO). OT — начальный остаток, VF — себестоимость реализации, NO — норма месяца.</p><p>Начисление 1% · '+esc(financialMoney(isRub?f.rub_penalty:f.byn_penalty,currency))+'</p>';
  $('wc-body').innerHTML=`<div class="wc-kpis wc-overview-kpis">
  ${kpi('Остаток по себестоимости',money(d.closing_cost_byn),'','',help('Себестоимость 1С',esc(dateRu(d.report_date))+' · '+money(d.closing_cost_rub,'RUB')))}
- ${kpi('Расход месяца',money(d.expense_cost_byn),'','',help('Прогноз расхода',money(d.forecast_expense_byn)))}
- ${kpi('Сверхнорматив',money(over),'',over>0?'wc-bad':'',help('Формула сверхнорматива',adjustment))}</div>
+ ${kpi('Себестоимость реализации',financialMoney(isRub?f.rub_realization:f.byn_realization,currency),'','',help('Источник 1С',esc(isRub?f.rub_realization_source||'Ожидается отчёт':f.byn_realization_source||'Ожидается отчёт')))}
+ ${kpi('Сверхнорматив',financialMoney(over,currency),f.reconciled?'Сверено с ЦО':isRub?'Ожидается сверка':over!=null?'Предварительно':'Ожидается отчёт',over>0?'wc-bad':'',help('Формула сверхнорматива',adjustment))}</div>
+ ${financialSection(d)}
  <div id="wc-workspace-vitebsk"></div>
- <details class="wc-workspace-settings"><summary>Курс BYN/RUB</summary>
- <div class="wc-form"><div><label for="wc-byn-usd">BYN за 1 USD</label><input id="wc-byn-usd" type="number" step="0.0001" value="${n(d.byn_per_usd)}" ${isAuditor()?'readonly':''}></div>
- <div><label for="wc-rub-usd">RUB за 1 USD</label><input id="wc-rub-usd" type="number" step="0.01" value="${n(d.rub_per_usd)}" ${isAuditor()?'readonly':''}></div>
+ <details class="wc-workspace-settings"><summary>Курс BYN/RUB (для складских оценок)</summary>
+ <div class="wc-form"><div><label for="wc-byn-usd">BYN за 1 USD</label><input id="wc-byn-usd" type="number" step="0.0001" value="${n(d.byn_per_usd)}" ${isAuditor()?'readonly':''}></div><div><label for="wc-rub-usd">RUB за 1 USD</label><input id="wc-rub-usd" type="number" step="0.01" value="${n(d.rub_per_usd)}" ${isAuditor()?'readonly':''}></div>
  ${isAuditor()?'':'<button id="wc-save-fx">Сохранить</button>'}</div></details>`;
  const fxSave=$('wc-save-fx');if(fxSave)fxSave.onclick=saveFx;
+ bindCoUpload(d);
  try{window.crmWarehouseVitebsk360V1?.mount?.()}catch(e){console.warn('Склад Витебск',e)}
 }
 function activateTab(m){

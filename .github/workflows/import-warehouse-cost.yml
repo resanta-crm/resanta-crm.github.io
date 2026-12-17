@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'import_warehouse_cost.py'
+      - 'import_warehouse_overlimit.py'
       - '.github/workflows/import-warehouse-cost.yml'
   schedule:
     # Минск UTC+3. Письмо 1С обычно приходит около 07:30.
@@ -28,9 +29,9 @@ jobs:
         with:
           python-version: '3.12'
       - name: Установить зависимости
-        run: pip install --disable-pip-version-check requests
+        run: pip install --disable-pip-version-check requests openpyxl
       - name: Проверить синтаксис
-        run: python -m py_compile import_warehouse_cost.py
+        run: python -m py_compile import_warehouse_cost.py import_warehouse_overlimit.py
       - name: Импортировать себестоимость из Gmail
         env:
           IMAP_USER: ${{ secrets.IMAP_USER }}
@@ -40,3 +41,11 @@ jobs:
           WAREHOUSE_COST_LOOKBACK_DAYS: '10'
           WAREHOUSE_COST_IMAP_TIMEOUT_SECONDS: '45'
         run: python import_warehouse_cost.py
+      - name: Импортировать источники финансового перелимита
+        env:
+          IMAP_USER: ${{ secrets.IMAP_USER }}
+          IMAP_PASS: ${{ secrets.IMAP_PASS }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          WAREHOUSE_COST_IMAP_TIMEOUT_SECONDS: '45'
+        run: python import_warehouse_overlimit.py

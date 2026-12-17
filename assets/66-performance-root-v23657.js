@@ -118,7 +118,7 @@ const CONTRACT={
     {path:'assets/72-promotions-stable-render-v23671.js',marker:'perf-promo-stable-render-v23671',guard:'RESANTA_PROMOTIONS_STABLE_RENDER_V23671'}
   ],
   warehouseShell:[
-    {path:'assets/36-warehouse-control-v23620.js',marker:'perf-warehouse-shell-v23671',guard:'RESANTA_WAREHOUSE_CONTROL_V23620'},
+    {path:'assets/36-warehouse-control-v23620.js',marker:'perf-warehouse-shell-v23671-overlimit20261217',guard:'RESANTA_WAREHOUSE_CONTROL_V23620'},
     {path:'assets/94-warehouse-receiving-v236154.js',marker:'perf-warehouse-receiving-v236154',guard:'RESANTA_WAREHOUSE_RECEIVING_V236154'},
     {path:'assets/95-warehouse-orders-v1.js',marker:'perf-warehouse-orders-v236177',guard:'RESANTA_WAREHOUSE_ORDERS_V1'}
   ],
