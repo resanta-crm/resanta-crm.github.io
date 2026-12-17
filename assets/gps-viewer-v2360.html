@@ -378,23 +378,25 @@ $('focusNow').addEventListener('click',focusNow);
 $('focusRoute').addEventListener('click',focusRoute);
 $('focusPlan').addEventListener('click',focusPlan);
 $('toggleStops').addEventListener('click',toggleStops);
-$('stopList').addEventListener('click',event=>{
+document.addEventListener('click',event=>{
   const b=event.target.closest('[data-cca-stop]');if(!b||!aggregate)return;
   const seq=Number(b.dataset.ccaStop),stop=(aggregate.physical_stops||[]).find(x=>Number(x.seq)===seq);
-  if(!stop||!Number.isInteger(seq)||seq<1)return;
+  const review=(aggregate.offplan_gps_stops||[]).find(x=>Number(x.seq)===seq);
+  if((!stop&&!review)||!Number.isInteger(seq)||seq<1)return;
+  const evidence=stop||review;
   const href='/assets/gps-viewer-v2360.html?v=20261217&workday='+encodeURIComponent(workday)+'&focus=stop&stop_seq='+seq;
   window.crmContextAssignmentsV1?.openDraft({section:'gps-control',href,
-   label:'GPS-контроль · '+aggregate.manager_name+' · '+aggregate.work_date+' · остановка '+seq,
-   employee:aggregate.manager_name,date:aggregate.work_date,client:null,product:null,
+   label:'GPS-контроль · '+aggregate.manager_name+' · '+aggregate.work_date+' · остановка '+seq+(review?.client_name?' · '+review.client_name:''),
+   employee:aggregate.manager_name,date:aggregate.work_date,client:review?.client_id||null,product:null,
    filters:[{key:'work_date',by:'name',value:aggregate.work_date}],
-   object:{attr:'data-stop-seq',value:String(seq),text:'Остановка '+seq+' · '+tm(stop.start_at)+'—'+tm(stop.end_at)+' · '+Number(stop.minutes||0).toFixed(0)+' мин',
-    workday_id:workday,start_at:stop.start_at,end_at:stop.end_at}});
+   object:{attr:'data-stop-seq',value:String(seq),text:'Остановка '+seq+' · '+tm(evidence.start_at)+'—'+tm(evidence.end_at)+' · '+Number(evidence.minutes||0).toFixed(0)+' мин',
+    workday_id:workday,start_at:evidence.start_at,end_at:evidence.end_at,client_name:review?.client_name||null}});
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aggregate?.workday_status==='active')boot(false,true);});
 document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&compact=20261130" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&compact=20261130&contextAssignments=20261217" data-v2365="1"></script>
 </body>
 </html>

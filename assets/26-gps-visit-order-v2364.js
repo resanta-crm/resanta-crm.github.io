@@ -166,11 +166,12 @@ function renderGpsOnly(a){
   card.classList.remove('hide');
   list.innerHTML=rows.map(g=>{
     const x=ge(g),no=g.seq||'?',time=(g.start_at?tm(g.start_at):'—')+(g.end_at?'—'+tm(g.end_at):''),mins=Number(g.minutes||0).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    const assign=Number.isInteger(Number(g.seq))&&Number(g.seq)>0?'<button type="button" class="btn cca-gps-action" data-cca-stop="'+Number(g.seq)+'">Дать поручение</button>':'';
     if(g.ambiguous){
       const cand=(g.candidates||[]).map(c=>'<div class="v2365cand">• '+esc(c.client_name||'Клиент')+(c.address?' — '+esc(c.address):'')+(c.distance_m!=null?' · '+esc(dist(c.distance_m)):'')+'</div>').join('');
-      return '<div class="v2365gps v2365amb"><div><b>№'+no+' · '+esc(time)+' · '+mins+' мин</b></div><div style="font-weight:800;color:#92400E;margin-top:4px">⚠ Несколько клиентов рядом — требуется уточнение</div>'+cand+'<button class="btn" style="margin-top:7px" onclick="focusVisitV2364('+x?.id+')">Показать на карте</button></div>';
+      return '<div class="v2365gps v2365amb"><div><b>№'+no+' · '+esc(time)+' · '+mins+' мин</b></div><div style="font-weight:800;color:#92400E;margin-top:4px">⚠ Несколько клиентов рядом — требуется уточнение</div>'+cand+'<button class="btn" style="margin-top:7px" onclick="focusVisitV2364('+x?.id+')">Показать на карте</button>'+assign+'</div>';
     }
-    return '<div class="v2365gps"><div><b>№'+no+' · '+esc(time)+' · '+mins+' мин</b></div><div style="font-weight:800;margin-top:4px">📍 '+esc(g.client_name||'Клиент')+'</div><div class="muted">'+esc([g.city,g.address].filter(Boolean).join(', '))+(g.distance_m!=null?' · GPS '+esc(dist(g.distance_m)):'')+'</div><div style="font-size:12px;color:#0F766E;font-weight:800;margin-top:4px">Вне утверждённого плана'+(g.route_not_approved?' · маршрут не согласован':' · отчёт менеджера не заполнен')+'</div><button class="btn" style="margin-top:7px" onclick="focusVisitV2364('+x?.id+')">Показать на карте</button></div>';
+    return '<div class="v2365gps"><div><b>№'+no+' · '+esc(time)+' · '+mins+' мин</b></div><div style="font-weight:800;margin-top:4px">📍 '+esc(g.client_name||'Клиент')+'</div><div class="muted">'+esc([g.city,g.address].filter(Boolean).join(', '))+(g.distance_m!=null?' · GPS '+esc(dist(g.distance_m)):'')+'</div><div style="font-size:12px;color:#0F766E;font-weight:800;margin-top:4px">Вне утверждённого плана'+(g.route_not_approved?' · маршрут не согласован':' · отчёт менеджера не заполнен')+'</div><button class="btn" style="margin-top:7px" onclick="focusVisitV2364('+x?.id+')">Показать на карте</button>'+assign+'</div>';
   }).join('');
 }
 
