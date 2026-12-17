@@ -108,7 +108,7 @@
    target.append(new Option('Выберите сотрудника',''));
    for(const person of staff)target.append(new Option(person.name,person.id));
    const match=staff.find(p=>p.id===context.employee||p.name===context.employee||p.name?.toLowerCase()===context.employee?.toLowerCase())||
-    staff.find(p=>context.object?.text&&new RegExp('(^|\\W)'+p.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\W|$)','i').test(context.object.text));
+    staff.find(p=>context.object?.signature&&new RegExp('(^|\\W)'+p.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\W|$)','i').test(context.object.signature));
    if(match)target.value=match.id;
    const instruction=node('textarea');instruction.required=true;instruction.maxLength=2000;instruction.rows=3;instruction.placeholder='Что нужно сделать';
    const due=node('input');due.type='datetime-local';due.required=true;due.min=localInput(new Date());due.value=localInput(new Date(Date.now()+60*60*1000));
