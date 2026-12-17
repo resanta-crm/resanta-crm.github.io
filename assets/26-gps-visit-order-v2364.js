@@ -69,12 +69,12 @@ if(!child){
   function open(id,silent){
     if(!id||silent===true)return;
     if(window.crmMobileGpsOpenV1?.(id))return;
-    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=23.6.6&_='+Date.now(),'_blank');
+    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261217-chronological-track&_='+Date.now(),'_blank');
     if(!w)return;
     const inject=()=>{try{
       if(w.closed||w.location.origin!==location.origin)return false;
       const d=w.document;if(d.querySelector('script[data-v2365]'))return true;
-      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=23.6.6&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
+      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=20261217-chronological-track&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
     }catch(_){return false}};
     try{w.addEventListener('load',inject,{once:true})}catch(_){}
     let n=0;const t=setInterval(()=>{n++;if(inject()||w.closed||n>40)clearInterval(t)},200);

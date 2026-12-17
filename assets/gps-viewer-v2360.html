@@ -26,7 +26,7 @@ details.diag{border:1px solid var(--border);border-radius:12px;background:#fff;m
 @media(max-width:760px){main{padding:10px}#map{min-height:480px}.kpis{grid-template-columns:1fr 1fr}.visit{grid-template-columns:38px 1fr}.visit>div:last-child{grid-column:2}}
 body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:pointer}.legend[open] span{display:inline-block;margin:5px 10px 0 0}
 </style>
-<script src="./316-gps-track-display-v1.js?v=20261201-visit-status"></script>
+<script src="./316-gps-track-display-v1.js?v=20261217-chronological-track"></script>
 <link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
 </head>
 <body data-gps-compact>
@@ -274,14 +274,17 @@ async function drawMap(a){
   $('toggleStops').textContent='Показать остановки';
   $('mapStatus').className='msg info';
   $('mapStatus').textContent=clean.valid.length
-    ?(clean.breaks?'Трек с разрывами GPS':'GPS-трек')
+    ?(clean.gaps.length?'GPS-трек · пунктир — пропуски или низкая точность GPS':clean.breaks?'GPS-трек · есть неподтверждённые разрывы':'GPS-трек')
     :'GPS-трек за день недоступен';
-  $('diagSummary').textContent='Точек на карте: '+clean.valid.length+' из '+(a.raw_points||0)+' записанных. Разрывов: '+clean.breaks+'.';
+  $('diagSummary').textContent='Точек на карте: '+clean.valid.length+' из '+(a.raw_points||0)+' записанных. Разрывы движения: '+clean.breaks+' · участки низкой точности: '+clean.lowAccuracy+'.';
   if(map){try{map.destroy()}catch(_){}map=null;}
   const center=mapRouteCoords.length?mapRouteCoords[mapRouteCoords.length-1]:mapPlanCoords.length?mapPlanCoords[0]:[55.19,30.20];
   map=new y.Map('map',{center,zoom:14,controls:['zoomControl','typeSelector','fullscreenControl']},{suppressMapOpenBlock:true});
 
   if(mapRouteCoords.length>1){
+    for(const gap of clean.gaps){
+      map.geoObjects.add(new y.Polyline(gap,{hintContent:'Участок с пропуском GPS или низкой точностью'},{strokeColor:'#76869b',strokeWidth:3,strokeOpacity:.85,strokeStyle:'dash'}));
+    }
     for(const segment of clean.segments){
       map.geoObjects.add(new y.Polyline(segment,{}, {strokeColor:'#1666d3',strokeWidth:5,strokeOpacity:.92}));
     }

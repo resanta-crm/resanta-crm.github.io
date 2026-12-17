@@ -81,7 +81,7 @@ function openGps(id){
  closeGps();previousFocus=document.activeElement;
  viewer=document.createElement('section');viewer.className='crm-mobile-gps';viewer.setAttribute('role','dialog');viewer.setAttribute('aria-label','GPS-маршрут');viewer.setAttribute('aria-modal','true');
  const close=document.createElement('button');close.className='crm-mobile-gps-back';close.textContent='← К списку менеджеров';close.onclick=closeGps;
- frame=document.createElement('iframe');frame.title='Карта выбранного рабочего дня';frame.src='./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261106-feedback';
+ frame=document.createElement('iframe');frame.title='Карта выбранного рабочего дня';frame.src='./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261217-chronological-track';
  viewer.append(close,frame);document.getElementById('app')?.append(viewer);close.focus();return true;
 }
 w.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame?.contentWindow&&e.data?.type==='resanta-gps-close')closeGps()});

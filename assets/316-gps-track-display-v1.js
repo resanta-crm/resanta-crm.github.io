@@ -8,26 +8,38 @@ function between(a,b){
 }
 function segments(payload){
  const rows=Array.isArray(payload.display_route_points)?payload.display_route_points:payload.route_points||[];
- const result={segments:[],valid:[],skipped:0,breaks:0};
+ const result={segments:[],gaps:[],valid:[],skipped:0,breaks:0,lowAccuracy:0};
  let line=[],previous=null;
  const finish=()=>{if(line.length>1)result.segments.push(line);line=[];};
+ const push=c=>{if(!line.length||between(line.at(-1),c)>=8)line.push(c);};
  for(const point of rows){
   const c=[Number(point.lat),Number(point.lng)],t=Date.parse(point.t||point.recorded_at||'');
   const accuracy=Number(point.accuracy??Infinity);
-  if(point.lat==null||point.lng==null||point.valid===false||point.is_mock===true||accuracy<0||
-     accuracy>80||Math.abs(c[0])>90||Math.abs(c[1])>180||!c.every(Number.isFinite)||!Number.isFinite(t)){
-   result.skipped++;finish();previous=null;continue;
+  if(point.lat==null||point.lng==null||point.valid===false||point.is_mock===true||accuracy<0||accuracy>200||
+     Math.abs(c[0])>90||Math.abs(c[1])>180||!c.every(Number.isFinite)||!Number.isFinite(t)){
+   result.skipped++;continue;
   }
+  const weak=accuracy>60||point.time_repaired===true;
   if(previous){
    const elapsed=(t-previous.t)/1000,distance=between(previous.c,c);
-   if(elapsed<=0||elapsed>55||distance>400||distance/elapsed>45){
-    result.breaks++;finish();
-   }
+   // Repeated callbacks at the same timestamp are a single measurement.
+   if(elapsed<=0){result.skipped++;continue;}
+   const plausible=distance<=elapsed*60+previous.accuracy+accuracy;
+   const stationary=distance<Math.max(30,Math.min(100,previous.accuracy+accuracy));
+   const gap=elapsed>90&&!stationary;
+   if(!plausible){result.breaks++;finish();}
+   else if(gap||weak||previous.weak){
+    // The dashed connector is only the displacement between measured fixes.
+    // It never supplies missing road geometry or contributes to the mileage calculation.
+    if(gap)result.breaks++;
+    if(weak||previous.weak)result.lowAccuracy++;
+    finish();
+    if(distance>=8)result.gaps.push([previous.c,c]);
+   }else if(!line.length)push(previous.c);
   }
-  // Ignore sub-8 m drift about a stationary point, but retain its measured time.
-  if(!line.length||between(line.at(-1),c)>=8)line.push(c);
+  push(c);
   result.valid.push(c);
-  previous={c,t};
+  previous={c,t,accuracy,weak};
  }
  finish();
  return result;

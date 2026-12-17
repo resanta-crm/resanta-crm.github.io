@@ -14,7 +14,7 @@
 const frame=document.getElementById('viewer');
 const u=new URL('./gps-viewer-osm-v23616.html',location.href);
 for(const [k,v] of new URLSearchParams(location.search))u.searchParams.set(k,v);
-u.searchParams.set('_clean','23.6.27');
+u.searchParams.set('_clean','20261217-chronological-track');
 frame.src=u.toString();
 frame.addEventListener('load',()=>{
   let doc;try{doc=frame.contentDocument}catch(_){return}if(!doc)return;
