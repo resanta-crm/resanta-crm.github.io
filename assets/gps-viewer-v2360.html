@@ -27,9 +27,10 @@ details.diag{border:1px solid var(--border);border-radius:12px;background:#fff;m
 body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:pointer}.legend[open] span{display:inline-block;margin:5px 10px 0 0}
 </style>
 <script src="./316-gps-track-display-v1.js?v=20261201-visit-status"></script>
+<link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
 </head>
 <body data-gps-compact>
-<header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
+<header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="cca-help-button cca-gps-action" type="button" title="Как дать поручение" onclick="alert('Откройте остановки для разбора, выберите конкретную остановку и нажмите «Дать поручение». Ссылка и дата попадут в личный чат сотрудника.')">?</button><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
 <main>
 <div id="status" class="msg info">Проверяю данные рабочего дня…</div>
 <section id="content" class="hide">
@@ -224,7 +225,7 @@ function renderDiagnostics(a){
     const css=cls==='planned_tt'?'st-ok':cls==='home'?'st-ok':cls==='offplan'?'st-warn':cls==='start_zone'?'st-warn':'muted';
     const label=cls==='unidentified'?'❔ Неопознанная GPS-стоянка · требуется разбор':(s.classification_label||'GPS-стоянка');
     const detail=cls==='unidentified'?'Причина не подтверждена директором. Нельзя автоматически считать технической или нарушением.':(s.classification_detail||'');
-    return `<div class="stop"><b>Остановка ${s.seq}</b> · ${tm(s.start_at)}—${tm(s.end_at)} · <b>${Number(s.minutes||0).toFixed(0)} мин</b> · <span class="${css}">${esc(label)}</span><div class="muted">точек: ${s.samples||0} · средняя точность ±${Number(s.avg_accuracy||0).toFixed(0)} м${detail?' · '+esc(detail):''}</div></div>`;
+    return `<div class="stop"><b>Остановка ${s.seq}</b> · ${tm(s.start_at)}—${tm(s.end_at)} · <b>${Number(s.minutes||0).toFixed(0)} мин</b> · <span class="${css}">${esc(label)}</span><div class="muted">точек: ${s.samples||0} · средняя точность ±${Number(s.avg_accuracy||0).toFixed(0)} м${detail?' · '+esc(detail):''}</div><button type="button" class="btn cca-gps-action" data-cca-stop="${Number(s.seq)}">Дать поручение</button></div>`;
   }).join('');
 }
 function render(a){
@@ -377,9 +378,22 @@ $('focusNow').addEventListener('click',focusNow);
 $('focusRoute').addEventListener('click',focusRoute);
 $('focusPlan').addEventListener('click',focusPlan);
 $('toggleStops').addEventListener('click',toggleStops);
+$('stopList').addEventListener('click',event=>{
+  const b=event.target.closest('[data-cca-stop]');if(!b||!aggregate)return;
+  const seq=Number(b.dataset.ccaStop),stop=(aggregate.physical_stops||[]).find(x=>Number(x.seq)===seq);
+  if(!stop||!Number.isInteger(seq)||seq<1)return;
+  const href='/assets/gps-viewer-v2360.html?v=20261217&workday='+encodeURIComponent(workday)+'&focus=stop&stop_seq='+seq;
+  window.crmContextAssignmentsV1?.openDraft({section:'gps-control',href,
+   label:'GPS-контроль · '+aggregate.manager_name+' · '+aggregate.work_date+' · остановка '+seq,
+   employee:aggregate.manager_name,date:aggregate.work_date,client:null,product:null,
+   filters:[{key:'work_date',by:'name',value:aggregate.work_date}],
+   object:{attr:'data-stop-seq',value:String(seq),text:'Остановка '+seq+' · '+tm(stop.start_at)+'—'+tm(stop.end_at)+' · '+Number(stop.minutes||0).toFixed(0)+' мин',
+    workday_id:workday,start_at:stop.start_at,end_at:stop.end_at}});
+});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&aggregate?.workday_status==='active')boot(false,true);});
 document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
+<script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
 <script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&compact=20261130" data-v2365="1"></script>
 </body>

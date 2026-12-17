@@ -1254,6 +1254,7 @@ function isActiveTask(t){
 // от ручной: она входит в открытые задачи, просрочку, дашборд и сигналы.
 function isTaskOverdue(t){
   if(!isActiveTask(t)||!t.due_date)return false;
+  if(t.source==='context_assignment')return Date.parse(t.ai_selection_context?.due_at||'')<=Date.now();
   // Автозадачи — рекомендации системы, а не ручное обязательство менеджера.
   // Они могут требовать разбора, но не должны создавать ложную просрочку/KPI-минус.
   if(isAutoTask(t))return false;
@@ -3070,10 +3071,12 @@ function buildDashboard() {
   document.getElementById('dash-tasks-title').textContent = isBoss ? 'Просроченные задачи по менеджерам' : 'Мои задачи на сегодня';
   const renderDashTaskRow=t=>{
     const c=allClients.find(x=>x.id===t.client_id);
+    const contextual=t.source==='context_assignment';
     const d=daysDiff(t.due_date);
-    const cls=d<0?'bad':d===0?'warn':'ok';
-    const label=d<0?'Просрочено '+Math.abs(d)+'д':d===0?'Сегодня':'Через '+d+'д';
-    return'<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)"><span class="'+cls+'" style="font-size:11px;width:80px;flex-shrink:0">'+label+'</span><div style="flex:1;min-width:0;cursor:pointer" onclick="openClient(\''+(c?.id||'')+'\')"><div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(c?.name||'—')+'</div><div style="font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+t.text+'</div></div><button onclick="doneTask(\''+t.id+'\')" style="font-size:11px;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;flex-shrink:0">✓</button></div>';
+    const late=contextual&&Date.parse(t.ai_selection_context?.due_at||'')<=Date.now();
+    const cls=late||d<0?'bad':d===0?'warn':'ok';
+    const label=late?'Просрочено':d<0?'Просрочено '+Math.abs(d)+'д':d===0?'Сегодня':'Через '+d+'д';
+    return'<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)"><span class="'+cls+'" style="font-size:11px;width:80px;flex-shrink:0">'+label+'</span><div style="flex:1;min-width:0;'+(c?'cursor:pointer':'')+'"'+(c?' onclick="openClient(\''+c.id+'\')"':'')+'><div style="font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+(c?esc(c.name):contextual?'Поручение':'—')+'</div><div style="font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(t.text)+'</div></div>'+(contextual&&t.ai_selection_context?.room_id?'<button onclick="window.crmConnectOpenRoom136?.(\''+esc(t.ai_selection_context.room_id)+'\')" style="font-size:11px;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;flex-shrink:0">Чат</button>':'<button onclick="doneTask(\''+t.id+'\')" style="font-size:11px;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;flex-shrink:0">✓</button>')+'</div>';
   };
   if(!isBoss){
     document.getElementById('dash-tasks').innerHTML=myTasks.slice().sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')).slice(0,5).map(renderDashTaskRow).join('')||'<div style="color:var(--sub);font-size:13px;padding:12px 0">Задач нет 🎉</div>';
@@ -5013,14 +5016,16 @@ function renderTasks(){
   // Группируем по клиенту — все задачи одного клиента в одной карточке,
   // а внутри карточки сортируем по сроку (ближайшая дата сверху)
   const byClient={};
-  list.forEach(t=>{(byClient[t.client_id||'—']=byClient[t.client_id||'—']||[]).push(t);});
+  list.forEach(t=>{const key=t.source==='context_assignment'?'assignment:'+t.id:(t.client_id||'—');(byClient[key]=byClient[key]||[]).push(t);});
   const clientGroups=Object.values(byClient).map(tasks=>tasks.slice().sort((a,b)=>(a.due_date||'').localeCompare(b.due_date||'')));
 
   const renderTaskRow=t=>{
+    const contextual=t.source==='context_assignment';
     const d=daysDiff(t.due_date);
+    const late=contextual&&Date.parse(t.ai_selection_context?.due_at||'')<=Date.now();
     const isStale=isBacklogReviewTask(t);
-    const cls=t.done?'ok':isStale?'ok':d<0?'bad':d===0?'warn':'ok';
-    const label=t.done?'✅ Выполнено':isStale?'🗂 Архив на проверку · не входит в просрочку':d<0?'🔴 Просрочено '+Math.abs(d)+'д':d===0?'🟡 Сегодня':'🟢 Через '+d+'д';
+    const cls=t.done?'ok':isStale?'ok':late||d<0?'bad':d===0?'warn':'ok';
+    const label=t.done?'✅ Выполнено':isStale?'🗂 Архив на проверку · не входит в просрочку':late?'🔴 Просрочено':d<0?'🔴 Просрочено '+Math.abs(d)+'д':d===0?'🟡 Сегодня':'🟢 Через '+d+'д';
     const isPending=t.review_status==='pending';
     const autoTag=isStale
       ?' <span class="tag tag-gray">🗂 архив · не просрочка</span>'
@@ -5029,7 +5034,8 @@ function renderTasks(){
         :(t.auto_generated?' <span class="tag tag-gray">🤖 авто</span>':'');
     const approveBtn=isBoss&&isPending?'<button onclick="event.stopPropagation();approveAutoTask(\''+t.id+'\')" style="padding:4px 10px;border:none;border-radius:6px;background:var(--g);color:#fff;cursor:pointer;font-size:11px;white-space:nowrap">✅ Согласовать</button>':'';
     const restoreBtn=isBoss&&isStale?'<button onclick="event.stopPropagation();restoreBacklogTask(\''+t.id+'\')" style="padding:4px 10px;border:none;border-radius:6px;background:var(--g);color:#fff;cursor:pointer;font-size:11px;white-space:nowrap">↩ В работу</button>':'';
-    const editBtn=isBoss?'<button onclick="event.stopPropagation();openEditTask(\''+t.id+'\')" style="padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;font-size:11px;white-space:nowrap">✏️</button>':'';
+    const editBtn=isBoss&&!contextual?'<button onclick="event.stopPropagation();openEditTask(\''+t.id+'\')" style="padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;font-size:11px;white-space:nowrap">✏️</button>':'';
+    const chatBtn=contextual&&t.ai_selection_context?.room_id?'<button onclick="event.stopPropagation();window.crmConnectOpenRoom136?.(\''+esc(t.ai_selection_context.room_id)+'\')" style="padding:4px 8px;border:1px solid var(--a);border-radius:6px;background:none;color:var(--a);cursor:pointer;font-size:11px">Чат</button>':'';
     // ОТЧЁТ О ЗАКРЫТИИ: план против факта. Если результат не достигнут —
     // карточка краснеет, чтобы руководитель видел это без раскопок.
     let doneComment='';
@@ -5065,16 +5071,16 @@ function renderTasks(){
       : '';
     const stockControl=(typeof v2268TaskStockHtml==='function')?v2268TaskStockHtml(t,isBoss):'';
     return '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--border)">'
-      +'<div style="flex:1"><div style="font-size:13px;color:var(--text);line-height:1.5;white-space:pre-line">'+t.text+prioTag+autoTag+'</div>'+smart+stockControl+'<span class="'+cls+'" style="font-size:11px">'+label+' · до '+t.due_date+'</span>'+doneComment+'</div>'
-      +'<div style="display:flex;gap:4px;flex-shrink:0">'+approveBtn+restoreBtn+editBtn+(!t.done?'<button onclick="event.stopPropagation();doneTask(\''+t.id+'\')" title="Открыть отчёт и закрыть задачу" style="padding:4px 10px;border:1px solid var(--a);color:var(--a);border-radius:6px;background:none;cursor:pointer;font-size:11px;white-space:nowrap">📝 Отчёт</button>':'')+'</div>'
+      +'<div style="flex:1"><div style="font-size:13px;color:var(--text);line-height:1.5;white-space:pre-line">'+esc(t.text)+prioTag+autoTag+'</div>'+smart+stockControl+'<span class="'+cls+'" style="font-size:11px">'+label+' · до '+t.due_date+'</span>'+doneComment+'</div>'
+      +'<div style="display:flex;gap:4px;flex-shrink:0">'+approveBtn+restoreBtn+editBtn+chatBtn+(!t.done&&!contextual?'<button onclick="event.stopPropagation();doneTask(\''+t.id+'\')" title="Открыть отчёт и закрыть задачу" style="padding:4px 10px;border:1px solid var(--a);color:var(--a);border-radius:6px;background:none;cursor:pointer;font-size:11px;white-space:nowrap">📝 Отчёт</button>':'')+'</div>'
     +'</div>';
   };
   const renderClientCard=tasks=>{
     const t0=tasks[0];
     const c=clientById.get(String(t0.client_id));
     const rowsHtml=tasks.map(renderTaskRow).join('');
-    return '<div class="card" style="margin-bottom:10px;cursor:pointer" onclick="openClient(\''+(c?.id)+'\')">'
-      +'<div style="font-size:13px;font-weight:600;margin-bottom:2px">'+(c?.name||'—')+(c?.role_type?' '+catTag(c.role_type):'')+(t0.manager_name?' <span class="tag tag-gray" style="margin-left:4px">👤 '+t0.manager_name+'</span>':'')+(tasks.length>1?' <span class="tag tag-v">'+tasks.length+' задачи</span>':'')+'</div>'
+    return '<div class="card" style="margin-bottom:10px;'+(c?'cursor:pointer':'')+'"'+(c?' onclick="openClient(\''+c.id+'\')"':'')+'>'
+      +'<div style="font-size:13px;font-weight:600;margin-bottom:2px">'+(c?.name||(t0.source==='context_assignment'?'Поручение · '+esc(t0.ai_selection_context?.section||'CRM'):'—'))+(c?.role_type?' '+catTag(c.role_type):'')+(t0.manager_name?' <span class="tag tag-gray" style="margin-left:4px">👤 '+t0.manager_name+'</span>':'')+(tasks.length>1?' <span class="tag tag-v">'+tasks.length+' задачи</span>':'')+'</div>'
       +rowsHtml
     +'</div>';
   };

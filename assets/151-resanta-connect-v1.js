@@ -163,6 +163,8 @@
  function syncStandAssignments(id,expected){
   if(profile()?.role==='boss')void window.crmStandDirectorWorkflow?.syncChat($('c126-messages'),id,dbClient(),expected,
    ()=>isOpen()&&sameActor(expected)&&roomId===id);
+  void window.crmContextAssignmentsV1?.syncChat($('c126-messages'),id,dbClient(),expected,
+   ()=>isOpen()&&sameActor(expected)&&roomId===id);
  }
  async function getMessages(){
   const requested=roomId,expected=actor;if(!requested)return;
