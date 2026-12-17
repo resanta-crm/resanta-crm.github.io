@@ -178,7 +178,7 @@ function historyView(result){
   (files.length?'<div class="pr-files">'+files.map(f=>'<button type="button" class="pr-file" data-file="'+esc(f.storage_path)+'">📎 '+esc(f.original_name)+' · '+esc(dateTimeRu(f.created_at))+'</button>').join('')+'</div>':'<p class="pr-muted">Документы не приложены.</p>');
 }
 function closeHistory(){historyRequest++;const overlay=$('pr-history-overlay');if(overlay){overlay.hidden=true;overlay.innerHTML=''}}
-const transportEligible=row=>ctx?.can_approve&&row.expense_type==='transport'&&String(row.currency).toUpperCase()==='BYN'&&
+const transportEligible=row=>ctx?.can_confirm_transport&&row.expense_type==='transport'&&String(row.currency).toUpperCase()==='BYN'&&
  ['submitted','approved','paid'].includes(row.status);
 const transportPercent=value=>value==null?'—':Number(value).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
 const transportMark=row=>transportPercent(row.percent)+(row.over_limit?' · выше нормы 2,5%':'');
@@ -205,7 +205,7 @@ async function loadTransportSummary(details){
 }
 
 async function loadTransportRows(body,rows,current){
- if(!ctx?.can_approve)return;
+ if(!ctx?.can_confirm_transport)return;
  const ids=rows.filter(transportEligible).map(row=>row.id);
  if(!ids.length)return;
  try{
@@ -220,7 +220,7 @@ async function loadTransportRows(body,rows,current){
 }
 
 async function openTransport(id){
- if(!ctx?.can_approve||!id)return;
+ if(!ctx?.can_confirm_transport||!id)return;
  const overlay=$('pr-history-overlay'),owner=actor,period=month,token=++historyRequest;
  if(!overlay)return;
  const current=()=>!overlay.hidden&&overlay.isConnected&&token===historyRequest&&actorKey()===owner;
@@ -304,7 +304,7 @@ function renderShell(){
  <div class="pr-kpis" ${actionOnly?'hidden':''}>${kpi(expenseType?'Всего · '+(d.expense_label||expenseLabel(expenseType)):'Всего в реестре',money(d.total_amount),`${d.total_count||0} платежей`)}${kpi('Ждёт решения Паюшина',money(d.submitted_amount),`${d.submitted_count||0} платежей`,'pr-warn')}${kpi('К оплате Нестерову',money(d.approved_amount),`${d.approved_count||0} платежей${n(d.carryover_approved_count)?' · перенос: '+d.carryover_approved_count:''}`,'pr-blue')}</div>
  <div id="pr-feedback" role="status">${esc(paymentNotice)}</div>
  ${actionOnly?'':articleSummaryHtml(d)+recipientsHtml(d)}
- ${!actionOnly&&ctx?.can_approve&&(!expenseType||expenseType==='transport')?'<details id="pr-transport-summary" class="pr-section"><summary>Транспортные расходы по перевозчикам</summary><div class="pr-section-content" data-pr-transport-summary role="status"></div></details>':''}
+ ${!actionOnly&&ctx?.can_confirm_transport&&(!expenseType||expenseType==='transport')?'<details id="pr-transport-summary" class="pr-section"><summary>Транспортные расходы по перевозчикам</summary><div class="pr-section-content" data-pr-transport-summary role="status"></div></details>':''}
  ${!actionOnly&&ctx?.can_create?createForm():''}<details id="pr-rows-toggle" class="pr-section" ${actionOnly?'open':registryExpanded===null?(ctx?.can_create||ctx?.can_pay||n(d.submitted_count)>0?'open':''):registryExpanded?'open':''}><summary id="pr-rows-title">${actionOnly?'Требуют моего действия':'Платежи и история · '+n(d.total_count)+' записей'}</summary><div class="pr-section-content"><div class="pr-tools" ${actionOnly?'hidden':''}><input id="pr-search" placeholder="Поиск по назначению / поставщику / статье / участнику" value="${esc(search)}"><button class="pr-btn" id="pr-find">Найти</button></div><div id="pr-body"><div class="card">Загрузка списка…</div></div></div></details><div id="pr-history-overlay" class="pr-history-overlay" hidden></div>`;
  const transport=$('pr-transport-summary');
  if(transport)transport.ontoggle=()=>{if(transport.open)void loadTransportSummary(transport);};
