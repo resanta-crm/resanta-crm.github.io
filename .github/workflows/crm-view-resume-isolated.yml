@@ -34,6 +34,9 @@ jobs:
             node tests/triovist-production-rollout-scope-v1.mjs /tmp/crm-view-resume-changes
           fi
           node --test tests/gps360-complete-one-time-geo-v1.test.mjs
+          # This release changes only the 21vek feature. Its exact file scope and
+          # parser/UI contracts are checked by the 21vek PR workflows.
+          if [ "${GITHUB_HEAD_REF:-}" = "release/21vek-comparison-20261217" ]; then exit 0; fi
           # Manager feedback has its own route and migration regression coverage.
           if [ "$GITHUB_HEAD_REF" = "fix/manager-feedback-20261106" ]; then exit 0; fi
           # Approved calendar navigation exception only; any other Triovist edit still fails.

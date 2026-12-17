@@ -61,6 +61,8 @@ jobs:
             node tests/triovist-production-rollout-scope-v1.mjs /tmp/changes
           fi
           node --test tests/gps360-complete-one-time-geo-v1.test.mjs
+          # The 21vek release has its own exact file scope and parser/RPC checks.
+          if [ "${GITHUB_HEAD_REF:-}" = "release/21vek-comparison-20261217" ]; then exit 0; fi
           node tests/route-change-scope-v1.mjs
           ! (grep -vxF 'assets/106-triovist-competitors-v236218.js' /tmp/changes | grep -E '^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218|173-triovist-native-sections-v1)[.]js$')
           # Explicitly reviewed client migrations do not alter Triovist tasks, cards, parser or roles.

@@ -4,7 +4,7 @@
  */
 (function(){
 'use strict';
-const V='v23.6.417-market-search-order',TTL=30000;
+const V='v23.6.417-market-assortment-technical-commercial',TTL=30000;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218?.version===V)return;
 if(window.RESANTA_TRIOVIST_COMPETITORS_V236218){try{delete window.RESANTA_TRIOVIST_COMPETITORS_V236218}catch(_){try{window.RESANTA_TRIOVIST_COMPETITORS_V236218=null}catch(__){}}}
 let flight=null,last=null,lastAt=0,
@@ -99,7 +99,7 @@ async function loadCompetitorPositions(force=false,scope=''){
 }
 function posKey(scope,product){return String(scope||'')+'|'+String(product||'')}
 function mergeCompetitorPositions(d,p){
- const rows=Array.isArray(d?.rows)?d.rows:[],live=Array.isArray(p?.rows)?p.rows:[];
+ const rows=[...(d?.rows||[]),...(d?.__ownAlternatives||[])],live=Array.isArray(p?.rows)?p.rows:[];
  const map=new Map(live.map(x=>[posKey(x.scope_key,x.product_key),x]));
  for(const r of rows){
   const x=map.get(posKey(r.scope_key,r.product_key));if(!x)continue;
@@ -215,7 +215,7 @@ async function manualPositionRefresh(scope,btn){
  }finally{if(btn){btn.disabled=false;btn.textContent=old||'↻ Проверить позиции сейчас'}}
 }
 function mergeCompetitorHistory(d,h){
- const days=N(h?.days)||7,rows=Array.isArray(d?.rows)?d.rows:[],hist=Array.isArray(h?.rows)?h.rows:[];
+ const days=N(h?.days)||7,rows=[...(d?.rows||[]),...(d?.__ownAlternatives||[])],hist=Array.isArray(h?.rows)?h.rows:[];
  const map=new Map(hist.map(x=>[String(x.scope_key||'')+'|'+String(x.product_key||''),x]));
  for(const r of rows){
   const x=map.get(String(r.scope_key||'')+'|'+String(r.product_key||''));
@@ -236,6 +236,7 @@ function statusLabel(s){
 }
 function analysisState(r){
  if(r?.is_gap||r?.analysis_state==='confirmed_gap')return'confirmed_gap';
+ if(r?.analysis_state==='no_technical_analog')return'no_technical_analog';
  if(!r?.our_sku||r?.data_incomplete||r?.analog_grade==='no_direct')return'insufficient_data';
  if(r?.analog_grade==='conditional'||r?.analysis_state==='conditional_alternative')return'conditional_alternative';
  return r.analysis_state||'analog_found';
@@ -243,7 +244,7 @@ function analysisState(r){
 function analysisStateLabel(r){
  const s=analysisState(r);
  if(s==='confirmed_gap')return['🔴 Подтверждённый пробел','bad'];
- if(s==='insufficient_data'&&r?.profile_key==='vibratory_plate'&&!r?.our_sku)return['🟡 Тех. аналог не найден','warn'];
+ if(s==='no_technical_analog')return['Технический аналог отсутствует','warn'];
  if(s==='insufficient_data')return['🟡 Недостаточно данных','warn'];
  if(s==='conditional_alternative')return['Альтернатива с отличиями','warn'];
  return['🟢 Аналог найден','good'];
@@ -2232,6 +2233,30 @@ function listingHistoryBlock(l){
 }
 function details(r,l){
  const a=r.our_specs||{},b=r.competitor_specs||{};
+ const rules=[...new Map((r.__comparisonRules||[]).filter(rule=>rule.spec_key).map(rule=>[rule.spec_key,rule])).values()];
+ if(rules.length){
+  const cell=(value,unit)=>{
+   if(value==null||value==='')return 'Нет данных';
+   if(typeof value==='boolean')return value?'Да':'Нет';
+   const label=Array.isArray(value)?value.join(', '):value;
+   return E(label)+(unit&&typeof value==='number'?' '+E(unit):'');
+  };
+  const rows=rules.map(rule=>'<tr><th scope="row">'+E(rule.label)+'</th>'+
+   '<td>'+cell(a[rule.spec_key],rule.unit)+'</td><td>'+cell(b[rule.spec_key],rule.unit)+'</td></tr>').join('');
+  const sources=[
+   [r.our_product_url,r.our_specs_fetched_at,'Наша карточка 21vek'],
+   [r.product_url,r.specs_fetched_at,'Карточка конкурента 21vek']
+  ].filter(([url])=>url).map(([url,date,label])=>productLink(label,url)+(date?' · '+E(dt(date)):'')).join('<br>');
+  return '<details class="tm224-details"><summary>Характеристики и аргументы</summary>'+
+   '<div class="tm224-conv-table"><table><thead><tr><th>Характеристика</th><th>Наш товар</th><th>Конкурент</th></tr></thead><tbody>'+
+   rows+'</tbody></table></div>'+(sources?'<p class="tm224-note">'+sources+'</p>':'')+
+   competitorPositionHistoryBlock(r)+listingHistoryBlock(l)+
+   '<div class="tm224-ab"><div><b>Наши подтверждённые преимущества</b>'+
+   ((r.advantages||[]).length?'<ul>'+r.advantages.map(x=>'<li>'+E(x)+'</li>').join('')+'</ul>':'<span>—</span>')+
+   '</div><div><b>Где конкурент сильнее</b>'+
+   ((r.disadvantages||[]).length?'<ul>'+r.disadvantages.map(x=>'<li>'+E(x)+'</li>').join('')+'</ul>':'<span>—</span>')+
+   '</div></div><div class="tm224-rec"><b>Рекомендация</b> '+E(r.recommendation||r.gap_reason||'—')+'</div></details>';
+ }
  if(r.profile_key==='convector'){
   const keys=[
    ['heater_type','Нагревательный элемент'],
@@ -2984,7 +3009,7 @@ function rowHtml(r,ownMap,days,priceDays,openFacts=false,snapshotRank=null){
   +'<div><small>Позиция 21vek</small>'+rankHtml(rank)+latest+'</div>'
   +'<div><small>Конкурент</small><b>'+E(r.brand||'—')+'</b>'+competitorBadge(r)+'<span>'+productLink(r.model||r.brand||'—',r.product_url)+'</span></div>'
   +(gap?'<div class="tm224-gapbox"><small>Наша матрица</small><b>⚠ Подтверждённый пробел ассортимента</b><span>лучшее совпадение '+pct(r.best_similarity).replace('+','')+'</span></div>'
-    :noOwn?'<div class="tm224-gapbox"><small>Наша матрица</small><b>Технический аналог по подтверждённым данным не найден</b></div>'
+    :noOwn?('<div class="tm224-gapbox"><small>Наша матрица</small><b>'+E(analysisStateLabel(r)[0])+'</b></div>')
     :'<div><small>Наш SKU и листинг</small><b>'+E(r.our_sku)+'</b><span>'+productLink(r.our_product_name||r.our_sku,r.our_product_url||lp?.product_url)+'</span>'+listingInline(lp)+'</div>')
   +'<div><small>Цена конкурента</small><b>'+money(r.competitor_price)+'</b>'+
    (pt.kind==='up'||pt.kind==='down'?'<span class="'+E(pt.className)+'">'+(pt.kind==='up'?'↑ ':'↓ ')+pct(Math.abs(pt.pct)).replace('+','')+'</span>':'')+'</div>'
@@ -3164,22 +3189,64 @@ function css(){
  #tr14-panel.tx7-hide-competitors [data-tm224-rows]{display:block!important}
  `;document.head.appendChild(s);
 }
-function ourSkuCardHtml(key,rows,ownMap,days,priceDays,openFacts){
+function ourSkuCardHtml(scope,key,rows,ownMap,days,priceDays,openFacts){
  const isGap=key==='__gap__',isIncomplete=key==='__incomplete__',first=rows[0]||{};
- const lp=!isGap&&!isIncomplete?ownMap.get(listingKey(first.scope_key,key)):null;
+ const lp=!isGap&&!isIncomplete?ownMap.get(listingKey(scope,key)):null;
  const title=isGap?'Нет нашего аналога / пробел':isIncomplete?'Недостаточно данных':key;
  const name=first.our_product_name||lp?.product_name||'';
+ const label=lp?.listing_state==='no_card'?'Карточка 21vek не найдена':
+  lp && !(N(lp.current_price)>0)?'Цена 21vek не подтверждена':'';
+ const commercial=lp?.commercial_state||(lp?.listing_state==='no_card'?'Карточка 21vek не подтверждена; цена и листинг недоступны':'');
  const items=rows.map(r=>rowHtml(r,ownMap,days,priceDays,openFacts.has(detailKey(r.scope_key,r.product_key)))).join('');
  return '<div class="tm224-sku-group '+(isGap?'gap':isIncomplete?'incomplete':'')+'"><div class="tm224-sku-head"><div><b>'+E(title)+'</b>'+
-  (name?'<span>'+productLink(name,first.our_product_url||lp?.product_url)+'</span>':'')+'</div><div><b>'+E(rows.length)+'</b><span>конкурентов</span></div></div><div class="tm224-sku-list">'+items+'</div></div>';
+  (name?'<span>'+productLink(name,first.our_product_url||lp?.product_url)+'</span>':'')+
+  (label?'<span>'+E(label)+'</span>':'')+
+  (lp?.diagnosis?'<span>'+E(lp.diagnosis)+'</span>':'')+
+  (commercial&&commercial!==label&&commercial!==lp?.diagnosis?'<span>'+E(commercial)+'</span>':'')+'</div><div><b>'+E(rows.length)+'</b><span>конкурентов</span></div></div><div class="tm224-sku-list">'+
+  (items||'<p class="tm224-note">'+E(lp?.diagnosis_reason||'Для SKU нет результатов с выбранными фильтрами.')+'</p>')+'</div></div>';
 }
 
 
 /* Uni AI / Uni X: read-only facts sourced from the current scope and existing RPC.
    No extra parser requests, no task creation, no automatic cause/discount claims. */
 function marketHelp(id,label,lines){
- return '<span class="tm224-help"><button type="button" aria-label="'+E(label)+'" aria-describedby="'+id+'">*</button>'+
+ return '<span class="tm224-help"><button type="button" aria-label="'+E(label)+'" aria-describedby="'+id+'">?</button>'+
   '<span class="tm224-tip" id="'+id+'" role="tooltip">'+lines.filter(Boolean).map(line=>'<span>'+E(line)+'</span>').join('')+'</span></span>';
+}
+function renderScopeMethod(panel,method){
+ const el=panel.querySelector('[data-tm224-method]');
+ const rules=Array.isArray(method?.rules)?method.rules.filter(rule=>N(rule.weight)>0||rule.critical):[];
+ el.hidden=!rules.length;
+ el.replaceChildren();
+ if(!rules.length)return;
+ const title=document.createElement('summary');
+ title.textContent='Методика подгруппы';
+ el.append(title);
+ const types=[...new Set(rules.flatMap(rule=>rule.applies_to||[]))];
+ for(const type of types.length?types:['']){
+  if(type){
+   const heading=document.createElement('h4');
+   heading.textContent=type;
+   el.append(heading);
+  }
+  const list=document.createElement('ul');
+  for(const rule of rules){
+   if(type&&rule.applies_to&&!rule.applies_to.includes(type))continue;
+   const deviation=N(rule.tolerance);
+   const tolerance=rule.tolerance_label||(deviation==null?'':deviation===0?'точное совпадение':
+     deviation<1?'±'+marketCount(deviation*100)+'%':'±'+marketCount(deviation)+' '+(rule.unit||''));
+   const row=document.createElement('li');
+   row.textContent=[rule.label,marketCount(N(rule.weight)*100)+'%',rule.unit,
+     rule.critical?'критическая характеристика':'',tolerance].filter(Boolean).join(' · ');
+   list.append(row);
+  }
+  el.append(list);
+ }
+ for(const note of method.notes||[]){
+  const p=document.createElement('p');
+  p.textContent=note;
+  el.append(p);
+ }
 }
 function marketCount(v){return v==null||v===''||N(v)==null?'—':N(v).toLocaleString('ru-RU')}
 function marketMetrics(s){
@@ -3323,7 +3390,9 @@ function rankedListingHtml(snapshot,scope,rows,ownMap,days,priceDays,openFacts){
   if(rank>next)parts.push(rankedGapHtml(next,rank-1));
   next=rank+1;
   const comparison=byProduct.get(String(hit.product_key));
-  if(comparison){
+  if(hit.excluded){
+   parts.push('<div class="tm224-ranked-gap">№'+rank+' · исключено из сравнения</div>');
+  }else if(comparison){
    parts.push(rowHtml(comparison,ownMap,days,priceDays,openFacts.has(detailKey(scope,hit.product_key)),rank));
   }else if(hit.sku||hit.product_key){
    parts.push(rankedProductHtml({...hit,position:rank},ownMap.get(listingKey(scope,hit.sku)),snapshot.observed_at));
@@ -3339,7 +3408,7 @@ function applyFilters(panel,d,listing){
  const trend=panel.querySelector('[data-f-trend]')?.value||'',days=N(panel.querySelector('[data-f-days]')?.value)||N(listing?.period_days)||7;
  const priceTrend=panel.querySelector('[data-f-price-trend]')?.value||'',priceDays=N(panel.querySelector('[data-f-price-days]')?.value)||7;
  const top10=!!panel.querySelector('[data-f-top10]')?.checked,gaps=!!panel.querySelector('[data-f-gaps]')?.checked,mrc=!!panel.querySelector('[data-f-mrc]')?.checked;
- const all=Array.isArray(d.rows)?d.rows:[],base=all.filter(r=>!scope||r.scope_key===scope),ownMap=listingRowsMap(listing);
+ const all=[...(d.rows||[]),...(view==='ours'?d.__ownAlternatives||[]:[])],base=all.filter(r=>!scope||r.scope_key===scope),ownMap=listingRowsMap(listing);
  const rows=base.filter(r=>{
   if(brand&&String(r.brand||'')!==brand)return false;
   if(competitorKind==='main'&&r.is_main_competitor!==true)return false;
@@ -3400,15 +3469,23 @@ function applyFilters(panel,d,listing){
  }
  const step=review?5:120,limit=Number(panel.dataset.tm224Limit)||step,visible=reviewRows.slice(0,limit);
  const openFacts=new Set([...holder.querySelectorAll('[data-tm224-facts][open]')].map(el=>el.dataset.card));
+ const openDetails=new Set([...holder.querySelectorAll('[data-tm224-facts] .tm224-details[open]')].map(el=>el.closest('[data-tm224-facts]').dataset.card));
  if(view==='ours'){
    const groups=new Map();
+   if(!analysis&&!brand&&!status&&!priceTrend&&competitorKind==='all'&&!top10&&!gaps&&!mrc){
+     for(const item of listing.rows||[]){
+       if(item.scope_key!==scope||!item.sku||(sku&&sku!==String(item.sku)))continue;
+       if(trend&&(trend==='outside'?item.listing_state!=='outside_top120':item.trend!==trend))continue;
+       groups.set(String(item.sku),[]);
+     }
+   }
    for(const r of reviewRows){
      const st=analysisState(r),key=st==='confirmed_gap'?'__gap__':(!r.our_sku?'__incomplete__':String(r.our_sku));
      if(!groups.has(key))groups.set(key,[]);groups.get(key).push(r);
    }
    const rank=k=>k==='__gap__'?2:k==='__incomplete__'?1:0;
    const ordered=[...groups.entries()].sort((a,b)=>rank(a[0])-rank(b[0])||String(a[0]).localeCompare(String(b[0]),'ru',{numeric:true}));
-   holder.innerHTML=ordered.length?ordered.map(([key,groupRows])=>ourSkuCardHtml(key,groupRows,ownMap,days,priceDays,openFacts)).join(''):'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
+   holder.innerHTML=ordered.length?ordered.map(([key,groupRows])=>ourSkuCardHtml(scope,key,groupRows,ownMap,days,priceDays,openFacts)).join(''):'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
    countLine.textContent='Наших групп '+ordered.length+' · конкурентов '+rows.length+' · в подгруппе '+base.length;
  }else if(fullListing&&d.__rankedSnapshot?.rows?.length){
    const snapshot=d.__rankedSnapshot;
@@ -3429,6 +3506,9 @@ function applyFilters(panel,d,listing){
     }).join('')+(rows.length>visible.length?'<div class="tm224-more"><button type="button" class="tr14-refresh" data-tm224-more="'+step+'">Показать ещё '+Math.min(step,rows.length-visible.length)+' из '+(rows.length-visible.length)+'</button></div>':'')
     :'<div class="tm224-empty">По выбранным фильтрам ничего нет.</div>';
    countLine.textContent='Показано '+visible.length+' из '+rows.length+' · в подгруппе '+base.length;
+ }
+ for(const el of holder.querySelectorAll('[data-tm224-facts] .tm224-details')){
+   el.open=openDetails.has(el.closest('[data-tm224-facts]').dataset.card);
  }
 }
 function loadXlsx(){
@@ -3471,7 +3551,7 @@ function render(panel,d,listing){
  ]);
  panel.innerHTML='<div class="tm224-workspace"><header class="tm224-head"><div class="tm224-heading"><h2>Конкуренты 21vek</h2>'+source+'</div><div class="tm224-actions"><button type="button" class="tr14-refresh" data-tm224-export>Выгрузить Excel</button><button type="button" class="tr14-refresh" data-tm224-refresh>Обновить данные</button></div></header>'
   +'<div class="tm224-kpi" aria-label="Весь рынок">'+marketMetrics(s)+'</div>'
-  +'<div class="tm224-filters"><select data-f-category aria-label="Группа товаров"><option value="">Все группы товаров</option>'+categories.map(x=>'<option value="'+E(x)+'">'+E(x)+'</option>').join('')+'</select><input type="search" data-f-scope-search placeholder="Найти подгруппу" aria-label="Найти подгруппу"><select data-f-scope aria-label="Подгруппа"><option value="">Выберите подгруппу</option>'+scopes.map(x=>'<option value="'+E(x.scope_key)+'">'+E(x.subgroup)+'</option>').join('')+'</select><select data-f-view aria-label="Вид сравнения"><option value="market">По позициям 21vek</option><option value="ours">По нашим SKU</option></select><select data-f-analysis-state aria-label="Статус сопоставления"><option value="">Все статусы данных</option><option value="analog_found">Аналог найден</option><option value="conditional_alternative">Альтернатива с отличиями</option><option value="insufficient_data">Недостаточно данных</option><option value="confirmed_gap">Подтверждённый пробел</option></select><small data-f-scope-hint aria-live="polite"></small></div>'
+  +'<div class="tm224-filters"><select data-f-category aria-label="Группа товаров"><option value="">Все группы товаров</option>'+categories.map(x=>'<option value="'+E(x)+'">'+E(x)+'</option>').join('')+'</select><input type="search" data-f-scope-search placeholder="Найти подгруппу" aria-label="Найти подгруппу"><select data-f-scope aria-label="Подгруппа"><option value="">Выберите подгруппу</option>'+scopes.map(x=>'<option value="'+E(x.scope_key)+'">'+E(x.subgroup)+'</option>').join('')+'</select><select data-f-view aria-label="Вид сравнения"><option value="market">По позициям 21vek</option><option value="ours">По нашим SKU</option></select><select data-f-analysis-state aria-label="Статус сопоставления"><option value="">Все статусы данных</option><option value="analog_found">Аналог найден</option><option value="conditional_alternative">Альтернатива с отличиями</option><option value="insufficient_data">Недостаточно данных</option><option value="no_technical_analog">Технический аналог отсутствует</option><option value="confirmed_gap">Подтверждённый пробел</option></select><small data-f-scope-hint aria-live="polite"></small></div>'
   +'<div class="tm224-filter-actions"><button type="button" class="tr14-refresh" data-f-reset>Сбросить фильтры</button><details class="tm224-disclosure" data-tm224-extra><summary>Дополнительные фильтры<span data-tm224-active-filters></span></summary><div class="tm224-filters"><select data-f-sku aria-label="Наш SKU"><option value="">Все наши SKU</option><option value="__incomplete__">Недостаточно данных</option><option value="__gap__">Нет нашего аналога / пробел</option></select><select data-f-brand aria-label="Бренд конкурента"><option value="">Все бренды</option>'+brands.map(x=>'<option>'+E(x)+'</option>').join('')+'</select><select data-f-status aria-label="Итог сравнения"><option value="">Любой итог</option><option value="ours_stronger">Мы сильнее</option><option value="parity">Паритет</option><option value="competitor_stronger">Конкурент сильнее</option></select><select data-f-competitor-kind aria-label="Тип конкурентов"><option value="all">Все конкуренты</option><option value="main">Только основные</option><option value="market">Остальной рынок</option></select><select data-f-price-days aria-label="Период истории цен"><option value="3">Цена: 3 дня</option><option value="7" selected>Цена: 7 дней</option><option value="10">Цена: 10 дней</option><option value="14">Цена: 14 дней</option><option value="20">Цена: 20 дней</option><option value="30">Цена: 30 дней</option></select><select data-f-price-trend aria-label="Изменение цены конкурента"><option value="">Цена конкурента: все</option><option value="down">🔻 Снизил цену</option><option value="up">🔺 Поднял цену</option><option value="stable">→ Без изменений</option><option value="no_history">Нет истории цены</option></select><select data-f-days aria-label="Период нашего листинга"><option value="1">Наш листинг: 1 день</option><option value="3">Наш листинг: 3 дня</option><option value="7">Наш листинг: 7 дней</option><option value="14">Наш листинг: 14 дней</option><option value="30">Наш листинг: 30 дней</option></select><select data-f-trend aria-label="Изменение нашего листинга"><option value="">Наш листинг: все</option><option value="up">Растём</option><option value="down">Падаем</option><option value="stable">Без изменений</option><option value="outside">Вне TOP-120</option><option value="new">Новый в TOP-120</option></select><div class="tm224-toggles"><label><input type="checkbox" data-f-top10> только TOP-10 конкурентов</label><label><input type="checkbox" data-f-gaps> только пробелы</label><label><input type="checkbox" data-f-mrc> только ниже МРЦ</label></div></div></details></div>'
   +'<div class="tm224-filter-chips" data-tm224-filter-chips aria-label="Активные фильтры" hidden></div>'
   +'<section class="tm225" data-tm225 hidden></section>'
@@ -3479,7 +3559,7 @@ function render(panel,d,listing){
   +'<section class="tm224-results" tabindex="-1" hidden><div class="tm224-heading"><h3 data-tm224-result-name>Позиции и сравнение</h3>'+
   marketHelp('tm224-results-tip','Справка по позициям и сравнению',['Карточки выбранной подгруппы.','Слева прежнее место, справа текущее. ↑ означает подъём в выдаче.','Позиция конкурента сравнивается с предыдущим замером, нашего SKU — с выбранным периодом.'])+
   '<button type="button" class="tr14-refresh tm224-review-back" data-tm224-priorities hidden>Все подгруппы</button>'+
-  '</div><p class="tm224-note" data-tm224-ranked-note hidden></p><div class="tm224-review-note" data-tm224-review-note hidden></div><div data-tm224-rows></div></section>'
+  '</div><details class="tm224-disclosure" data-tm224-method hidden></details><p class="tm224-note" data-tm224-ranked-note hidden></p><div class="tm224-review-note" data-tm224-review-note hidden></div><div data-tm224-rows></div></section>'
   +'<details class="tm224-disclosure" data-tm266-container><summary>Разбор изменений с ИИ</summary><section data-tm266 class="tm266" aria-label="Расследования позиций 21vek"></section></details></div>';
  const daySel=panel.querySelector('[data-f-days]');if(daySel)daySel.value=String(pd);
  refreshBrandOptions(panel,{...d,rows});refreshSkuOptions(panel,{...d,rows},listing);
@@ -3559,14 +3639,20 @@ function render(panel,d,listing){
    const directory=panel.querySelector('[data-tm224-directory]');
    if(directory)directory.open=false;
    const current=()=>panel.isConnected&&ticket===scopeEpoch&&panel.querySelector('[data-tm225]')===root&&panel.querySelector('[data-f-scope]')?.value===scope;
-   delete panel.dataset.tm224Limit;d.rows=[];d.__rankedSnapshot=null;listing=emptyListing(scope,N(panel.querySelector('[data-f-days]')?.value)||7);d.__scopeLoading=scope||null;
+   delete panel.dataset.tm224Limit;d.rows=[];d.__ownAlternatives=[];d.__rankedSnapshot=null;listing=emptyListing(scope,N(panel.querySelector('[data-f-days]')?.value)||7);d.__scopeLoading=scope||null;
+   renderScopeMethod(panel,null);
    refreshBrandOptions(panel,d);refreshSkuOptions(panel,d,listing);applyFilters(panel,d,listing);
    if(!scope){d.__scopeLoading=null;return}
    try{
      const sd=await loadScopeRows(scope,false);
      if(!current())return;
-     d.rows=Array.isArray(sd?.rows)?sd.rows.map(r=>({...r,snapshotPosition:r.position,snapshotPrice:r.competitor_price})):[];
+     const comparisonRules=sd?.comparison_method?.notes?.length?sd.comparison_method.rules:[];
+     d.rows=Array.isArray(sd?.rows)?sd.rows.map(r=>({...r,__comparisonRules:comparisonRules,
+       snapshotPosition:r.position,snapshotPrice:r.competitor_price})):[];
+     d.__ownAlternatives=(sd?.own_alternatives||[]).map(r=>({...r,__detailLoaded:true,__comparisonRules:comparisonRules,
+       snapshotPosition:r.position,snapshotPrice:r.competitor_price}));
      d.__rankedSnapshot=sd?.ranked_snapshot||null;d.__scopeLoading=null;
+     renderScopeMethod(panel,sd?.comparison_method);
      refreshBrandOptions(panel,d);refreshSkuOptions(panel,d,listing);applyFilters(panel,d,listing);
      if(jump){
        const results=panel.querySelector('.tm224-results');

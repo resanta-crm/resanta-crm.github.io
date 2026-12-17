@@ -163,7 +163,7 @@ test('rolled-back action center never loads outside the Triovist page',()=>{
  assert.doesNotMatch(router,/RESANTA_TRIOVIST_ACTION_CENTER_V1/);
  assert.doesNotMatch(unix,/RESANTA_TRIOVIST_ACTION_CENTER_V1/);
  assert.match(router,/shell\.style\.setProperty\('display',on\?'block':'none','important'\)/);
- assert.match(router,/if\(!on\)\{panel\.style\.setProperty\('display','none','important'\)/);
+ assert.match(router,/if\(!on\)\{if\(active==='listing-ai'\)\{closeListing\(\);panel\.replaceChildren\(\)\}panel\.style\.setProperty\('display','none','important'\)/);
 });
 test('new seven-section module mounts only after native tab activation and is not a global overlay',()=>{
  assert.match(router,/window\.RESANTA_TRIOVIST_NATIVE_SECTIONS_V1\?\.mount\?\.\(k,ctx\)/);

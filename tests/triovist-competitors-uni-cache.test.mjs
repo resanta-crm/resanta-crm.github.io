@@ -16,7 +16,9 @@ test('competitor script gets precisely one new version query, no old double quer
  assert.match(performanceLoader,/path==='assets\/106-triovist-competitors-v236218\.js'\?'20261214-market-search-order'/);
  assert.match(loader,/load\('assets\/106-triovist-competitors-v236218\.js','RESANTA_TRIOVIST_COMPETITORS_V236218'\)/);
  assert.doesNotMatch(loader,/load\('assets\/106-triovist-competitors-v236218\.js\?v=/);
- assert.match(market,/v23\.6\.417-market-search-order/);
+ assert.match(market,/v23\.6\.417-market-assortment/);
+ assert.match(loader,/marketAssortment=20261216/);
+ assert.match(performanceLoader,/marketAssortment=20261216/);
 });
 test('index invalidates the old loader URL, retaining the existing navigation and other modules',()=>{
  assert.match(index,/100-safe-upgrades-loader-v236272\.js\?v=20261112-stands360-feedback-v3/);
@@ -56,7 +58,12 @@ test('market and SKU cards keep the same compact layout and separate missing pri
  assert.doesNotMatch(visible,/\b0,0%|Проверка конкурента|было #47/);
  assert.match(facts,/Проверка конкурента.*было #47.*Источник МРЦ/s);
  assert.match(facts,/Характеристики и аргументы/);
- assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()),/Наш SKU и листинг.*МРЦ нет в файле/s);
+ assert.match(ourSkuCardHtml(row.scope_key,row.our_sku,[row],listing,7,7,new Set()),/Наш SKU и листинг.*МРЦ нет в файле/s);
+ const noCard=new Map([[listingKey(row.scope_key,'67/4/99'),{
+  listing_state:'no_card',product_name:'Ресанта без карточки'
+ }]]);
+ const ownWithoutPair=ourSkuCardHtml(row.scope_key,'67/4/99',[],noCard,7,7,new Set());
+ assert.match(ownWithoutPair,/Ресанта без карточки.*Карточка 21vek не найдена.*нет результатов/s);
  assert.doesNotMatch(rowHtml({...row,product_url:'javascript:void(0)'},listing,7,7),/href="javascript:/);
  assert.doesNotMatch(rowHtml({...row,mrc_byn:160,mrc_delta_pct:0},listing,7,7),/Ниже МРЦ|Выше МРЦ/);
  assert.match(rowHtml({...row,mrc_byn:200,mrc_delta_pct:-20},listing,7,7),/Ниже МРЦ на 20,0%/);
@@ -75,7 +82,7 @@ test('all competitor card views show recorded position movement above the disclo
  const listing=new Map();
  const marketCard=rowHtml(row,listing,7,7).split('<details')[0];
  assert.match(marketCard,/<small>Позиция 21vek<\/small>.*№1 → №3.*class="tm224-rank-change bad"> · ↓ 2/);
- assert.match(ourSkuCardHtml(row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3.*↓ 2/);
+ assert.match(ourSkuCardHtml(row.scope_key,row.our_sku,[row],listing,7,7,new Set()).split('<details')[0],/№1 → №3.*↓ 2/);
  const review=priorityReviewRow(row,listing,false).split('<details')[0];
  assert.match(review,/№1 → №3.*↓ 2/);
  assert.match(review,/№1 в выдаче на момент снимка/);

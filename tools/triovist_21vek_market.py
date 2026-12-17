@@ -20,6 +20,8 @@ import re
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
@@ -27,10 +29,15 @@ import requests
 from bs4 import BeautifulSoup
 
 from triovist_21vek_parser import next_state, parse_product, public_product_url
+from triovist_21vek_market_profiles import (
+    DECLARED_ALIASES, EXCLUDED_BRANDS, OWN_BRANDS, PROFILE_FIELDS, PROFILE_KEYS, PROFILE_SCOPES,
+    canonical_category, comparison_rules, competitor_exclusion, eligible_product,
+    evidence_bounds, extra_value, is_fecal_title, is_generator_accessory, method_notes, new_profile_for, pair_applicable_rules, pair_weights, power_source, product_brand,
+)
 
 SUPABASE_URL=os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY=os.environ["SUPABASE_KEY"].strip()
-PARSER_VERSION="market-auto-v6.47"
+PARSER_VERSION="market-auto-v6.50"
 RULESET_VERSION="rules-v5"
 SEARCH_ENDPOINT="https://gate.21vek.by/search-composer/api/v3/products"
 UA="ResantaCRM-21vekMarket/1.0 (+https://resanta-crm.by)"
@@ -49,7 +56,8 @@ if VALIDATE_PROFILES and not VALIDATE_EXACT:
         "earth_auger","garden_shredder","battery_pruner","sprayer",
         "impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder","concrete_mixer","grain_crusher","washstand","vibratory_plate","agricultural_machine","compressor","welding_inverter","welding_semi_auto","circulation_pump","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump"
     })
-OUR_BRANDS={"resanta","ресанта","huter","вихрь","vikhr","eurolux"}
+    VALIDATE_PROFILES.update(PROFILE_KEYS)
+OUR_BRANDS = {alias for aliases in OWN_BRANDS.values() for alias in aliases}
 
 HEADERS={
     "User-Agent":UA,
@@ -200,6 +208,9 @@ def sku_prefix2(sku: str) -> str:
 
 
 def profile_for(label: str) -> str:
+    category_profile = new_profile_for(label)
+    if category_profile:
+        return category_profile
     n=norm(label)
     if "конвектор" in n: return "convector"
     if "маслян" in n and "радиатор" in n: return "oil_radiator"
@@ -250,6 +261,8 @@ def profile_for(label: str) -> str:
 
 
 def query_for(label: str, profile: str) -> str:
+    if profile in PROFILE_SCOPES:
+        return PROFILE_SCOPES[profile][1]
     q={
       "convector":"конвектор",
       "oil_radiator":"масляный радиатор",
@@ -302,18 +315,12 @@ def scope_key(profile: str, query: str) -> str:
     return profile+"-"+hashlib.sha1(norm(query).encode("utf-8")).hexdigest()[:8]
 
 
-def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
-    climate=rest_get_all("price_list",{
-      "category":"eq.Климатическое оборудование",
-      "select":"sku,product,category,subgroup,uploaded_at"
-    },page_size=800)
-    garden=rest_get_all("price_list",{
-      "category":"eq.Садовая техника",
-      "select":"sku,product,category,subgroup,uploaded_at"
-    },page_size=800)
-    all_price=rest_get_all("price_list",{
-      "select":"sku,product,category,subgroup,uploaded_at"
-    },page_size=800)
+def load_price_scope(catalog_rows: list[dict] | None = None) -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
+    all_price = catalog_rows if catalog_rows is not None else rest_get_all("price_list", {
+        "select": "sku,product,category,subgroup,uploaded_at", "order": "sku.asc",
+    }, page_size=800)
+    climate = [row for row in all_price if row.get("category") == "Климатическое оборудование"]
+    garden = [row for row in all_price if row.get("category") == "Садовая техника"]
 
     headers={}
     for x in climate:
@@ -384,7 +391,10 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
     ]:
         query=query_for(label,profile);key=scope_key(profile,query)
         skus=set()
-        source_rows=all_price if profile in ("impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder","concrete_mixer","grain_crusher","washstand","vibratory_plate","compressor","welding_inverter","welding_semi_auto","circulation_pump","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump") else garden
+        if profile in ("leaf_blower", "earth_auger", "battery_pruner", "sprayer"):
+            source_rows = all_price
+        else:
+            source_rows=all_price if profile in ("impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder","concrete_mixer","grain_crusher","washstand","vibratory_plate","compressor","welding_inverter","welding_semi_auto","circulation_pump","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump") else garden
         for x in source_rows:
             sku=str(x.get("sku") or "").strip()
             if sku_depth(sku)<3 and profile not in ("welding_inverter","welding_semi_auto"):continue
@@ -395,22 +405,26 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
             elif profile=="snow_blower":
                 matched=matched and sku.startswith("70/7/") and "насадк" not in pn and "листовк" not in pn
             elif profile=="leaf_blower":
-                matched=matched and sku.startswith("70/13/") and not sku.startswith("900/")
+                matched = eligible_product(profile, {"product_name": x.get("product")}) and bool(
+                    product_brand({"product_name": model_without_package(x.get("product"))})
+                )
             elif profile=="earth_auger":
-                matched=(any(x in pn for x in ("мотобур","бензобур","землебур"))
-                         and not sku.startswith("900/"))
+                matched = eligible_product(profile, {"product_name": x.get("product")}) and not sku.startswith("900/")
             elif profile=="garden_shredder":
                 matched=(("измельч" in pn or "садов шредер" in pn)
                          and "нож для" not in pn and "лезв" not in pn
                          and not sku.startswith("900/"))
             elif profile=="battery_pruner":
-                matched=("секатор" in pn and "аккумулятор" in pn
-                         and "лезв" not in pn and "нож для" not in pn
-                         and not sku.startswith("900/"))
+                matched = (
+                    "аккумулятор" in pn and eligible_product(profile, {"product_name": x.get("product")})
+                    and not sku.startswith("900/")
+                )
             elif profile=="sprayer":
-                matched=("опрыскив" in pn
-                         and "запчаст" not in pn and "форсунк" not in pn and "шланг" not in pn
-                         and not sku.startswith("900/"))
+                matched = (
+                    power_source(pn) in {"battery", "gasoline"}
+                    and eligible_product(profile, {"product_name": x.get("product")})
+                    and not sku.startswith("900/")
+                )
             elif profile=="impact_wrench":
                 matched=(("гайковерт" in pn or "гайковёрт" in pn)
                          and "насадк" not in pn and "головк" not in pn
@@ -477,12 +491,12 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
                          and "переходник" not in pn and "фильтр для" not in pn and "запчаст" not in pn
                          and not sku.startswith("900/"))
             elif profile=="drainage_pump":
-                matched=("дренаж" in pn and "насос" in pn
+                matched=("дренаж" in pn and "насос" in pn and not is_fecal_title(pn)
                          and "шланг" not in pn and "муфт" not in pn and "патруб" not in pn
                          and "переходник" not in pn and "фильтр для" not in pn and "запчаст" not in pn
                          and not sku.startswith("900/"))
             elif profile=="fecal_pump":
-                matched=(("фекаль" in pn or "фекал" in pn) and "насос" in pn
+                matched=(is_fecal_title(pn) and "насос" in pn
                          and "шланг" not in pn and "муфт" not in pn and "патруб" not in pn
                          and "переходник" not in pn and "фильтр для" not in pn and "запчаст" not in pn
                          and "ремкомплект" not in pn and not sku.startswith("900/"))
@@ -551,7 +565,7 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
             if matched:skus.add(sku)
         if skus:
             groups[key]={
-              "scope_key":key,"source_category":("Оборудование" if profile in ("concrete_mixer","grain_crusher","washstand","compressor") else ("Насосы" if profile in ("circulation_pump","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump") else ("Инструмент" if profile in ("impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder") else "Садовая техника"))),"source_subgroup":label,
+              "scope_key":key,"source_category":("Сварочные аппараты" if profile in ("welding_inverter","welding_semi_auto") else "Оборудование" if profile in ("concrete_mixer","grain_crusher","washstand","compressor","vibratory_plate") else ("Насосы" if profile in ("circulation_pump","drainage_pump","fecal_pump","sewage_station","surface_pump","borehole_pump") else ("Инструмент" if profile in ("impact_wrench","circular_saw","impact_drill","cordless_screwdriver","paint_sprayer","jigsaw","rotary_hammer","planer","reciprocating_saw","construction_vacuum","construction_heat_gun","miter_saw","bench_grinder","angle_grinder") else "Садовая техника"))),"source_subgroup":label,
               "source_prefix":None,"search_query":query,"profile_key":profile,"enabled":True,
               "own_sku_count":len(skus),"derived_from_price_at":datetime.now(timezone.utc).isoformat(),
               "updated_at":datetime.now(timezone.utc).isoformat(),
@@ -597,6 +611,39 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
             }
             own[key].update(skus)
 
+    for profile, (label, query, default_category) in PROFILE_SCOPES.items():
+        key = scope_key(profile, query)
+        matched = []
+        for row in all_price:
+            sku = str(row.get("sku") or "").strip()
+            title = str(row.get("product") or "")
+            category = str(row.get("category") or "")
+            family = str(row.get("subgroup") or "")
+            if sku_depth(sku) < 3 or sku.startswith(("900/", "61/")) or category in (
+                "Расходные материалы", "Сборный товар", "Прочее",
+            ):
+                continue
+            if re.search(r"\b(?:плакат|листовка|витрина|сувенир|демо)\w*", norm(title)):
+                continue
+            if profile == "voltage_stabilizer" and sku.startswith("63/") and "стабилизатор" in norm(title):
+                family = "стабилизатор напряжения"
+            if profile in ("electric_mower", "electric_trimmer") and power_source(title) == "battery":
+                continue
+            catalog_accessory = profile == "generator" and sku.startswith("64/") and is_generator_accessory(title)
+            if catalog_accessory or eligible_product(profile, {"product_name": title, "subgroup": family}):
+                matched.append(row)
+        if not matched:
+            continue
+        own[key].update(row["sku"] for row in matched)
+        now = datetime.now(timezone.utc).isoformat()
+        categories = {row.get("category") for row in matched if row.get("category")}
+        groups[key] = {
+            "scope_key": key, "source_category": next(iter(categories)) if len(categories) == 1 else default_category,
+            "source_subgroup": label, "source_prefix": None, "search_query": query,
+            "profile_key": profile, "enabled": True, "own_sku_count": len(own[key]),
+            "derived_from_price_at": now, "updated_at": now,
+        }
+
     for key,g in groups.items():
         g["own_sku_count"]=len(own[key])
 
@@ -615,11 +662,16 @@ def load_price_scope() -> tuple[list[dict],dict[str,set[str]],dict[str,str]]:
 
 
 def load_rules(profile: str) -> list[dict]:
-    return rest_get("triovist_market_rules_v1",{
+    previous = rest_get("triovist_market_rules_v1",{
       "profile_key":"eq."+profile,
       "select":"spec_key,label,weight,direction,unit,aliases,critical",
       "order":"weight.desc"
     })
+    return comparison_rules(profile, previous)
+
+
+def model_without_package(name: Any) -> str:
+    return re.sub(r"\([^)]*\)\s*$", "", str(name or "")).strip()
 
 
 def alias_map(rules: list[dict]) -> dict[str,str]:
@@ -627,6 +679,13 @@ def alias_map(rules: list[dict]) -> dict[str,str]:
     for r in rules:
         for a in r.get("aliases") or []:
             out[norm(a)]=r["spec_key"]
+    # Explicit profile labels take precedence over aliases inherited from the
+    # old generic extraction dictionary.
+    for r in rules:
+        definition=PROFILE_FIELDS.get(r.get("comparison_profile"),{}).get(r["spec_key"])
+        if definition:
+            for a in definition["aliases"]:
+                out[norm(a)]=r["spec_key"]
     return out
 
 
@@ -2204,8 +2263,9 @@ def battery_pruner_blade_family(v: Any) -> str:
 def battery_pruner_voltage_class(v: Any) -> str|None:
     try:n=float(v)
     except Exception:return None
-    if 10<=n<16:return "12_v"
-    if 16<=n<=22:return "18_20_v"
+    if 10<=n<13.5:return "12_v"
+    if 14<=n<17.5:return "14_16_v"
+    if 17.5<=n<=22:return "18_20_v"
     if 23<=n<=28:return "24_v"
     if 34<=n<=42:return "36_40_v"
     if 46<=n<=52:return "48_v"
@@ -2521,21 +2581,9 @@ AGRI_BATTERY_DOCUMENTATION = {
     "70/5/160": "https://shahty.eurolux-russia.ru/akkumulyatornyy-kultivator-bt-202li-eurolux/",
 }
 
-AGRI_OWN_SKU_ALIASES={
-    "901/986":"70/5/37",  # МБ-7000-10
-    "901/987":"70/5/38",  # МБ-7500-10
-    "901/988":"70/5/39",  # МБ-7500-БФ
-    "901/989":"70/5/41",  # МБ-8000-10
-    "901/990":"70/5/40",  # МБ-8000-БФ
-    "901/991":"70/5/34",  # МБ-11000-12
-    "901/992":"70/5/35",  # МБ-13000-12
-    "901/993":"70/5/36",  # МБ-15000-12
-}
-
 def agri_own_baseline(sku: Any) -> dict:
     key=str(sku or "").strip()
-    base_key=AGRI_OWN_SKU_ALIASES.get(key,key)
-    out=dict(AGRI_OWN_BASELINE.get(base_key) or {})
+    out=dict(AGRI_OWN_BASELINE.get(key) or {})
     if key in AGRI_BATTERY_DOCUMENTATION:
         out.update(agri_machine_type="cultivator", agri_power_source="battery",
                    pto_present=False, cultivation_width_cm=22.0,
@@ -2612,12 +2660,15 @@ def agri_dimension_cm(v: Any, require_unit: bool=False) -> float|None:
 
 def agri_gears_from_raw(raw: list[dict]) -> tuple[int|None,int|None]:
     fwd=rev=None
+    conflict_forward=conflict_reverse=False
     for x in raw or []:
         if not isinstance(x,dict):continue
         ln=norm(x.get("label") or "")
         txt=str(x.get("value") or "")
         vn=norm(txt)
         if not any(z in ln or z in vn for z in ("передач","скорост")):continue
+        conflict_forward |= len(set(re.findall(r"(\d+)\s*(?:впер[её]д|forward)",txt,re.I)))>1
+        conflict_reverse |= len(set(re.findall(r"(\d+)\s*(?:назад|reverse)",txt,re.I)))>1
         ns=[int(float(z.replace(",","."))) for z in re.findall(r"\d+(?:[.,]\d+)?",txt) if float(z.replace(",","."))<=20]
         if ("вперед" in ln or "вперёд" in ln) and ns:fwd=ns[0]
         if "назад" in ln and ns:rev=ns[0]
@@ -2633,7 +2684,7 @@ def agri_gears_from_raw(raw: list[dict]) -> tuple[int|None,int|None]:
         if rev is None:
             m=re.search(r"(\d+)\s*(?:назад|reverse)",txt,re.I)
             if m:rev=int(m.group(1))
-    return fwd,rev
+    return (None if conflict_forward else fwd),(None if conflict_reverse else rev)
 
 
 def agri_enrich_specs(name: Any,raw: list[dict],specs: dict) -> dict:
@@ -2822,6 +2873,9 @@ def washstand_body_material_part(v: Any) -> str:
 
 
 def washstand_body_material_family(v: Any) -> str:
+    canonical = norm(v)
+    if canonical in {"stainless", "steel", "metal", "plastic", "combined"}:
+        return canonical
     n=norm(washstand_body_material_part(v))
     if not n:return ""
     has_stainless=any(x in n for x in ("нержав","stainless","inox"))
@@ -3038,7 +3092,7 @@ def welding_voltage_class(v: Any) -> str:
 def welding_process_tokens(v: Any) -> set[str]:
     raw=str(v or "").lower().replace("ё","е")
     n=norm(v);out=set()
-    if re.search(r"(^|[^a-z])mma([^a-z]|$)",raw,re.I) or "ручн дугов" in n:out.add("mma")
+    if re.search(r"(?<![а-яa-z])(?:mma|мма)(?![а-яa-z])",raw,re.I) or "ручн дугов" in n:out.add("mma")
     if re.search(r"(^|[^a-z])mig([^a-z]|$)",raw,re.I) or re.search(r"(^|[^a-z])mag([^a-z]|$)",raw,re.I) or "полуавтомат" in n:out.add("mig_mag")
     if re.search(r"(^|[^a-z])tig([^a-z]|$)",raw,re.I) or "аргонодугов" in n:
         out.add("tig_lift" if "lift" in raw or "лифт" in n else "tig")
@@ -3145,7 +3199,39 @@ def welding_directional(rule: dict,a: Any,b: Any,ours: dict,comp: dict,profile: 
     return directional(rule,a,b)
 
 
+EXTENDED_VALUE_KEYS = {
+    "generator_type", "generator_fuel", "generator_voltage_class", "rated_power_w", "peak_power_w",
+    "outlet_count", "outlet_types", "electric_start", "avr_present", "auto_start", "stabilizer_type",
+    "wall_mount", "nominal_input_v", "active_power_w", "load_current_a", "mowing_width_mm", "mowing_height_mm",
+    "grass_box_material", "grass_box_l", "handle_type", "cutting_width_mm", "anti_vibration", "shaft_type",
+    "self_propelled", "mulching_present", "wash_connector", "side_discharge", "log_length_mm", "split_force_t",
+    "legs_present", "reel_type", "reel_present", "hose_length_m", "washer_class", "minimum_pressure_bar",
+    "maximum_pressure_bar", "water_intake", "treatment_width_mm", "treatment_height_mm", "treatment_depth_mm",
+    "height_adjustment", "blade_rpm", "blade_count", "line_diameter_mm", "line_feed", "nozzle_count",
+    "max_viscosity_sec", "pendulum_present", "vacuum_connection", "stroke_length_mm", "concrete_drill_mm",
+    "tool_class", "ready_mix_l", "drum_rpm", "mix_output_lh", "water_tank_volume_l", "vibration_frequency_hz",
+    "duty_temperature_c", "cable_length_m", "auger_included",
+}
+
+
+def battery_count_from_text(text: Any, *, explicit_count: bool = False) -> int | None:
+    value = str(text or "").strip().lower()
+    if any(token in norm(value) for token in ("без аккумулятор", "без акб", "аккумулятор не входит", "акб не входит")):
+        return 0
+    match = re.search(r"(?<![\d.,])(\d+)\s*(?:аккумулятор|акб|батаре)", value)
+    if explicit_count and match is None:
+        match = re.fullmatch(r"(\d+)(?:\s*шт\.?)?", value) or re.search(
+            r"(?<![\d.,])(\d+)\s*шт\.?(?!\w)", value
+        )
+    if match is None:
+        return None
+    count = int(match.group(1))
+    return count if 0 <= count <= 8 else None
+
+
 def normalize_value(key: str, text: str) -> Any:
+    if key in EXTENDED_VALUE_KEYS:
+        return extra_value(key, text, DECLARED_ALIASES.get(key) or {"direction": "neutral", "unit": "°C"})
     low=str(text or "").lower();ns=nums(text)
     if key=="washstand_body_material":
         v=washstand_body_material_family(text)
@@ -3455,16 +3541,9 @@ def normalize_value(key: str, text: str) -> Any:
         return bool_value(text)
     if key=="chain_pitch_in":
         return parse_fraction(low)
-    if not ns: return None
     if key=="battery_count":
-        n=norm(text)
-        if any(x in n for x in ("без аккумулятор","без акб","аккумулятор не входит","акб не входит")):return 0
-        m=re.search(r"(\d+)\s*(?:аккумулятор|акб|батаре)",low,re.I)
-        if m:
-            z=int(m.group(1))
-            return z if 0<=z<=8 else None
-        if len(ns)==1 and float(ns[0]).is_integer() and 0<=ns[0]<=8:return int(ns[0])
-        return None
+        return battery_count_from_text(text, explicit_count=True)
+    if not ns: return None
     if key=="speed_count":
         m=re.search(r"(\d+)\s*(?:скорост|передач)",low,re.I)
         if m:
@@ -3548,7 +3627,9 @@ def normalize_value(key: str, text: str) -> Any:
         # Parse milliamp-hours first. Values such as "2000 мА·ч" must become 2 Ah,
         # never 2000 Ah. The separator between A and h may be a dot/middle-dot/space.
         m=re.search(r"(\d+(?:[.,]\d+)?)\s*(?:м\s*а\s*[·.\s-]?\s*ч|м\s*ач|m\s*a\s*h|mah)\b",low,re.I)
-        if m:return round(float(m.group(1).replace(",", "."))/1000,3)
+        if m:
+            capacity = float(m.group(1).replace(",", "."))/1000
+            return round(capacity,3) if capacity >= .1 else None
         m=re.search(r"(\d+(?:[.,]\d+)?)\s*(?:а\s*[·.\s-]?\s*ч|ач|a\s*h|ah)\b",low,re.I)
         if m:return round(float(m.group(1).replace(",", ".")),3)
         return round(ns[0],3)
@@ -3807,7 +3888,7 @@ def extract_specs(html: str, rules: list[dict]) -> tuple[list[dict],dict]:
     sewage_station_mode={"flow_rate_lmin","input_power_w","max_head_m","filter_particle_mm","max_water_temp_c"}.issubset(rule_keys)
     surface_pump_mode={"flow_rate_lmin","input_power_w","max_head_m","max_suction_depth_m","water_type"}.issubset(rule_keys)
     borehole_pump_mode={"water_type","operating_principle","max_head_m","max_pumping_depth_m","max_immersion_depth_m","well_diameter_mm","flow_rate_lmin"}.issubset(rule_keys)
-    welding_mode={"mains_voltage_v","input_power_w","max_welding_current_a","duty_cycle_pct"}.issubset(rule_keys)
+    welding_mode={"mains_voltage_v","input_power_w","max_welding_current_a","welding_processes"}.issubset(rule_keys)
 
     def concrete_mixer_fuzzy_key(label: Any,value: Any) -> str|None:
         if not concrete_mixer_mode:return None
@@ -4257,27 +4338,28 @@ def extract_specs(html: str, rules: list[dict]) -> tuple[list[dict],dict]:
 
     def push(k: str,label: Any,text: str,source: str,path: str=""):
         if not k or not text:return
-        sig=(k,text)
+        sig=(k,norm(label),text)
         if sig in seen:return
         seen.add(sig);raw.append({"key":k,"label":str(label),"value":text,"source":source,"path":path})
 
     def cordless_extras(label: Any,value: Any,source: str,path: str=""):
-        if not cordless_mode:return
+        if not (cordless_mode or "max_cut_diameter_mm" in rule_keys):return
         text=primitive_text(value)
         if not text:return
         ln=norm(label);vn=norm(text)
         equipment_label=any(x in ln for x in ("комплект","поставк","набор","аксессуар","оснащен"))
         if not equipment_label:return
-        if any(x in vn for x in ("аккумулятор","акб","батаре")):
-            if any(x in vn for x in ("без аккумулятор","без акб","аккумулятор не входит","акб не входит")):
-                push("battery_count",label,"0 аккумуляторов",source,path)
-            else:
-                m=re.search(r"(\d+)\s*(?:аккумулятор|акб|батаре)",str(text).lower(),re.I)
-                if m:push("battery_count",label,m.group(1)+" аккумулятора",source,path)
-        if any(x in vn for x in ("кейс","чемодан","футляр")):
-            push("case_present",label,"кейс",source,path)
-        elif any(x in vn for x in ("без кейса","без чемодан","без футляр")):
+        battery_label = any(x in ln for x in ("аккумулятор","акб","батаре"))
+        if battery_label or any(x in vn for x in ("аккумулятор","акб","батаре")):
+            count = battery_count_from_text(text, explicit_count=battery_label)
+            if count is None and battery_label and vn in ("нет","отсутствует"):
+                count = 0
+            if count is not None:
+                push("battery_count",label,f"{count} аккумуляторов",source,path)
+        if any(x in vn for x in ("без кейса","без чемодан","без футляр")):
             push("case_present",label,"без кейса",source,path)
+        elif any(x in vn for x in ("кейс","чемодан","футляр")):
+            push("case_present",label,"кейс",source,path)
 
     def welding_fuzzy_key(label: Any,value: Any) -> str|None:
         if not welding_mode:return None
@@ -4290,13 +4372,14 @@ def extract_specs(html: str, rules: list[dict]) -> tuple[list[dict],dict]:
             return "mains_voltage_v"
         if "мощност" in ln and any(x in ln for x in ("потреб","номин","вход","макс")):
             return "input_power_w"
-        if "свароч" in ln and "ток" in ln:
+        if "ток" in ln and ("свароч" in ln or welding_process_tokens(label)):
             if any(x in ln for x in ("макс","максим")):return "max_welding_current_a"
             if any(x in ln for x in ("мин","миним")):return "min_welding_current_a"
             if any(x in ln for x in ("диапазон","регулиров","предел","ток сварки")):return "max_welding_current_a"
+            if welding_process_tokens(label):return "max_welding_current_a"
         if "диаметр" in ln and "электрод" in ln:return "max_electrode_diameter_mm"
         if "диаметр" in ln and "провол" in ln:return "wire_diameter_mm"
-        if ("катуш" in ln and any(x in ln for x in ("вес","масса","макс"))) or "вес катушки" in ln:
+        if ("катуш" in ln and any(x in ln for x in ("вес","масса","макс","емкост"))) or "вес катушки" in ln:
             return "max_spool_weight_kg"
         if any(x in ln for x in ("продолжительность нагрузки","продолжительность включения","рабочий цикл","duty cycle")) or ln in ("пн","пв"):
             return "duty_cycle_pct"
@@ -4353,7 +4436,10 @@ def extract_specs(html: str, rules: list[dict]) -> tuple[list[dict],dict]:
     def add(label: Any,value: Any,source: str,path: str=""):
         text=primitive_text(value)
         k=aliases.get(norm(label)) or concrete_mixer_fuzzy_key(label,value) or grain_crusher_fuzzy_key(label,value) or washstand_fuzzy_key(label,value) or vibratory_plate_fuzzy_key(label,value) or agri_fuzzy_key(label,value) or compressor_fuzzy_key(label,value) or borehole_pump_fuzzy_key(label,value) or surface_pump_fuzzy_key(label,value) or sewage_station_fuzzy_key(label,value) or circulation_pump_fuzzy_key(label,value) or drainage_pump_fuzzy_key(label,value) or angle_grinder_fuzzy_key(label,value) or bench_grinder_fuzzy_key(label,value) or miter_saw_fuzzy_key(label,value) or construction_heat_gun_fuzzy_key(label,value) or construction_vacuum_fuzzy_key(label,value) or reciprocating_saw_fuzzy_key(label,value) or planer_fuzzy_key(label,value) or rotary_hammer_fuzzy_key(label,value) or impact_drill_fuzzy_key(label,value) or jigsaw_fuzzy_key(label,value) or welding_fuzzy_key(label,value)
-        if k and text:push(k,label,text,source,path)
+        if k and text:
+            push(k,label,text,source,path)
+        elif text and "reel_present" in rule_keys and norm(label) == "конструктивные особенности":
+            push("reel_present", label, text, source, path)
         cordless_extras(label,value,source,path)
         welding_extras(label,value,source,path)
 
@@ -4371,25 +4457,21 @@ def extract_specs(html: str, rules: list[dict]) -> tuple[list[dict],dict]:
                 if isinstance(v,(dict,list)): walk(v,path+"."+str(k))
         elif isinstance(node,list):
             for i,v in enumerate(node): walk(v,f"{path}[{i}]")
-    walk(root)
+    if isinstance(root, dict):
+        for key in ("attributes", "characteristics", "specifications"):
+            if isinstance(root.get(key), (dict, list)):
+                walk(root[key], f"fd.{key}")
+    elif isinstance(root, list):
+        walk(root)
 
-    soup=BeautifulSoup(html,"html.parser")
-    lines=[re.sub(r"\s+"," ",x).strip() for x in soup.get_text("\n",strip=True).splitlines()]
-    lines=[x for x in lines if x]
-    for i,line in enumerate(lines):
-        key=None;label=line;width_used=1
-        for width in (4,3,2,1):
-            if i+width<=len(lines):
-                candidate=" ".join(lines[i:i+width])
-                if norm(candidate) in aliases:
-                    key=aliases[norm(candidate)];label=candidate;width_used=width;break
-        if not key: continue
-        for j in range(i+width_used,min(len(lines),i+width_used+5)):
-            cand=lines[j]
-            if norm(cand) in aliases: break
-            if cand:
-                add(label,cand,"visible_html")
-                break
+    # Read actual table cells as a fallback. A page-wide text scan can cross into
+    # another variant or a related-product card and attach its figures to this SKU.
+    if not raw:
+        soup = BeautifulSoup(html, "html.parser")
+        for record in soup.select("tr"):
+            cells = record.find_all(["th", "td"], recursive=False)
+            if len(cells) == 2:
+                add(cells[0].get_text(" ", strip=True), cells[1].get_text(" ", strip=True), "visible_html")
 
     values={};anomalies=[]
     for x in raw:
@@ -4481,27 +4563,39 @@ def search_text(item: dict,key_words: tuple[str,...]) -> str:
 
 
 def search_meta(item: dict) -> dict:
-    brand=search_text(item,("producer.name","brand.name",".brand",".producer"))
-    price=valid_price(search_number(item,("saleprice","currentprice","finalprice",".price")))
-    rating=search_number(item,(".rating","rating.value"))
-    reviews=search_number(item,("reviewcount","reviews.count"))
-    status=search_text(item,(".status","availability","available"))
-    ins=None
-    if status:
-        n=norm(status)
-        if n in ("in","available","true","в наличии"): ins=True
-        elif n in ("out","false","нет в наличии","unavailable"): ins=False
-    ext=item.get("id")
+    # Search composer returns producerName, price, salePrice and status at the root.
+    brand = item.get("producerName")
+    if not isinstance(brand, str) or not brand.strip():
+        brand = search_text(item, ("producer.name", "brand.name", ".brand", ".producer"))
+    price = next((price for key in ("salePrice", "currentPrice", "finalPrice", "price")
+                  if (price := valid_price(item.get(key))) is not None), None)
+    if price is None and not any(key in item for key in ("salePrice", "currentPrice", "finalPrice", "price")):
+        price = valid_price(search_number(item, ("saleprice", "currentprice", "finalprice", ".price")))
+    rating = search_number(item, ("rating",))
+    reviews = search_number(item, ("reviewcount", "reviews.count"))
+    status = item.get("status")
+    if status is None:
+        status = search_text(item, (".status", "availability", "available"))
+    availability = norm(str(status or ""))
+    if status is False or availability in ("out", "false", "нет в наличии", "unavailable"):
+        in_stock = False
+    elif status is True or availability in ("in", "available", "true", "в наличии"):
+        in_stock = True
+    else:
+        in_stock = None
+    ext = item.get("id")
     return {
-      "brand":brand,"price":price,"rating":rating,
-      "review_count":int(reviews) if reviews is not None else None,
-      "in_stock":ins,"external_id":str(ext) if ext is not None else None
+        "brand": brand.strip(), "price": price, "rating": rating,
+        "review_count": int(reviews) if reviews is not None else None,
+        "in_stock": in_stock, "external_id": str(ext) if ext is not None else None,
     }
 
 
 def is_our_brand(item: dict,name: str) -> bool:
-    blob=norm(name+" "+json.dumps(item,ensure_ascii=False))
-    return any(re.search(r"(^|\s)"+re.escape(b)+r"(\s|$)",blob) for b in OUR_BRANDS)
+    meta = search_meta(item)
+    return product_brand({
+        "brand": meta.get("brand"), "model": model_without_package(name), "product_url": item_url(item),
+    }) in OWN_BRANDS
 
 
 def search_page(session: requests.Session, query: str,page: int,search_id: str="",attempts: int=5) -> dict:
@@ -4532,6 +4626,53 @@ def search_page(session: requests.Session, query: str,page: int,search_id: str="
     raise last or RuntimeError("21vek search failed")
 
 
+def market_model_signatures(title: str) -> set[str]:
+    source = model_without_package(title).casefold().replace("–", "-").replace("—", "-")
+    pattern = r"\b[a-zа-я]{1,15}\s*-?\s*\d+(?:[.,]\d+)?[a-zа-я0-9]*(?:[-/][a-zа-я0-9]+){0,4}"
+    return {
+        re.sub(r"[^a-zа-я0-9]", "", match.group(0))
+        for match in re.finditer(pattern, source)
+        if re.search(r"[a-zа-я]", match.group(0)) and not re.fullmatch(r"(?:sds|акб)\s*.*", match.group(0))
+    }
+
+
+def own_title_brand(title: str) -> str:
+    matched = [brand for brand, aliases in OWN_BRANDS.items()
+               if any(re.search(r"\b" + re.escape(alias) + r"\b", norm(title)) for alias in aliases)]
+    return matched[0] if len(matched) == 1 else ""
+
+
+def ranked_own_articles(hits, price_names, expected):
+    claims = defaultdict(dict)
+    for hit in hits:
+        url = url_key(hit.get("product_url"))
+        brand = product_brand(hit)
+        if not url or brand not in OWN_BRANDS:
+            continue
+        title = hit.get("model") or hit.get("product_name") or ""
+        articles = set(re.findall(r"(?<![\w/])\d{2,3}/\d{1,4}(?:/\d{1,5})?(?![\w/])", title))
+        if len(articles) == 1:
+            sku = next(iter(articles))
+            if sku in expected and brand == own_title_brand(price_names.get(sku, "")):
+                claims[sku][url] = hit
+    owners = defaultdict(set)
+    for sku, cards in claims.items():
+        for url in cards:
+            owners[url].add(sku)
+    return {
+        sku: hit for sku, cards in claims.items() if len(cards) == 1
+        for url, hit in cards.items() if len(owners[url]) == 1
+    }
+
+
+def package_marker(title: str) -> int | None:
+    name = norm(title)
+    if re.search(r"\bбез (?:акб|аккумулятор\w*)\b", name):
+        return 0
+    match = re.search(r"\b(\d+)\s*(?:мя\s+)?(?:акб|аккумулятор\w*)\b", name)
+    return int(match.group(1)) if match else None
+
+
 def resolve_own_card(session: requests.Session,product_name: str,strict_model: bool=False) -> dict|None:
     """Resolve a missing own 21vek card using its price-list name.
 
@@ -4551,22 +4692,29 @@ def resolve_own_card(session: requests.Session,product_name: str,strict_model: b
       t for t in re.findall(r"[0-9a-zа-я]+(?:[/.-][0-9a-zа-я]+)*",src,re.I)
       if any(ch.isdigit() for ch in t) and len(t)>=2
     ]
-    strict_sigs=agri_model_signatures(product_name) if strict_model else set()
-    strict_brand=agri_brand_family(product_name) if strict_model else ""
-    if strict_model and not strict_sigs:
+    strict_sigs=market_model_signatures(product_name) if strict_model else set()
+    strict_brand=own_title_brand(product_name) if strict_model else ""
+    if strict_model and (not strict_sigs or not strict_brand):
         return None
-    best=None;best_score=-1
+    best=None;best_score=-1;ambiguous=False
     for item in data.get("products") or []:
         name=item_name(item);url=item_url(item)
         if not url or not is_our_brand(item,name):continue
         nn=norm(name)
         meta=search_meta(item)
         if strict_model:
-            candidate_sigs=agri_model_signatures(name)
+            candidate_sigs=market_model_signatures(name)
             if not candidate_sigs or strict_sigs.isdisjoint(candidate_sigs):
                 continue
-            candidate_brand=agri_brand_family((meta.get("brand") or "")+" "+name)
-            if strict_brand and candidate_brand!=strict_brand:
+            candidate_brand=product_brand({"brand": meta.get("brand"), "product_name": model_without_package(name), "product_url": url})
+            if candidate_brand != strict_brand:
+                continue
+            own_package = package_marker(product_name)
+            if own_package is not None and own_package != package_marker(name):
+                continue
+            if re.search(r"\b(?:gray|grey|gr)\b", norm(product_name)) and not re.search(
+                r"\b(?:gray|grey|gr)\b", norm(name)
+            ):
                 continue
             hits=len(strict_sigs.intersection(candidate_sigs))
         else:
@@ -4574,14 +4722,17 @@ def resolve_own_card(session: requests.Session,product_name: str,strict_model: b
             if model_tokens and hits<=0:continue
         score=hits*10
         if norm(meta.get("brand")) and norm(meta.get("brand")) in src:score+=3
+        if strict_model and score == best_score and best and url_key(url) != url_key(best["product_url"]):
+            ambiguous = True
         if score>best_score:
+            ambiguous = False
             best={
               "product_name":name,"product_url":url,"external_id":meta.get("external_id"),
               "brand":meta.get("brand") or "","price":valid_price(meta.get("price")),
               "in_stock":meta.get("in_stock")
             }
             best_score=score
-    return best
+    return None if ambiguous else best
 
 
 def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],list[dict],dict]:
@@ -4634,6 +4785,17 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
     # The general infrared search currently represents the electric market well
     # but can omit gas heaters entirely. Collect gas infrared heaters through a
     # separate ranking query and merge them into the same business subgroup.
+    supplemental_queries = {
+        "leaf_blower": ("бензиновая воздуходувка",),
+        "sprayer": ("бензиновый опрыскиватель", "аккумуляторный опрыскиватель"),
+    }.get(scope.get("profile_key"), ())
+    for extra_query in supplemental_queries:
+        extra = fetch_ranked([extra_query], False)
+        if extra is not None:
+            datasets.append(extra)
+        else:
+            supplemental_error = "Не получена дополнительная выдача: " + extra_query
+
     if scope.get("profile_key")=="infrared_heater":
         gas=fetch_ranked([
           "газовый инфракрасный обогреватель",
@@ -4647,6 +4809,7 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
             supplemental_error="gas infrared query unavailable"
 
     rows=[];own_rows=[];seen=set();own_seen=set();raw_count=0;own_excluded=0
+    excluded = defaultdict(int)
     search_ids={}
     effective_queries=[]
     for ranked_query,qd1,qd2,qsid in datasets:
@@ -4656,6 +4819,14 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
             for i,item in enumerate(data.get("products") or []):
                 raw_count+=1
                 name=item_name(item);url=item_url(item);meta=search_meta(item)
+                search_row = {
+                    "brand": meta.get("brand"), "model": model_without_package(name),
+                    "product_url": url, "_discovery": True,
+                }
+                eligibility = competitor_exclusion(scope["profile_key"], search_row)
+                if not eligible_product(scope["profile_key"], search_row):
+                    excluded["wrong_product_type"] += 1
+                    continue
                 if scope.get("profile_key")=="sewage_station":
                     sn=norm(name)
                     # Exclude explicit submerged sewage/fecal pumps from the
@@ -4725,14 +4896,14 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                 if scope.get("profile_key")=="agricultural_machine":
                     an=norm(name);aq=norm(scope.get("search_query") or "")
                     machine=any(x in an for x in ("культиватор","мотокультиватор","мотоблок","сельскохозяйственная машина"))
-                    excluded=any(x in an for x in (
+                    is_accessory=any(x in an for x in (
                       "культиватор ручной","ручной культиватор",
                       "фреза для","фрезы для","плуг","грунтозацеп","сцепка","картофелекоп",
                       "окучник","колесо для","колёса для","прицеп","навесное оборудование",
                       "адаптер для","ремень для","двигатель для","редуктор для","насадка для",
                       "запчаст","комплект навес"
                     ))
-                    if not machine or excluded:
+                    if not machine or is_accessory:
                         continue
                     # 21vek broadens search results after the most relevant items.
                     # Keep each ranking contour pure before opening product cards.
@@ -4747,16 +4918,16 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                 if scope.get("profile_key")=="vibratory_plate":
                     vn=norm(name)
                     plate_class=("виброплит" in vn)
-                    excluded=any(x in vn for x in (
+                    is_accessory=any(x in vn for x in (
                       "коврик","мат для","резинов","колеса для","колёса для",
                       "ремень для","двигатель для","запчаст","комплект для"
                     ))
-                    if not plate_class or excluded:
+                    if not plate_class or is_accessory:
                         continue
                 if scope.get("profile_key")=="compressor":
                     cn=norm(name);cu=url_key(url)
                     compressor_class=("компрессор" in cn)
-                    excluded=(
+                    is_accessory=(
                         "inflators/" in cu
                         or any(x in cn for x in (
                           "автомобильн","без акб","без аккумулятор","аккумуляторн компрессор",
@@ -4766,7 +4937,7 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                           "запчаст","пистолет","набор для"
                         ))
                     )
-                    if not compressor_class or excluded:
+                    if not compressor_class or is_accessory:
                         continue
                 if scope.get("profile_key")=="circulation_pump":
                     cn=norm(name)
@@ -4805,7 +4976,7 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                   hashlib.sha1(url.encode("utf-8")).hexdigest() if url
                   else hashlib.sha1((ranked_query+"|"+name+"|"+str(page)+"|"+str(i)).encode("utf-8")).hexdigest()
                 )
-                if is_our_brand(item,name):
+                if eligibility == "own_brand":
                     own_excluded+=1
                     own_key=str(key)
                     if own_key in own_seen: continue
@@ -4816,6 +4987,9 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                       "brand":meta.get("brand") or "","model":name,"product_url":url,
                       "current_price":valid_price(meta.get("price")),"in_stock":meta.get("in_stock")
                     })
+                    continue
+                if eligibility == "excluded_brand":
+                    excluded["excluded_brand"] += 1
                     continue
                 if key in seen: continue
                 seen.add(key)
@@ -4829,6 +5003,7 @@ def discover_scope(session: requests.Session,scope: dict) -> tuple[list[dict],li
                 })
     meta={
       "raw":raw_count,"competitors":len(rows),"own_excluded":own_excluded,
+      "excluded_brands":excluded["excluded_brand"],"excluded_types":excluded["wrong_product_type"],
       "own_in_top120":len(own_rows),"search_id":sid,"effective_query":used_query,
       "effective_queries":effective_queries,"search_ids":search_ids
     }
@@ -4868,6 +5043,10 @@ def load_existing_own(scope: str) -> dict[str,dict]:
 
 
 def rules_signature_prefix(rules: list[dict]|None=None) -> str:
+    revised = [rule for rule in (rules or ()) if "tolerance" in rule]
+    if revised:
+        encoded = json.dumps(revised, ensure_ascii=False, sort_keys=True, default=str)
+        return RULESET_VERSION + "-cardattrs2-" + hashlib.sha1(encoded.encode("utf-8")).hexdigest()[:10]
     keys={str(x.get("spec_key") or "") for x in (rules or [])}
     if "welding_machine_type" in keys and "duty_cycle_pct" in keys:
         return RULESET_VERSION+"-weldinv2"
@@ -4948,12 +5127,20 @@ def rules_signature_prefix(rules: list[dict]|None=None) -> str:
     return RULESET_VERSION
 
 
+def market_timestamp(value):
+    text=str(value or "").replace("Z","+00:00")
+    text=re.sub(r"(\.\d{1,5})(?=[+-]|$)",lambda m:m.group(1).ljust(7,"0"),text)
+    if re.search(r"[+-]\d{2}$",text):
+        text+=":00"
+    return datetime.fromisoformat(text)
+
+
 def fresh_specs(row: dict|None,url: str,rules: list[dict]|None=None) -> bool:
     if not row or not row.get("specs_normalized") or not row.get("specs_fetched_at"): return False
     if str(row.get("product_url") or "")!=str(url or ""): return False
     if not str(row.get("specs_signature") or "").startswith(rules_signature_prefix(rules)+":"): return False
     try:
-        t=datetime.fromisoformat(str(row["specs_fetched_at"]).replace("Z","+00:00"))
+        t=market_timestamp(row["specs_fetched_at"])
         return datetime.now(timezone.utc)-t.astimezone(timezone.utc)<=timedelta(days=SPEC_TTL_DAYS)
     except Exception: return False
 
@@ -5451,7 +5638,7 @@ def card_data(session: requests.Session,url: str,base: dict,rules: list[dict]) -
             if candidates:specs["blade_diameter_mm"]=candidates[0]
 
     wrench_name=card.get("product_name") or base.get("model") or base.get("product_name") or ""
-    if any(r.get("spec_key")=="max_torque_nm" for r in rules):
+    if {"max_torque_nm","drive_size_in"}.issubset({r.get("spec_key") for r in rules}):
         wn=norm(wrench_name)
         if "гайковерт" in wn and not specs.get("device_type"):specs["device_type"]="гайковерт"
         if not specs.get("wrench_type"):
@@ -5469,7 +5656,9 @@ def card_data(session: requests.Session,url: str,base: dict,rules: list[dict]) -
             vm=re.search(r"\b(10[.,]8|12|18|20|24|36|40|48|60|80)\s*(?:в|v)\b",str(wrench_name).lower(),re.I)
             if vm:specs["battery_voltage_v"]=float(vm.group(1).replace(",","."))
         if specs.get("drive_size_in") is None:
-            dm=re.search(r"(?:квадрат|square|hex|шестигранник)?\s*(1\s*/\s*4|3\s*/\s*8|1\s*/\s*2|3\s*/\s*4|1)\s*(?:[\"″]|дюйм)?",str(wrench_name).lower(),re.I)
+            dm=re.search(r"(?:квадрат|square|hex|шестигранник)\s*(1\s*/\s*4|3\s*/\s*8|1\s*/\s*2|3\s*/\s*4|1)(?![\d/])",str(wrench_name),re.I)
+            if dm is None:
+                dm=re.search(r"(?<![\d/])(1\s*/\s*4|3\s*/\s*8|1\s*/\s*2|3\s*/\s*4|1)\s*(?:[\"″]|дюйм)",str(wrench_name),re.I)
             if dm:
                 token=dm.group(1).replace(" ","")
                 if "/" in token:
@@ -5563,6 +5752,12 @@ def card_data(session: requests.Session,url: str,base: dict,rules: list[dict]) -
     if any(r.get("spec_key")=="voltage_v" for r in rules) and specs.get("voltage_v") is None:
         vm=re.search(r"\b(220|230|380|400)\s*(?:в|v)\b",str(gun_name).lower(),re.I)
         if vm: specs["voltage_v"]=float(vm.group(1))
+    comparison_profile = next((rule["comparison_profile"] for rule in rules if "comparison_profile" in rule), None)
+    if comparison_profile:
+        specs = verified_specs({
+            "model": card.get("product_name") or base.get("model") or base.get("product_name"),
+            "specs_raw": raw, "specs_normalized": specs,
+        }, rules, comparison_profile)
     return {
       "brand":extra.get("brand") or base.get("brand") or "",
       "model":card.get("product_name") or base.get("model") or base.get("product_name") or "",
@@ -7870,6 +8065,33 @@ def given(specs: dict, key: str) -> bool:
     return specs.get(key) not in (None, "", [], {})
 
 
+_LABEL_UNIT=re.compile(r"[,;(]\s*(квт|вт|ква|ва|в|а|мм|см|м|кг|л|л\.\s*с\.|см[³3]|м[³3]/ч|об/мин|шт|%|гц|бар|мпа)\s*\)?$",re.I)
+
+
+def spec_entry_key(aliases,entry):
+    label=str(entry.get("label") or "")
+    key=aliases.get(norm(label)) or aliases.get(norm(_LABEL_UNIT.sub("",label))) or entry.get("key")
+    if not key and "max_welding_current_a" in aliases.values() and welding_process_tokens(label):
+        phrase=norm(label)
+        if "ток" in phrase and not any(word in phrase for word in ("потреблен","потребляем","холост")):
+            return "max_welding_current_a"
+        if "мощност" in phrase and "потреб" in phrase:
+            return "input_power_w"
+        if "диаметр" in phrase and "проволок" in phrase:
+            return "wire_diameter_mm"
+        if "диаметр" in phrase and "электрод" in phrase:
+            return "max_electrode_diameter_mm"
+    return key
+
+
+def spec_entry_value(entry):
+    value=entry.get("value")
+    suffix=_LABEL_UNIT.search(str(entry.get("label") or ""))
+    if suffix and re.fullmatch(r"\s*\d+(?:[.,]\d+)?\s*",str(value)):
+        return str(value)+" "+suffix.group(1)
+    return value
+
+
 def numeric_spec(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
@@ -7888,6 +8110,8 @@ def technical_limits(ours: dict, competitor: dict, rules: list[dict], profile: s
     for rule in rules:
         key = rule["spec_key"]
         if not (key in fields or (rule.get("critical") and rule.get("direction") not in ("boolean", "categorical"))):
+            continue
+        if profile == "generator" and key in ("rated_power_w", "peak_power_w"):
             continue
         if key in ("flow_rate_lmin", "flow_rate_m3h") and profile == "compressor":
             continue  # Compressor inlet and outlet figures are handled by the existing basis-aware comparison.
@@ -7963,28 +8187,595 @@ def grade_pair(score: float, ours: dict, competitor: dict, rules: list[dict], pr
     return grade, incomplete
 
 
+def verified_specs(row: dict, rules: list[dict], profile: str) -> dict:
+    specs = comparison_specs(row.get("specs_normalized") or {}, profile)
+    if profile not in PROFILE_KEYS:
+        return specs
+    all_raw = row.get("specs_raw") or []
+    foreign = [
+        entry for entry in all_raw
+        if entry.get("source") == "next_data" and re.match(
+            r"^fd\.(?:models|modificators|modifications|relatedProducts)(?:\.|\[|$)",
+            str(entry.get("path") or ""),
+        )
+    ]
+    raw = [entry for entry in all_raw if entry not in foreign]
+    # A cached field derived from another variant must be re-established from
+    # the current card or from independently verified model-specific evidence.
+    for entry in foreign:
+        specs.pop(entry.get("key"), None)
+    if numeric_spec(specs.get("battery_capacity_ah")) is not None and specs["battery_capacity_ah"] < .1:
+        specs.pop("battery_capacity_ah")
+    aliases = alias_map(rules)
+    override_keys={spec_entry_key(aliases,entry) for entry in raw if entry.get("verified_override")}
+    if "outlet_types" in override_keys:
+        override_keys.add("outlet_count")
+    if override_keys:
+        raw=[entry for entry in raw if spec_entry_key(aliases,entry) not in override_keys or entry.get("verified_override")]
+        for key in override_keys:
+            specs.pop(key,None)
+    definitions = {rule["spec_key"]: rule for rule in rules}
+    title = row.get("model") or row.get("product_name") or ""
+    title_normalized = norm(title)
+    measurements = defaultdict(list)
+    sockets = {}
+    for entry in raw:
+        label, value = entry.get("label") or "", spec_entry_value(entry)
+        label_key = norm(label)
+        key = spec_entry_key(aliases,entry)
+        if value in (None, ""):
+            continue
+        if key in definitions:
+            rule = definitions[key]
+            if key == "washstand_body_material" and any(term in label_key for term in ("корпус", "тумб", "каркас")):
+                candidate = washstand_body_material_family(str(value) + " (корпус)") or None
+            elif key in EXTENDED_VALUE_KEYS:
+                candidate = extra_value(key, value, rule)
+            else:
+                candidate = extra_value(key, value, rule) if rule.get("unit") else None
+                if candidate is None:
+                    candidate = normalize_value(key, value)
+            if key == "battery_capacity_ah" and isinstance(candidate, (int, float)) and candidate < .1:
+                candidate = None
+            if key in ("airflow_m3h","air_speed_ms") and extra_value(key,value,rule) is None:
+                specs.pop(key,None)
+                candidate=None
+            if profile=="leaf_blower" and key=="airflow_m3h" and candidate is not None and candidate>10000:
+                # The published unit is inconsistent for this portable tool;
+                # establish the value from the actual model's documentation.
+                specs.pop(key,None)
+                candidate=None
+            if profile=="leaf_blower" and key=="construction" and candidate is not None:
+                family=leaf_blower_construction_family(candidate)
+                if family not in ("backpack","handheld","wheeled"):
+                    specs.pop(key,None)
+                    candidate=None
+            if candidate is not None:
+                measurements[key].append(candidate)
+                if not given(specs,key):
+                    specs[key]=candidate
+        if profile == "generator":
+            if label_key=="тип":
+                fuel=canonical_category("generator_fuel",value)
+                if fuel:
+                    specs.setdefault("generator_fuel",fuel)
+            if "розет" in label_key:
+                voltage=re.search(r"\b(220|230|380|400)\s*[вv]\b",str(label),re.I)
+                quantities=re.findall(r"\b(\d+)\s*[xх×]\s*(\d+)\s*[аa]\b", str(value), re.I)
+                if voltage:
+                    standard="230" if voltage.group(1) in ("220","230") else "400"
+                    for quantity,current in quantities:
+                        sockets[standard+"/"+current]=int(quantity)
+            if label_key in ("запуск","тип стартера"):
+                if any(option in norm(value) for option in ("электр", "электростартер")):
+                    specs["electric_start"] = True
+                elif norm(value) in {"ручной", "ручная"}:
+                    specs["electric_start"] = False
+        if profile == "pressure_washer":
+            if label_key == "конструктивные особенности" and any(
+                fragment in norm(value) for fragment in ("катушка для шланга", "барабан для шланга")
+            ):
+                specs["reel_present"] = True
+            if label_key == "забор воды" and any(fragment in norm(value) for fragment in ("бочк", "емкост", "резервуар")):
+                specs["water_intake"] = True
+    if sockets:
+        specs["outlet_types"] = "+".join(sorted(sockets))
+        specs["outlet_count"] = sum(sockets.values())
+        if specs.get("generator_voltage_class")=="1p" and any(key.startswith("400/") for key in sockets):
+            specs.pop("outlet_types",None)
+            specs.pop("outlet_count",None)
+            specs["_outlet_voltage_conflict"]=True
+    if profile == "voltage_stabilizer":
+        supplied=[entry for entry in raw if spec_entry_key(aliases,entry)=="nominal_input_v"]
+        if supplied:
+            readings={extra_value("nominal_input_v",spec_entry_value(entry),definitions["nominal_input_v"]) for entry in supplied}
+            readings.discard(None)
+            specs.pop("nominal_input_v",None)
+            if len(readings)==1:
+                specs["nominal_input_v"]=next(iter(readings))
+            for entry in supplied:
+                if extra_value("nominal_input_v",spec_entry_value(entry),definitions["nominal_input_v"]) is None:
+                    specs["input_voltage_range"]=str(entry["value"])
+    if profile in ("leaf_blower", "sprayer", "battery_pruner", "jigsaw"):
+        source = power_source(specs.get("power_source")) or power_source(title)
+        if source:
+            specs["power_source"] = source
+    if profile == "leaf_blower" and "воздуходув" in title_normalized:
+        specs.setdefault("device_type", "воздуходувка")
+        if norm(specs.get("construction")) in ("двигателя","двигатель"):
+            specs.pop("construction",None)
+        if measurements["construction"]:
+            constructions={leaf_blower_construction_family(value) for value in measurements["construction"]}
+            if len(constructions)==1:
+                specs["construction"]=measurements["construction"][0]
+        if specs.get("power_source")=="gasoline" and given(specs,"motor_power_w"):
+            specs.setdefault("fuel_power_w",specs["motor_power_w"])
+    for key in ("display_present","air_speed_ms","airflow_m3h","auto_start","avr_present"):
+        if measurements[key]:
+            readings=set(measurements[key])
+            if len(readings)==1:
+                specs[key]=next(iter(readings))
+            else:
+                specs.pop(key,None)
+    if profile == "sprayer" and "опрыскив" in title_normalized:
+        specs.setdefault("device_type", "опрыскиватель")
+        specs.setdefault("carry_type", next(
+            (kind for fragment, kind in (("ранцев", "ранцевый"), ("плечев", "плечевой"), ("колес", "колесный"))
+             if fragment in title_normalized), None,
+        ))
+    if profile == "battery_pruner" and "секатор" in title_normalized:
+        # The card's tool field can contain only the power type ("аккумуляторный").
+        # The verified product name classifies this as a pruner, not as a power source.
+        if eligible_product(profile, row):
+            specs["device_type"] = "секатор"
+            specs["tool_type"] = "секатор"
+    if profile == "earth_auger" and earth_auger_device_family(title) == "earth_auger":
+        specs.setdefault("device_type", "мотобур")
+        if "без шнека" in title_normalized or "без бура" in title_normalized:
+            specs["auger_included"] = False
+        elif "со шнеком" in title_normalized or "в комплекте шнек" in title_normalized:
+            specs["auger_included"] = True
+    if profile in ("cordless_screwdriver", "battery_pruner"):
+        if re.search(r"\bбез (?:акб|аккумулятор\w*)\b", title_normalized):
+            specs["battery_count"] = 0
+        elif (match := re.search(r"\b(\d+)\s*(?:мя\s+)?(?:акб|аккумулятор\w*)\b", title_normalized)):
+            specs["battery_count"] = int(match.group(1))
+        if "без кейс" in title_normalized:
+            specs["case_present"] = False
+        elif "в кейсе" in title_normalized or "кейс в комплекте" in title_normalized:
+            specs["case_present"] = True
+    if profile == "impact_drill" and impact_drill_device_family(title) in ("drill", "impact_drill"):
+        if impact_drill_device_family(title) == "impact_drill":
+            specs.setdefault("impact_present", True)
+        if specs.get("impact_present") is True:
+            specs["device_type"] = "ударная дрель"
+    if profile == "cordless_screwdriver" and "шуруповерт" in title_normalized:
+        specs.setdefault("device_type", "шуруповерт")
+    if profile == "jigsaw" and "лобзик" in title_normalized:
+        specs.setdefault("device_type", "лобзик")
+    if profile == "paint_sprayer":
+        specs.setdefault("device_type", paint_sprayer_device_family(title) or None)
+        source = power_source(specs.get("power_source")) or power_source(title)
+        if source == "battery" or given(specs, "power_source"):
+            specs["power_source"] = source or None
+        elif any(term in title_normalized for term in ("сетевой", "от сети", "220 в", "230 в")):
+            specs["power_source"] = "mains"
+    if profile in ("drainage_pump", "borehole_pump", "fecal_pump", "motor_pump"):
+        if not specs.get("water_type"):
+            specs["water_type"] = surface_pump_water_family(title) or None
+    if profile == "generator":
+        for key in ("generator_type", "generator_fuel"):
+            if not given(specs,key):
+                candidate=canonical_category(key,title)
+                if candidate is not None:
+                    specs[key]=candidate
+        rated,peak=(numeric_spec(specs.get(key)) for key in ("rated_power_w","peak_power_w"))
+        if rated is not None and peak is not None and rated>peak:
+            specs.pop("rated_power_w",None)
+            specs.pop("peak_power_w",None)
+            specs["_power_order_conflict"]=True
+    if profile == "agricultural_machine" and raw:
+        for entry in raw:
+            if "передач" not in norm(entry.get("label")):
+                continue
+            text=str(entry.get("value") or "")
+            directions={"gears_forward":r"впер[её]д|forward","gears_reverse":r"назад|reverse"}
+            for key, direction in directions.items():
+                values=set(re.findall(r"(\d+)\s*(?:"+direction+")",text,re.I))
+                if len(values)>1:
+                    specs.pop(key,None)
+        specs=agri_enrich_specs(title,raw,specs)
+    if profile == "washstand":
+        specs.setdefault("washstand_class", washstand_class_from_name(title) or None)
+    if profile == "scarifier":
+        source = power_source(specs.get("engine_type")) or power_source(title)
+        if source:
+            specs["engine_type"] = source
+    if profile == "gas_mower" and "несамоход" in title_normalized:
+        specs["self_propelled"] = False
+    elif profile == "gas_mower" and "самоход" in title_normalized:
+        specs["self_propelled"] = True
+
+    if profile == "compressor":
+        confirmed_peak = [
+            entry for entry in raw if entry.get("key") == "pressure_bar"
+            and any(marker in norm(entry.get("label")) for marker in ("максим", "макс "))
+        ]
+        if raw and not confirmed_peak:
+            specs.pop("pressure_bar", None)
+        elif confirmed_peak:
+            specs["pressure_bar"] = normalize_value("pressure_bar", confirmed_peak[0]["value"])
+
+    if profile in ("gas_trimmer", "gas_mower", "vibratory_plate", "electric_trimmer", "electric_mower"):
+        for key in ("motor_power_w",):
+            readings = measurements[key]
+            if readings and max(readings) > min(readings) * 1.09:
+                specs.pop(key, None)
+                specs["_confirmed_power_conflict"] = True
+            elif readings:
+                explicit_watts = [
+                    value for entry, value in (
+                        (entry, extra_value(key, entry.get("value"), definitions[key])) for entry in raw
+                        if (aliases.get(norm(entry.get("label"))) or entry.get("key")) == key
+                    )
+                    if value is not None and re.search(r"(?<![а-яa-z])(?:к?вт|kw|w)\b", str(entry.get("value")), re.I)
+                ]
+                if explicit_watts:
+                    specs[key] = explicit_watts[0]
+
+    if profile in ("welding_inverter", "welding_semi_auto"):
+        mode = "mma" if profile == "welding_inverter" else "mig_mag"
+        processes = welding_process_tokens(specs.get("welding_processes"))
+        scoped_keys = {"max_welding_current_a", "max_electrode_diameter_mm", "input_power_w"}
+        if mode == "mma":
+            scoped_keys |= {"duty_cycle_pct", "duty_cycle_current_a", "duty_temperature_c"}
+        else:
+            scoped_keys |= {"wire_diameter_mm", "max_spool_weight_kg"}
+        always_scoped = {
+            "wire_diameter_mm", "max_spool_weight_kg",
+        } if mode == "mig_mag" else {"max_electrode_diameter_mm"}
+        for key in scoped_keys:
+            evidence = []
+            for entry in raw:
+                label = str(entry.get("label") or "")
+                entry_mode = welding_process_tokens(label + " " + str(entry.get("path") or ""))
+                labelled_key=spec_entry_key(aliases,entry)
+                if key=="wire_diameter_mm" and labelled_key=="max_electrode_diameter_mm" and entry_mode=={mode}:
+                    labelled_key=key
+                if labelled_key!=key:
+                    continue
+                single_mode = processes == {mode}
+                if entry_mode == {mode} or (not entry_mode and (single_mode or key in always_scoped)):
+                    value = normalize_value(key, spec_entry_value(entry))
+                    if value is not None:
+                        evidence.append(value)
+            if evidence and all(value == evidence[0] for value in evidence):
+                specs[key] = evidence[0]
+            else:
+                specs.pop(key, None)
+        if mode == "mma" and not all(given(specs, key) for key in ("duty_cycle_current_a", "duty_temperature_c")):
+            specs.pop("duty_cycle_pct", None)
+    return specs
+
+
+def load_own_document_index():
+    path=Path(__file__).with_name("triovist_21vek_verified_own_documents.json")
+    if not path.exists():
+        return {}
+    return {entry["sku"]:entry for entry in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def load_competitor_document_index():
+    path=Path(__file__).with_name("triovist_21vek_verified_competitor_documents.json")
+    if not path.exists():
+        return {}
+    return {url_key(entry["product_url"]):entry for entry in json.loads(path.read_text(encoding="utf-8"))}
+
+
+def own_document_for(index, sku, profile, name):
+    entry=index.get(sku)
+    if entry and entry["profile_key"]==profile and norm(entry["model"])==norm(name):
+        return entry
+    return None
+
+
+def apply_own_document(row, rules, profile, document):
+    if not document:
+        return row
+    if row.get("product_url") and document.get("source_incompatible_with_card"):
+        row["error_text"]=document["source_incompatible_with_card"]
+        return row
+    aliases=alias_map(rules)
+    conflicts=document.get("source_conflicts") or {}
+    raw=[dict(entry,verified_override=True) if spec_entry_key(aliases,entry) in conflicts else entry
+         for entry in document["specs_raw"] if str(entry.get("source","")).startswith("https://")]
+    if not raw:
+        return row
+    established=verified_specs(row,rules,profile) if row.get("product_url") else {}
+    candidate=verified_specs({"product_name":document["model"],"specs_raw":raw},rules,profile)
+    applicable=[entry for entry in raw if (key:=spec_entry_key(aliases,entry))
+                and (entry.get("verified_override") or (given(candidate,key) and not given(established,key)))]
+    if not row.get("product_url"):
+        # No retailer card: the manufacturer observations stand on their own.
+        row.update(specs_raw=raw,specs_normalized=candidate,error_text=None,current_price=None,
+                   specs_fetched_at=document.get("observed_at"),
+                   specs_signature=rules_signature_prefix(rules)+":manufacturer")
+    elif applicable:
+        observations=list(row.get("specs_raw") or [])
+        observations.extend(entry for entry in applicable if entry not in observations)
+        row["specs_raw"]=observations
+        row["specs_normalized"]=verified_specs(row,rules,profile)
+    return row
+
+
+def verified_category(profile, key, value):
+    common = {
+        "chuck_type": rotary_hammer_chuck_family,
+        "operating_principle": borehole_pump_principle_family,
+        "compressor_type": compressor_type_family,
+        "compressor_engine_type": compressor_engine_family,
+        "compressor_drive_type": compressor_drive_family,
+        "compressor_lubrication": compressor_lubrication_family,
+        "agri_machine_type": agri_machine_type_family,
+        "agri_power_source": agri_power_source_family,
+        "welding_processes": lambda x: (
+            ("mig_mag" if "mig_mag" in welding_process_tokens(x) else "")
+            if profile == "welding_semi_auto" else ("mma" if "mma" in welding_process_tokens(x) else "")
+        ),
+        "power_source": power_source,
+        "motor_type": impact_wrench_motor_family,
+        "carry_type": sprayer_carry_family,
+        "tank_position": paint_sprayer_tank_family,
+        "water_type": surface_pump_water_family,
+        "functions": lambda x: tuple(sorted(leaf_blower_function_tokens(x))),
+        "crown_material": concrete_mixer_crown_family,
+        "washstand_body_material": washstand_body_material_family,
+        "welding_machine_type": welding_machine_family,
+    }
+    devices = {
+        "leaf_blower": leaf_blower_device_family, "sprayer": sprayer_device_family,
+        "battery_pruner": battery_pruner_device_family, "earth_auger": earth_auger_device_family,
+        "impact_drill": impact_drill_device_family, "cordless_screwdriver": screwdriver_device_family,
+        "paint_sprayer": paint_sprayer_device_family, "jigsaw": jigsaw_device_family,
+    }
+    category_parser = common.get(key)
+    if key == "device_type":
+        category_parser = devices.get(profile)
+    if key == "tool_type" and profile == "battery_pruner":
+        category_parser = battery_pruner_tool_family
+    if key=="construction" and profile=="leaf_blower":
+        category_parser=leaf_blower_construction_family
+    if category_parser:
+        return category_parser(value)
+    # The canonical generator fields already contain normalized identifiers.
+    return norm(value)
+
+
+def price_range(our_price, competitor_price):
+    own = valid_price(our_price)
+    other = valid_price(competitor_price)
+    if own is None or other is None:
+        return None
+    own_dec, other_dec = Decimal(str(own)), Decimal(str(other))
+    return own_dec * Decimal(".85") <= other_dec <= own_dec * Decimal("1.15")
+
+
+EXACT_PAIR_FIELDS = {
+    "generator": ("generator_type", "generator_fuel", "generator_voltage_class", "outlet_types"),
+    "voltage_stabilizer": ("stabilizer_type",),
+    "gas_mower": ("self_propelled",),
+    "scarifier": ("engine_type",),
+    "pressure_washer": ("washer_class",),
+    "impact_drill": ("device_type", "impact_present"),
+    "cordless_screwdriver": ("device_type", "battery_count"),
+    "paint_sprayer": ("device_type", "power_source"),
+    "jigsaw": ("device_type", "power_source"),
+    "rotary_hammer": ("chuck_type",),
+    "compressor": ("compressor_type", "compressor_engine_type", "compressor_lubrication", "compressor_voltage_v"),
+    "washstand": ("washstand_class",),
+    "vibratory_plate": ("reverse_present",),
+    "agricultural_machine": ("agri_machine_type", "agri_power_source"),
+    "welding_inverter": ("welding_machine_type",),
+    "borehole_pump": ("operating_principle",),
+    "battery_pruner": ("device_type", "power_source", "tool_type"),
+    "leaf_blower": ("device_type", "power_source"),
+    "earth_auger": ("device_type", "engine_type", "shaft_diameter_mm"),
+    "sprayer": ("device_type", "power_source", "carry_type", "tank_capacity_l"),
+}
+
+
+def verified_pair(profile, ours, competitor, rules, our_price, competitor_price, *, enforce_price=True):
+    rules=pair_applicable_rules(profile,ours,competitor,rules)
+    limit, reasons, variation = technical_limits(ours, competitor, rules, profile)
+    required = {rule["spec_key"] for rule in rules if rule.get("critical")}
+    fields = {rule["spec_key"]: rule for rule in rules}
+    incomplete = False
+    for key in required | set(EXACT_PAIR_FIELDS.get(profile, ())):
+        rule = fields.get(key, {})
+        pair = (ours.get(key), competitor.get(key))
+        if rule.get("direction") == "categorical":
+            pair = tuple(verified_category(profile, key, value) for value in pair)
+        if any(value is None or value == "" for value in pair):
+            incomplete |= key in required
+        elif key in EXACT_PAIR_FIELDS.get(profile, ()) and pair[0] != pair[1]:
+            return "no_direct", False, [f'Несовместимо: {rule.get("label", key)}.'], 1.0
+
+    if profile == "generator":
+        for key in ("rated_power_w", "peak_power_w"):
+            pair = tuple(numeric_spec(spec.get(key)) for spec in (ours, competitor))
+            if all(value is not None for value in pair) and abs(pair[0] - pair[1]) > 200:
+                return "no_direct", False, [f'Разница больше 200 Вт: {fields[key]["label"]}.'], 1.0
+            if all(value is not None for value in pair):
+                # The explicitly approved absolute tolerance takes precedence.
+                variation = max(variation, abs(pair[0] - pair[1]) / 200)
+    if profile=="agricultural_machine" and all(agri_machine_type_family(row.get("agri_machine_type"))=="motoblock" for row in (ours,competitor)):
+        if not all(given(row,"pto_present") for row in (ours,competitor)):
+            incomplete=True
+        elif ours["pto_present"]!=competitor["pto_present"]:
+            return "no_direct",False,["Разная конструкция вала отбора мощности."],1.0
+    if profile == "cordless_screwdriver" and enforce_price:
+        price_match = price_range(our_price, competitor_price)
+        if price_match is False:
+            return "no_direct", True, ["Цена конкурента за пределами 85–115% цены нашего SKU."], 1.0
+        if price_match is None:
+            return "no_direct", True, ["Ценовое соответствие не подтверждено."], 1.0
+    if profile == "welding_inverter" or profile == "welding_semi_auto":
+        mode = "mma" if profile == "welding_inverter" else "mig_mag"
+        for specs in (ours, competitor):
+            modes = welding_process_tokens(specs.get("welding_processes"))
+            if modes and mode not in modes:
+                return "no_direct", False, ["Режим сварки отличается."], 1.0
+            incomplete |= not modes
+    if profile == "vibratory_plate":
+        incomplete |= vibratory_plate_required_missing(ours, competitor) or any(
+            row.get("_confirmed_power_conflict") for row in (ours, competitor)
+        )
+        weight = [numeric_spec(spec.get("weight_kg")) for spec in (ours, competitor)]
+        if all(value is not None and value > 0 for value in weight):
+            delta = abs(weight[0] - weight[1]) / max(weight)
+            if delta > .40:
+                return "no_direct", False, ["Разные весовые классы виброплиты."], delta
+    if profile in ("battery_pruner", "cordless_screwdriver"):
+        voltage_key = "voltage_v" if profile == "battery_pruner" else "battery_voltage_v"
+        voltage = [battery_pruner_voltage_class(spec.get(voltage_key)) for spec in (ours, competitor)]
+        if all(voltage) and voltage[0] != voltage[1]:
+            return "no_direct", False, ["Разные классы напряжения аккумулятора."], 1.0
+    if profile == "rotary_hammer" and all(given(row, "tool_class") for row in (ours, competitor)):
+        if ours["tool_class"] != competitor["tool_class"] and limit in ("direct", "close"):
+            limit = "conditional"
+    secondary = {"grain_crusher": "grain_crusher_body_form", "washstand": "washstand_body_material"}.get(profile)
+    if secondary and not all(given(row, secondary) for row in (ours, competitor)):
+        if GRADE_ORDER[limit] > GRADE_ORDER["conditional"]:
+            limit = "conditional"
+        reasons.append(f'Нужно уточнить характеристику «{fields[secondary]["label"]}»')
+    if profile == "compressor":
+        incomplete |= compressor_flow_basis_pair(ours, competitor) is None
+    if profile in ("gas_trimmer", "gas_mower", "electric_trimmer", "electric_mower"):
+        incomplete |= any(row.get("_confirmed_power_conflict") for row in (ours, competitor))
+    return limit, incomplete, reasons, variation
+
+
+def adjusted_pair_specs(profile, ours, competitor):
+    left, right = ours.copy(), competitor.copy()
+    if profile == "compressor":
+        same_basis = compressor_flow_basis_pair(left, right)
+        if same_basis:
+            left["flow_rate_lmin"], right["flow_rate_lmin"], _ = same_basis
+        else:
+            left.pop("flow_rate_lmin", None)
+            right.pop("flow_rate_lmin", None)
+    if profile in ("welding_inverter", "welding_semi_auto"):
+        currents = [numeric_spec(spec.get("duty_cycle_current_a")) for spec in (left, right)]
+        temperatures = [numeric_spec(spec.get("duty_temperature_c")) for spec in (left, right)]
+        same_current = all(currents) and abs(currents[0] - currents[1]) <= max(currents) * .05
+        same_temperature = all(value is not None for value in temperatures) and abs(temperatures[0] - temperatures[1]) <= 1
+        if not (same_current and same_temperature):
+            left.pop("duty_cycle_pct", None)
+            right.pop("duty_cycle_pct", None)
+    return left, right
+
+
 def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict], own_rows: list[dict],
-                         expected_skus: set[str], observed: str) -> tuple[list[dict], list[dict], dict]:
+                         expected_skus: set[str], observed: str, *, sku_diagnostics=None,
+                         sku_rejections=None) -> tuple[list[dict], list[dict], dict]:
     scope_id, profile = scope["scope_key"], scope["profile_key"]
-    candidates = [x for x in own_rows if x["sku"] in expected_skus and x.get("specs_normalized")]
-    covered_skus = {x["sku"] for x in candidates}
-    matrix_checked = bool(expected_skus) and covered_skus == expected_skus
+    candidates = []
+    for row in own_rows:
+        if row["sku"] in expected_skus and (row.get("specs_normalized") or row.get("specs_raw")):
+            if profile == "generator" and not eligible_product(profile, row):
+                continue
+            candidates.append((row, verified_specs(row, rules, profile)))
+    candidates = [(row, specs) for row, specs in candidates if specs]
+    covered_skus = {row["sku"] for row, _ in candidates}
+    matrix_checked = bool(expected_skus) and covered_skus == expected_skus and scope.get("collection_complete", True)
     analyses, gaps = [], []
     audit = {
         "own_skus": len(expected_skus), "own_with_specs": len(covered_skus),
         "competitor_cards": len(competitors), "pairs_compared": 0, "confirmed_matches": 0,
         "insufficient_products": 0, "conditional_alternatives": 0, "confirmed_gaps": 0,
+        "excluded_brand": 0, "excluded_type": 0, "excluded_ours": 0, "duplicate_cards": 0,
+        "price_unconfirmed": 0, "price_outside": 0, "direct_matches": 0, "close_matches": 0,
     }
     threshold = 60 if profile in ("convector", "chainsaw_gas", "infrared_heater") else 55
+    seen_cards = set()
+    published_pairs = set()
+    preferred = {}
     for product in competitors:
-        competitor = comparison_specs(product.get("specs_normalized") or {},profile)
+        exclusion = competitor_exclusion(profile, product)
+        if exclusion:
+            name = {"own_brand": "excluded_ours", "excluded_brand": "excluded_brand",
+                    "wrong_product_type": "excluded_type"}[exclusion]
+            audit[name] += 1
+            continue
+        card_key = url_key(product.get("product_url")) or product["product_key"]
+        if card_key in seen_cards:
+            audit["duplicate_cards"] += 1
+            continue
+        seen_cards.add(card_key)
+        competitor = verified_specs(product, rules, profile)
         scored = []
+        unavailable_price = False
+        dissimilar_price = False
         if competitor:
-            for ours in candidates:
-                own_specs = comparison_specs(ours["specs_normalized"],profile)
-                score = similarity(own_specs, competitor, rules, profile)
-                grade, incomplete = grade_pair(score, own_specs, competitor, rules, profile)
-                limit, reasons, variation = technical_limits(own_specs, competitor, rules, profile)
+            for ours, expected in candidates:
+                own_specs, compared_specs = adjusted_pair_specs(profile, expected, competitor)
+                diagnostic = None
+                if profile in PROFILE_KEYS:
+                    own_price = valid_price(ours.get("current_price")) if ours.get("product_url") else None
+                    other_price = valid_price(product.get("current_price"))
+                    score, possible_score = evidence_bounds(
+                        profile, own_specs, compared_specs, rules,
+                        lambda key, value: verified_category(profile, key, value),
+                    )
+                    grade = analog_grade(score, profile)
+                    limit, incomplete, reasons, variation = verified_pair(
+                        profile, own_specs, compared_specs, rules, own_price, other_price, enforce_price=False
+                    )
+                    if limit != "no_direct" and score < threshold <= possible_score:
+                        incomplete = True
+                    technical_grade=min((grade,limit),key=lambda value:GRADE_ORDER[value])
+                    source_error = bool(ours.get("error_text")) or bool(product.get("error_text"))
+                    if limit == "no_direct" and not source_error:
+                        diagnostic = "technical_conflict"
+                    elif incomplete or source_error:
+                        diagnostic = "technical_unconfirmed"
+                    elif score < threshold:
+                        diagnostic = "technical_low_score"
+                    else:
+                        diagnostic = "technical_eligible"
+                    if profile == "cordless_screwdriver" and diagnostic != "technical_conflict":
+                        price_match = price_range(own_price, other_price)
+                        unavailable_price |= price_match is None
+                        dissimilar_price |= price_match is False
+                        if price_match is not True:
+                            if diagnostic == "technical_eligible":
+                                diagnostic = "price_unconfirmed" if price_match is None else "price_outside"
+                            limit, incomplete, reasons, variation = verified_pair(
+                                profile, own_specs, compared_specs, rules, own_price, other_price,
+                            )
+                    if sku_diagnostics is not None:
+                        results = sku_diagnostics.setdefault(ours["sku"], {})
+                        results[diagnostic] = results.get(diagnostic, 0) + 1
+                    if sku_rejections is not None and diagnostic != "technical_eligible":
+                        examples = sku_rejections.setdefault(ours["sku"], {})
+                        current = examples.get(diagnostic)
+                        if current is None or score > current["score"]:
+                            applicable=pair_applicable_rules(profile,own_specs,compared_specs,rules)
+                            weights=pair_weights(profile,own_specs,compared_specs,rules)
+                            missing = [rule["label"] for rule in applicable
+                                       if (rule["spec_key"] in weights or rule.get("critical"))
+                                       and (not given(own_specs, rule["spec_key"]) or
+                                            not given(compared_specs, rule["spec_key"]))]
+                            examples[diagnostic] = {
+                                "url": product.get("product_url"), "model": product.get("model"),
+                                "score": score, "possible_score": possible_score,
+                                "technical_grade": technical_grade,
+                                "reasons": reasons, "missing": missing if diagnostic == "technical_unconfirmed" else [],
+                            }
+                else:
+                    score = similarity(own_specs, compared_specs, rules, profile)
+                    grade, incomplete = grade_pair(score, own_specs, compared_specs, rules, profile)
+                    limit, reasons, variation = technical_limits(own_specs, compared_specs, rules, profile)
                 incomplete = incomplete or bool(ours.get("error_text")) or bool(product.get("error_text"))
                 if GRADE_ORDER[limit]<GRADE_ORDER[grade]:
                     grade=limit
@@ -7997,12 +8788,21 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
                     score = min(score, 89.0 if special_scale else 84.0)
                 elif limit == "no_direct":
                     score = 0.0
-                scored.append((score, grade, incomplete, variation, ours, own_specs, reasons))
+                scored.append((score, grade, incomplete, variation, ours, own_specs, compared_specs, reasons))
+        elif sku_diagnostics is not None and profile in PROFILE_KEYS:
+            for ours, _ in candidates:
+                results = sku_diagnostics.setdefault(ours["sku"], {})
+                results["technical_unconfirmed"] = results.get("technical_unconfirmed", 0) + 1
+        if unavailable_price:
+            audit["price_unconfirmed"] += 1
+        if dissimilar_price:
+            audit["price_outside"] += 1
         audit["pairs_compared"] += len(scored)
         scored.sort(key=lambda pair: (pair[2], -GRADE_ORDER[pair[1]], -pair[0], pair[3], pair[4]["sku"]))
         eligible = [pair for pair in scored if pair[0] >= threshold and pair[1] != "no_direct"]
         best = max((x[0] for x in scored), default=0.0)
-        if not eligible and matrix_checked and scored and not any(x[2] for x in scored):
+        commercial_block = unavailable_price or dissimilar_price
+        if not eligible and not commercial_block and matrix_checked and scored and not any(x[2] for x in scored):
             gaps.append({"scope_key":scope_id,"product_key":product["product_key"],"best_similarity":round(best,2),
                          "reason":"Проверены все SKU подгруппы. Подходящей пары по ключевым характеристикам нет.",
                          "computed_at":observed})
@@ -8014,40 +8814,64 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
             audit["conditional_alternatives"] += 1
         else:
             audit["confirmed_matches"] += 1
-        for index, (score, grade, incomplete, _, ours, own_specs, limits) in enumerate(eligible[:3]):
-            own_price = valid_price(ours.get("current_price"))
-            competitor_price = valid_price(product.get("current_price"))
-            mrc = valid_price(ours.get("mrc_byn"))
-            mrc_diff, mrc_rate = mrc_state(own_price, mrc)
-            price_diff, price_rate = mrc_state(own_price, competitor_price)
-            rank = competitiveness(own_specs, competitor, rules, own_price, competitor_price, profile)
-            status = "ours_stronger" if rank >= 65 else ("parity" if rank >= 45 else "competitor_stronger")
-            advantages, disadvantages = compare_texts(
-                own_specs, competitor, rules, own_price, competitor_price, product.get("position"), mrc, profile
-            )
-            if incomplete:
-                disadvantages.append("Часть обязательных характеристик не подтверждена.")
-            advice = recommendation(mrc_rate, score, "data_incomplete" if incomplete else status,
-                                    own_price, competitor_price, profile)
-            if incomplete:
-                rank, status = None, "data_incomplete"
-                advice = "Предварительное сравнение. " + advice
-            elif grade == "conditional":
-                rank, status = None, "conditional_alternative"
-                advice = "Альтернатива с отличиями. Сверьте ключевые характеристики с требованиями клиента."
-            if limits:
-                advice += " " + ". ".join(limits) + "."
-            analyses.append({
-                "scope_key": scope_id, "product_key": product["product_key"], "our_sku": ours["sku"],
-                "similarity_score": round(score, 2), "analog_grade": grade, "is_primary": index == 0,
-                "competitiveness_score": rank, "status": status, "data_incomplete": incomplete,
-                "our_price": own_price, "mrc_byn": mrc, "mrc_delta_byn": mrc_diff, "mrc_delta_pct": mrc_rate,
-                "competitor_price": competitor_price, "price_delta_byn": price_diff, "price_delta_pct": price_rate,
-                "our_specs": own_specs, "competitor_specs": competitor,
-                "advantages": advantages, "disadvantages": disadvantages,
-                "recommendation": advice, "computed_at": observed,
-            })
+            audit["direct_matches" if eligible[0][1] == "direct" else "close_matches"] += 1
+        for index, pair in enumerate(eligible):
+            sku = pair[4]["sku"]
+            order = (pair[2], -GRADE_ORDER[pair[1]], -pair[0], pair[3], product.get("position") or 10**9, card_key)
+            if sku not in preferred or order < preferred[sku][0]:
+                preferred[sku] = (order, product, pair)
+            if index < 3:
+                analyses.append(analysis_record(scope_id, profile, rules, observed, product, pair, index == 0))
+                published_pairs.add((product["product_key"], sku))
+    for sku, (_, product, pair) in sorted(preferred.items()):
+        if (product["product_key"], sku) not in published_pairs:
+            analyses.append(analysis_record(scope_id, profile, rules, observed, product, pair, False))
+    audit["own_with_eligible_pair"] = len(preferred)
+    audit["eligible_competitors"] = len(seen_cards)
     return analyses, gaps, audit
+
+
+def analysis_record(scope_id, profile, rules, observed, product, pair, is_primary):
+    score, grade, incomplete, _, ours, own_specs, compared_specs, limits = pair
+    own_price = valid_price(ours.get("current_price")) if ours.get("product_url") else None
+    competitor_price = valid_price(product.get("current_price"))
+    mrc = valid_price(ours.get("mrc_byn"))
+    mrc_diff, mrc_rate = mrc_state(own_price, mrc)
+    price_diff, price_rate = mrc_state(own_price, competitor_price)
+    rank = competitiveness(own_specs, compared_specs, rules, own_price, competitor_price, profile)
+    status = "ours_stronger" if rank >= 65 else ("parity" if rank >= 45 else "competitor_stronger")
+    advantages, disadvantages = compare_texts(
+        own_specs, compared_specs, rules, own_price, competitor_price, product.get("position"), mrc, profile
+    )
+    if incomplete:
+        disadvantages.append("Часть обязательных характеристик не подтверждена.")
+    advice = recommendation(mrc_rate, score, "data_incomplete" if incomplete else status,
+                            own_price, competitor_price, profile)
+    if profile in PROFILE_KEYS and not incomplete and grade in ("direct", "close"):
+        # Similarity does not, by itself, establish which product is better.
+        rank, status = None, "parity"
+        advice = "Сопоставимость подтверждена. Сверьте отличия и комплектацию с задачей покупателя."
+    if incomplete:
+        rank, status = None, "data_incomplete"
+        advice = "Предварительное сравнение. " + advice
+    elif grade == "conditional":
+        rank, status = None, "conditional_alternative"
+        advice = "Альтернатива с отличиями. Сверьте ключевые характеристики с требованиями клиента."
+    if profile in PROFILE_KEYS and not ours.get("product_url"):
+        rank = None
+        advice += " Техническое сравнение по документации модели. Цена и позиция нашего SKU на 21vek не подтверждены."
+    if limits:
+        advice += " " + ". ".join(limits) + "."
+    return {
+        "scope_key": scope_id, "product_key": product["product_key"], "our_sku": ours["sku"],
+        "similarity_score": round(score, 2), "analog_grade": grade, "is_primary": is_primary,
+        "competitiveness_score": rank, "status": status, "data_incomplete": incomplete,
+        "our_price": own_price, "mrc_byn": mrc, "mrc_delta_byn": mrc_diff, "mrc_delta_pct": mrc_rate,
+        "competitor_price": competitor_price, "price_delta_byn": price_diff, "price_delta_pct": price_rate,
+        "our_specs": own_specs, "competitor_specs": compared_specs,
+        "advantages": advantages, "disadvantages": disadvantages,
+        "recommendation": advice, "computed_at": observed,
+    }
 
 
 def publish_comparisons(scope: str, observed: str, analyses: list[dict], gaps: list[dict]) -> None:
@@ -8059,7 +8883,9 @@ def publish_comparisons(scope: str, observed: str, analyses: list[dict], gaps: l
 
 
 def recheck_saved_market() -> None:
-    _, own_matrix, _ = load_price_scope()
+    _, own_matrix, names = load_price_scope()
+    documents=load_own_document_index()
+    competitor_documents=load_competitor_document_index()
     scopes = rest_get_all("triovist_market_scopes_v1",{
         "enabled":"eq.true","select":"scope_key,profile_key","order":"scope_key.asc",
     },page_size=100)
@@ -8069,7 +8895,7 @@ def recheck_saved_market() -> None:
     },page_size=800):
         saved_matrix[row["scope_key"]].add(row["sku"])
     own_specs = {r["sku"]:r for r in rest_get_all("triovist_market_own_specs_current_v1",{
-        "select":"sku,current_price,mrc_byn,specs_normalized,error_text","order":"sku.asc",
+        "select":"sku,product_name,product_url,current_price,mrc_byn,specs_raw,specs_normalized,error_text,observed_at","order":"sku.asc",
     },page_size=500)}
     mrc = load_mrc()
     totals = defaultdict(int)
@@ -8081,18 +8907,29 @@ def recheck_saved_market() -> None:
         if not rules:
             raise RuntimeError(f"Missing comparison rules for {key}")
         competitors = rest_get_all("triovist_market_products_current_v1",{
-            "scope_key":"eq."+key,"select":"product_key,current_price,position,specs_normalized,error_text",
+            "scope_key":"eq."+key,"select":"product_key,brand,model,product_url,current_price,position,specs_raw,specs_normalized,error_text,observed_at",
             "order":"product_key.asc",
         },page_size=500)
+        for product in competitors:
+            document=competitor_documents.get(url_key(product.get("product_url")))
+            if document and profile==document["profile_key"] and norm(product.get("model"))==norm(document["model"]):
+                apply_own_document(product,rules,profile,document)
         expected = own_matrix.get(key) or saved_matrix[key]
         rows = []
         for sku in sorted(expected):
             saved = own_specs.get(sku) or {}
             baseline = agri_own_baseline(sku) if profile == "agricultural_machine" else {}
-            if saved or baseline:
-                specs = {**(saved.get("specs_normalized") or {}), **baseline}
-                rows.append(dict(saved,sku=sku,mrc_byn=mrc.get(sku),specs_normalized=specs,
-                                 error_text=None if baseline and not saved.get("specs_normalized") else saved.get("error_text")))
+            document=own_document_for(documents,sku,profile,names.get(sku,""))
+            if saved or baseline or document:
+                specs = {**(saved.get("specs_normalized") or {}), **(baseline if not document else {})}
+                row=dict(saved,sku=sku,product_name=names.get(sku) or saved.get("product_name"),
+                         mrc_byn=mrc.get(sku),specs_normalized=specs,
+                         error_text=None if baseline and not saved.get("specs_normalized") else saved.get("error_text"))
+                if document:
+                    apply_own_document(row,rules,profile,document)
+                if not row.get("product_url"):
+                    row["current_price"]=None
+                rows.append(row)
         analyses, gaps, audit = compare_market_scope(scope,rules,competitors,rows,expected,observed)
         audit_rows.append((key,analyses,gaps,audit))
         for name,value in audit.items():
@@ -8121,11 +8958,22 @@ def insert_run(scope_count: int) -> str:
 def main() -> None:
     scopes,scope_skus,price_names=load_price_scope()
     if not scopes: raise RuntimeError("Seasonal market scope is empty")
+    methods = {profile: load_rules(profile) for profile in sorted({s["profile_key"] for s in scopes})}
+    rest_upsert("triovist_market_profile_method_v1", [
+        {"profile_key": profile, "rules": methods[profile], "notes": method_notes(profile)}
+        for profile in methods if profile in PROFILE_KEYS
+    ], "profile_key")
     rest_upsert("triovist_market_scopes_v1",scopes,"scope_key")
     run_id=insert_run(len(scopes))
     session=requests.Session();session.headers.update(HEADERS)
     registry=load_registry();mrc=load_mrc()
-    registry_by_url={url_key(x.get("product_url")):sku for sku,x in registry.items() if url_key(x.get("product_url"))}
+    own_documents=load_own_document_index()
+    competitor_documents=load_competitor_document_index()
+    registry_by_url=defaultdict(set)
+    for sku, card in registry.items():
+        key = url_key(card.get("product_url"))
+        if key:
+            registry_by_url[key].add(sku)
     registry_names=defaultdict(list)
     for sku,x in registry.items():
         nk=product_name_key(x.get("product_name") or "")
@@ -8135,12 +8983,18 @@ def main() -> None:
 
     try:
         for si,scope in enumerate(scopes,1):
-            skey=scope["scope_key"];profile=scope["profile_key"];rules=load_rules(profile)
+            skey=scope["scope_key"];profile=scope["profile_key"];rules=methods[profile]
             if not rules:
                 run_notes.append({"scope":skey,"error":"no technical rules"});errors+=1;continue
             print(f"SCOPE [{si}/{len(scopes)}] {scope['source_subgroup']} query={scope['search_query']!r}",flush=True)
 
-            products,own_market,discover_meta=discover_scope(session,scope)
+            try:
+                products,own_market,discover_meta=discover_scope(session,scope)
+            except RuntimeError as exc:
+                errors += 1
+                run_notes.append({"scope":skey,"query":scope["search_query"],"discovery_error":str(exc)[:1200]})
+                print(f"  WARN scope discovery failed; saved results retained: {skey} {exc}",flush=True)
+                continue
             discovered_total+=discover_meta["raw"]
             existing=load_existing_products(skey)
             observed_dt=datetime.now(timezone.utc)
@@ -8154,7 +9008,7 @@ def main() -> None:
                 p["current_price"]=valid_price(p.get("current_price"))
                 force_target_specs=VALIDATE_EXACT and profile in ("welding_inverter","welding_semi_auto")
                 need_specs=force_target_specs or not fresh_specs(old,p.get("product_url") or "",rules)
-                need_card=need_specs or (profile in ("convector","infrared_heater") and p["current_price"] is None)
+                need_card=need_specs or (profile in ("convector","infrared_heater","cordless_screwdriver") and p["current_price"] is None)
                 # Keep cached technical specs unless TTL/url/model requires refresh.
                 # For convectors, a missing/zero search price forces a card lookup;
                 # stale prices are never presented as the current price.
@@ -8168,7 +9022,7 @@ def main() -> None:
                     p["specs_signature"]=old.get("specs_signature")
                     p["specs_fetched_at"]=old.get("specs_fetched_at")
                     if not p.get("brand"):p["brand"]=old.get("brand") or ""
-                    if profile not in ("convector","infrared_heater") and p.get("current_price") is None:
+                    if profile not in ("convector","infrared_heater","cordless_screwdriver") and p.get("current_price") is None:
                         p["current_price"]=valid_price(old.get("current_price"))
                     if p.get("in_stock") is None:p["in_stock"]=old.get("in_stock")
                     if p.get("product_rating") is None:p["product_rating"]=old.get("product_rating")
@@ -8199,6 +9053,14 @@ def main() -> None:
                         continue
 
                 p.pop("_search_item",None)
+                document=competitor_documents.get(url_key(p.get("product_url")))
+                if document and profile==document["profile_key"] and norm(p.get("model"))==norm(document["model"]):
+                    apply_own_document(p,rules,profile,document)
+                reason = competitor_exclusion(profile, p)
+                if reason:
+                    filtered_key = "excluded_brands" if reason == "excluded_brand" else "excluded_types"
+                    discover_meta[filtered_key] = discover_meta.get(filtered_key, 0) + 1
+                    continue
                 current_rows.append(p)
                 snapshot_rows.append({
                   k:p.get(k) for k in (
@@ -8221,17 +9083,43 @@ def main() -> None:
             # Recover our real 21vek cards missing from the old registry. This is a
             # targeted fallback for the agreed categories, not a broad market crawl.
             resolved_own_cards=0
-            if profile in ("snow_blower","borehole_pump","planer","fecal_pump") or (
+            exact = {}
+            conflicts = set()
+            if profile in PROFILE_KEYS:
+                exact = ranked_own_articles(own_market, price_names, scope_skus[skey])
+                exact_urls = {url_key(hit["product_url"]): sku for sku, hit in exact.items()}
+                for url, owner in exact_urls.items():
+                    conflicts.update(registry_by_url[url] - {owner})
+                for sku in scope_skus[skey]:
+                    previous = registry.get(sku) or {}
+                    old_url = url_key(previous.get("product_url"))
+                    if sku in exact:
+                        hit = exact[sku]
+                        registry[sku] = {**previous, "sku": sku, "product_name": price_names[sku],
+                                         "product_url": hit["product_url"], "price": hit.get("current_price"),
+                                         "in_stock": hit.get("in_stock")}
+                        if old_url:
+                            registry_by_url[old_url].discard(sku)
+                        registry_by_url[url_key(hit["product_url"])].add(sku)
+                    elif old_url and (len(registry_by_url[old_url]) > 1 or sku in conflicts):
+                        conflicts.add(sku)
+            if profile in PROFILE_KEYS or profile in ("snow_blower","borehole_pump","planer","fecal_pump") or (
                 profile=="agricultural_machine"
                 and any(x in norm(scope.get("search_query")) for x in ("мотоблок","электрический","аккумуляторный"))
             ):
                 for sku in sorted(scope_skus[skey]):
                     src=registry.get(sku) or {}
+                    if sku in conflicts and sku not in exact:
+                        src={**src, "product_url": None, "price": None, "in_stock": None}
+                        registry[sku]=src
                     if src.get("product_url"):continue
                     pname=price_names.get(sku) or src.get("product_name")
                     if not pname:continue
-                    resolved=resolve_own_card(session,pname,strict_model=(profile=="agricultural_machine"))
+                    resolved=resolve_own_card(session,pname,strict_model=(profile in PROFILE_KEYS))
                     if not resolved:continue
+                    matched_url = url_key(resolved.get("product_url"))
+                    if profile in PROFILE_KEYS and registry_by_url[matched_url] - {sku}:
+                        continue
                     registry[sku]={
                       **src,
                       "sku":sku,
@@ -8242,25 +9130,34 @@ def main() -> None:
                       "category":scope.get("source_category"),
                       "subgroup":scope.get("source_subgroup")
                     }
+                    if matched_url:
+                        registry_by_url[matched_url].add(sku)
+                    matched_name = product_name_key(resolved.get("product_name"))
+                    if matched_name and sku not in registry_names[matched_name]:
+                        registry_names[matched_name].append(sku)
                     resolved_own_cards+=1
                     time.sleep(DELAY)
 
             # Our brands are not competitors, but their exact ranking positions are
             # captured from the very same 21vek result set before exclusion.
-            found_by_sku={}
-            for x in own_market:
-                sku=registry_by_url.get(url_key(x.get("product_url")))
-                if not sku:
-                    candidates=registry_names.get(product_name_key(x.get("model") or "")) or []
-                    if len(candidates)==1: sku=candidates[0]
-                if sku and sku in scope_skus[skey] and sku not in found_by_sku:
-                    found_by_sku[sku]=x
+            found_by_sku=dict(exact)
+            ambiguous_own_hits=0
+            for hit in own_market:
+                url_candidates = registry_by_url.get(url_key(hit.get("product_url")),set()) & scope_skus[skey]
+                name_candidates = set(registry_names.get(product_name_key(hit.get("model") or ""),[])) & scope_skus[skey]
+                candidates = url_candidates or (name_candidates-conflicts)
+                if len(url_candidates)>1:
+                    candidates = (url_candidates & name_candidates) or url_candidates
+                if len(candidates)==1:
+                    found_by_sku.setdefault(next(iter(candidates)),hit)
+                elif len(candidates)>1:
+                    ambiguous_own_hits+=1
 
             own_position_rows=[];own_position_snapshots=[]
             for sku in sorted(scope_skus[skey]):
                 src=registry.get(sku) or {}
                 found=found_by_sku.get(sku)
-                has_card=bool(src.get("product_url"))
+                has_card=bool(src.get("product_url") or (found or {}).get("product_url"))
                 state="top120" if found else ("outside_top120" if has_card else "no_card")
                 row={
                   "scope_key":skey,"sku":sku,
@@ -8271,7 +9168,7 @@ def main() -> None:
                   "page_no":(found or {}).get("page_no"),
                   "position":(found or {}).get("position"),
                   "listing_state":state,"in_top120":state=="top120",
-                  "current_price":valid_price((found or {}).get("current_price")) or valid_price(src.get("price")),
+                  "current_price":(valid_price((found or {}).get("current_price")) or valid_price(src.get("price"))) if has_card else None,
                   "in_stock":(found or {}).get("in_stock"),
                   "observed_at":observed,"run_id":run_id
                 }
@@ -8289,19 +9186,28 @@ def main() -> None:
             for sku in sorted(scope_skus[skey]):
                 src=registry.get(sku) or {}
                 baseline=(vibratory_plate_own_baseline(sku) if profile=="vibratory_plate" else (agri_own_baseline(sku) if profile=="agricultural_machine" else {}))
+                document=own_document_for(own_documents,sku,profile,price_names.get(sku,""))
                 # Verified own baseline may exist even when 21vek has no registry/card.
-                if not src and not baseline:
+                if not src and not baseline and not document:
                     continue
-                if not src.get("product_url") and not baseline:
+                if not src.get("product_url") and not baseline and not document:
                     continue
                 old=own_existing.get(sku)
+                listing_hit = found_by_sku.get(sku) or {}
                 row={
                   "sku":sku,"scope_key":skey,
-                  "product_name":(price_names.get(sku) if profile=="agricultural_machine" else None) or src.get("product_name") or price_names.get(sku) or sku,
-                  "product_url":src.get("product_url"),"current_price":valid_price(src.get("price")),
+                  "product_name":price_names.get(sku) or src.get("product_name") or sku,
+                  "product_url":src.get("product_url"),"current_price":valid_price(
+                      listing_hit.get("current_price") if profile == "cordless_screwdriver" else src.get("price")
+                  ),
                   "mrc_byn":mrc.get(sku),"observed_at":observed,"error_text":None
                 }
-                if baseline and not row["product_url"]:
+                if not row["product_url"]:
+                    row["current_price"]=None
+                if document and not row["product_url"]:
+                    row["current_price"]=None
+                    apply_own_document(row,rules,profile,document)
+                elif baseline and not row["product_url"]:
                     base_source="official_huter" if profile=="vibratory_plate" else "official_resanta_huter"
                     base_label="HUTER · подтверждённые характеристики" if profile=="vibratory_plate" else "РЕСАНТА/HUTER · подтверждённые характеристики"
                     base_sig="official-huter-v1" if profile=="vibratory_plate" else "official-agri-v1"
@@ -8322,6 +9228,8 @@ def main() -> None:
                           "sku":sku,"product_name":row["product_name"],"category":scope["source_category"],
                           "subgroup":scope["source_subgroup"]
                         },rules)
+                        if profile == "cordless_screwdriver":
+                            row["current_price"] = valid_price(got.get("current_price")) or row["current_price"]
                         row.update({
                           "specs_raw":got["specs_raw"],"specs_normalized":got["specs_normalized"],
                           "specs_signature":got["specs_signature"],"specs_fetched_at":got["specs_fetched_at"]
@@ -8340,7 +9248,7 @@ def main() -> None:
                     row["specs_normalized"]=agri_enrich_specs(
                       row.get("product_name") or sku,row.get("specs_raw") or [],row.get("specs_normalized") or {}
                     )
-                    if baseline:
+                    if baseline and not document:
                         merged=dict(row.get("specs_normalized") or {})
                         merged.update(baseline)
                         row["specs_normalized"]=merged
@@ -8350,7 +9258,7 @@ def main() -> None:
                         row["specs_signature"]=rules_signature_prefix(rules)+":official-agri-v1"
                         row["specs_fetched_at"]=observed
                         row["error_text"]=None
-                if profile=="vibratory_plate" and baseline:
+                if profile=="vibratory_plate" and baseline and not document:
                     merged=dict(row.get("specs_normalized") or {})
                     merged.update(baseline)
                     # Official own baseline wins over marketplace card typos.
@@ -8362,6 +9270,8 @@ def main() -> None:
                     row["specs_signature"]=rules_signature_prefix(rules)+":official-huter-v1"
                     row["specs_fetched_at"]=observed
                     row["error_text"]=None
+                if document and row["product_url"]:
+                    apply_own_document(row,rules,profile,document)
                 own_rows.append(row)
             # Publish fresh own specs first. The old delete-first sequence could leave
             # a category empty when Supabase was busy between DELETE and UPSERT.
@@ -8389,6 +9299,7 @@ def main() -> None:
               "our_listing_top120":sum(1 for x in own_position_rows if x["in_top120"]),
               "our_listing_outside_top120":sum(1 for x in own_position_rows if x["listing_state"]=="outside_top120"),
               "our_listing_no_card":sum(1 for x in own_position_rows if x["listing_state"]=="no_card"),
+              "our_listing_ambiguous_hits":ambiguous_own_hits,
               "comparisons":len(analyses),"gaps":len(gaps),"compatibility_audit":compatibility_audit
             })
             print(f"  DONE competitors={len(products)} own21={len(own_rows)} comparisons={len(analyses)} gaps={len(gaps)}",flush=True)
