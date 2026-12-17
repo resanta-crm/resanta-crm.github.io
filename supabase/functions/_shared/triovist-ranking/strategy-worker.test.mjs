@@ -30,6 +30,11 @@ test('strategy publishes only an observed snapshot to the claimed plan and touch
         {sku,category,subgroup,source:'21vek_hourly',rank:4,state:'observed',query:'test',observed_at:clock,run_id:'r'},
       ]});
     }
+    if(url.pathname.endsWith('/triovist_listing_python_service_read_v1')){
+      assert.equal(body.p_group_id,group_id);
+      return Response.json({source_at:clock,finished_at:clock,model:{group_id,status:'model_qualified',
+        metrics:{targets:{5:{qualified_for_forecasts:true,active:{brier:.15},baseline:{brier:.2}}}}}});
+    }
     if (body.p_action==='watch') return Response.json({plans:[{plan,lease_token,checkpoints:published?[published]:[]}]});
     if (body.p_action==='handoff') return Response.json({run_id:3,hypotheses:[]});
     if (body.p_action==='checkpoint') {
@@ -49,6 +54,7 @@ test('strategy publishes only an observed snapshot to the claimed plan and touch
   assert.equal(published.summary.products[0].observed_rank,4);
   assert.equal(published.summary.products[0].organic_rank,null);
   assert.equal(published.summary.products[0].profit,null);
+  assert.equal(published.summary.python_model.qualified,true);
   assert.equal((await (await invoke(worker)).json()).unchanged,1);
   assert.deepEqual(touched,{plan_id:plan.id,lease_token});
 });

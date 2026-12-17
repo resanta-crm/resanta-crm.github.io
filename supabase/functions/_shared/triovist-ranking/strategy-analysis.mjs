@@ -3,7 +3,7 @@ import {median} from './statistics.mjs';
 
 const DAY=86400000;
 const MAX_ACTIONS=160;
-export const STRATEGY_VERSION='strategy-staging-2026-12-16.2';
+export const STRATEGY_VERSION='strategy-native-2026-12-17.1';
 const sorted = rows => rows.sort((a,b)=>epoch(a.observed_at)-epoch(b.observed_at));
 const usable = (row,target) => Boolean(row && (rankOf(row)!==null || row.state==='not_found' ||
   (row.state==='outside_depth' && row.depth>=target)));
@@ -44,7 +44,7 @@ function seriesFor(rows,pin,started) {
 
 function position(row,context) {
   return row ? {sku:row.sku,observed_at:row.observed_at,query:row.query,source:row.source==='21vek_hourly'?'Внутридневный TOP120':'CRM TOP60',
-    run_id:row.run_id??null,observed_rank:rankOf(row),rank_state:row.state??'unresolved',context,
+    run_id:row.run_id??null,observed_rank:rankOf(row),rank_state:row.state??'unresolved',context,depth:row.depth??null,
     organic_rank:row.organic_rank_verified===true && Number.isInteger(row.organic_rank) && row.organic_rank>0?row.organic_rank:null,
     commercial_signal:row.ad_status==='verified_paid'?'paid_verified':row.organic_rank_verified===true?'organic_verified':'unknown'} : null;
 }
@@ -95,28 +95,78 @@ function comparableMarket(market,position) {
 
 function rec(sku,kind,title,reason,action,effect,risk,evidence,priority='medium',confidence='low') {
   return {id:digest([sku,kind].join('\0')).slice(0,32),sku,kind,title,reason,action,expected_effect:effect,
-    risk,priority,confidence,evidence};
+    risk,priority,confidence,evidence,requires_approval:kind!=='monitoring'};
 }
 
-function suggestions(item,card,hypotheses,at) {
+const observedFresh=(time,at,limit=DAY)=>Number.isFinite(epoch(time))&&epoch(time)<=at&&at-epoch(time)<=limit;
+function stockRows(rows,at) {
+  return rows.map(row=>{
+    const date=String(row.snapshot_date??'');
+    const sourceDay=Date.parse(date+'T00:00:00+03:00');
+    return {quantity:measured(row.quantity),warehouse:row.warehouse??row.source,source:row.source??null,
+      observed_at:row.observed_at,snapshot_date:row.snapshot_date??null,unit:row.unit??null,
+      fresh:observedFresh(row.observed_at,at)&&Number.isFinite(sourceDay)&&
+        sourceDay<=at&&at-sourceDay<2*DAY};
+  });
+}
+function stockLabel(stocks) {
+  const partner=stocks.find(row=>row.warehouse==='partner_stock_free');
+  const fresh=stocks.filter(row=>row.fresh);
+  return (partner?.fresh?partner:null)??(fresh.length===1?fresh[0]:null)??partner??(stocks.length===1?stocks[0]:null);
+}
+function availabilityTransitions(rows,cardAt) {
+  const states=new Map();
+  for (const row of rows) {
+    if (!row.card_at||epoch(row.card_at)>epoch(cardAt)) continue;
+    if (!states.has(row.card_at)) states.set(row.card_at,new Set());
+    states.get(row.card_at).add(row.availability_state);
+  }
+  const ordered=[...states].sort((a,b)=>epoch(a[0])-epoch(b[0]));
+  const last=ordered.at(-1), prior=ordered.at(-2);
+  if (!last||!prior||last[1].size!==1||prior[1].size!==1) return null;
+  const [before]=prior[1],[after]=last[1];
+  if (!['in','out'].includes(before)||!['in','out'].includes(after)||before===after) return null;
+  return {before,after,before_at:prior[0],after_at:last[0]};
+}
+function rankChangeState(before,current,fresh) {
+  if (!before||!current||!fresh) return 'unknown';
+  const a=before.observed_rank,b=current.observed_rank;
+  if (a!=null&&b!=null) return a>b?'improved':a<b?'worsened':'unchanged';
+  if (a!=null&&['outside_depth','not_found'].includes(current.rank_state)) return 'left';
+  if (b!=null&&['outside_depth','not_found'].includes(before.rank_state)) return 'entered';
+  return 'unknown';
+}
+function suggestions(item,card,stocks,hypotheses,at) {
   const evidence=card?{source:'CRM TOP+карточка',card_at:card.card_at,card_run_id:card.card_run_id??null,
-    rank_run_id:card.run_id??null,query:card.query??null}:null;
-  const diagnostic=Boolean(card && epoch(card.card_at)<=at && at-epoch(card.card_at)<=3*DAY);
-  if (diagnostic && card.availability_state==='out') return rec(item.sku,'availability','Проверить витринное наличие',
-    'Последний снимок карточки зафиксировал статус «нет в наличии».',
-    'Сверить фактический доступный остаток и выполнимый срок доставки. Зафиксировать изменение, только если статус действительно восстановлен.',
-    'Измерить изменение видимости после восстановления предложения. Ожидаемый сдвиг позиции неизвестен.',
-    'Ошибочный остаток или обещание доставки могут привести к отменам.',{...evidence,before_value:'out'},'high','high_fact');
-  if (diagnostic && card.availability_state==='in' && card.description===false) return rec(item.sku,'description','Проверить описание',
-    'У доступной карточки парсер явно зафиксировал отсутствие описания.',
-    'Проверить карточку. Если описание действительно отсутствует, протестировать только его заполнение по проверенным характеристикам.',
-    'Проверить изменение видимости и динамику после заполнения. Величина эффекта неизвестна.',
-    'Параллельное изменение цены или наличия помешает оценить результат.',{...evidence,before_value:false},'medium','high_fact');
+    rank_run_id:card.run_id??null,query:card.query??null,availability_state:card.availability_state,
+    delivery_days:card.delivery_days??null,delivery_region:card.delivery_region??null}:null;
+  const diagnostic=Boolean(card&&card.card_run_id&&observedFresh(card.card_at,at));
+  const partner=stocks.find(row=>row.warehouse==='partner_stock_free');
+  if (diagnostic && card.availability_state==='out' && partner?.fresh && Number.isInteger(partner.quantity)&&partner.quantity>0 &&
+      measured(card.delivery_days)>0 && card.delivery_region==='minsk') {
+    const proposal=rec(item.sku,'availability','Согласовать восстановление доступности товара',
+      'Свежий снимок 21vek показывает отсутствие товара; подтверждённый свободный остаток партнёра положительный и срок доставки известен.',
+      `Разрешить выставление товара в количестве до ${partner.quantity} шт. с подтверждённым сроком доставки ${card.delivery_days} дн.`,
+      'Сравнить позиции до и после восстановления, контролируя цену, срок доставки и контрольные товары. Численный эффект пока неизвестен.',
+      'Остаток и срок могут измениться до выполнения; перед исполнением требуется новый актуальный снимок.',
+      {...evidence,before_value:'out',stock:partner},'high','high_fact');
+    // The historical generic check and a concrete restoration are different decisions.
+    proposal.id=digest([item.sku,'restore_availability',partner.quantity,card.delivery_days].join('\0')).slice(0,32);
+    return proposal;
+  }
+  if (diagnostic && card.availability_state==='out') return rec(item.sku,'monitoring','Отслеживаем недоступность товара',
+    partner?.fresh?'Витрина показывает отсутствие. Свежий остаток или срок доставки не подтверждает возможность восстановления.':
+      'Витрина показывает отсутствие. Свежего остатка партнёра для решения пока нет.',
+    'Агент автоматически сверяет новые снимки витрины, остатков партнёра и доставки; решение будет предложено при достаточных данных.',
+    'Зафиксировать переход в доступность и сопоставить позиции.',null,{...evidence,stock:partner??null},'low');
+  if (diagnostic && card.description===false) return rec(item.sku,'monitoring','Отслеживаем содержание карточки',
+    'Парсер зафиксировал отсутствие описания. Независимое подтверждение карточки пока отсутствует.',
+    'Агент продолжает сопоставлять опубликованные снимки карточки и выдачи.',null,null,evidence,'low');
   const lead=hypotheses.find(h=>h.status==='probable' && h.usage==='association_only');
   return rec(item.sku,'monitoring','Наблюдать при неизменных условиях',
     lead?'Исследователь отметил «Вероятная связь». Доступные наблюдения пока не устанавливают эффект вмешательства.':
       'По доступным данным нет достаточного основания рекомендовать конкретное коммерческое изменение.',
-    'Собрать сопоставимые наблюдения в одной фразе. Зафиксировать наличие, цену и возможные акции до выбора одного фактора.',
+    'Агент собирает сопоставимые наблюдения в одной фразе и автоматически фиксирует доступность, цену и другие измеренные факторы.',
     'Оценить исходный уровень и естественные колебания.',
     'Внутренние продажи, рекламный статус и рыночные данные могут быть неполными.',
     lead?{factor:lead.factor,usage:'association_only',hypothesis_id:lead.id}:{});
@@ -198,6 +248,7 @@ export function analyzePlan(snapshot,plan,{events=[],checkpoints=[],handoff={hyp
     const hourlySeries=rows.filter(row=>row.source==='21vek_hourly');
     hourly.push(...hourlySeries);
     const latest=series.rows.at(-1);
+    const priorDay=latest?series.rows.findLast(row=>day(row.observed_at)<day(latest.observed_at)):null;
     const first=Number.isFinite(started)?series.rows.findLast(row=>epoch(row.observed_at)<started):latest;
     if (!pin && first && (!Number.isFinite(started)||started-epoch(first.observed_at)<=7*DAY)) {
       baseline.by_sku[item.sku]={context:series.key,position:position(first,series.key)};
@@ -206,13 +257,17 @@ export function analyzePlan(snapshot,plan,{events=[],checkpoints=[],handoff={hyp
     const current=position(latest,series.key);
     const known=usable(latest,plan.target_rank);
     const fresh=latest && at-epoch(latest.observed_at)<=3*DAY;
-    const card=rows.findLast(row=>row.source!=='21vek_hourly' && row.card_at && epoch(row.card_at)<=at);
+    const cards=rows.filter(row=>row.source!=='21vek_hourly' && Number.isFinite(epoch(row.card_at)) && epoch(row.card_at)<=at)
+      .sort((a,b)=>epoch(a.card_at)-epoch(b.card_at));
+    const card=cards.at(-1);
+    const currentAvailability=card?.availability_state??'unknown';
+    const matchingCard=cards.filter(row=>row.card_at===card?.card_at);
+    const availabilityState=new Set(matchingCard.map(row=>row.availability_state)).size>1?'unknown':currentAvailability;
+    const latestHourly=hourlySeries.findLast(row=>!current?.query||row.query===current.query)??hourlySeries.at(-1);
     const sale=commercial.sales.get(item.sku);
-    const stocks=[...(commercial.stocks.get(item.sku)?.values()??[])].map(row=>({
-      quantity:row.quantity,warehouse:row.warehouse??row.source,observed_at:row.observed_at,
-    }));
+    const stocks=stockRows([...(commercial.stocks.get(item.sku)?.values()??[])],at);
     const itemResearch=research.filter(row=>row.status==='probable' && row.usage==='association_only');
-    const action=suggestions(item,card,itemResearch,at);
+    const action=suggestions(item,card?{...card,availability_state:availabilityState}:null,stocks,itemResearch,at);
     actions.push(action);
     const visible=new Map();
     for (const row of [...series.rows.slice(-4),...hourlySeries.slice(-3)]) {
@@ -233,13 +288,24 @@ export function analyzePlan(snapshot,plan,{events=[],checkpoints=[],handoff={hyp
     products.push({...item,observed_rank:current?.observed_rank??null,organic_rank:current?.organic_rank??null,
       observed_at:current?.observed_at??null,query:current?.query??null,state:current?.rank_state??'unresolved',
       baseline_rank:before?.observed_rank??null,
-      rank_change:current?.observed_rank!=null && before?.observed_rank!=null?before.observed_rank-current.observed_rank:null,
-      goal_rank:plan.target_rank,measured:known&&Boolean(fresh),
+      baseline_observed_at:before?.observed_at??null,baseline_state:before?.rank_state??'unresolved',
+      baseline_rank_source:before?.source??null,rank_source:current?.source??null,rank_depth:current?.depth??null,
+      latest_hourly:position(latestHourly,latestHourly?seriesKey(latestHourly):null),
+      change_state:rankChangeState(before,current,fresh),
+      day_change_state:rankChangeState(position(priorDay,series.key),current,
+        fresh&&day(latest.observed_at)===day(new Date(at).toISOString())&&
+        Number.isFinite(epoch(priorDay?.observed_at))&&epoch(latest.observed_at)-epoch(priorDay.observed_at)<=3*DAY),
+      rank_change:fresh&&current?.observed_rank!=null && before?.observed_rank!=null?before.observed_rank-current.observed_rank:null,
+      goal_rank:plan.target_rank,rank_fresh:Boolean(fresh),measured:known&&Boolean(fresh),
       observed_top:known&&fresh?rankOf(latest)!==null&&latest.rank<=plan.target_rank:null,
       market_items:comparableMarket(market,current),
       price:card?measured(card.price):null,price_at:card?.card_at??null,
       sell_in_units:sale?.units??null,sell_in_revenue:sale?.revenue_byn??null,sell_in_period:sale?.period??null,
-      sales_units:null,sales_revenue:null,profit:null,stocks,action_id:action.id});
+      availability_state:availabilityState,availability_at:card?.card_at??null,
+      availability_source:card?.card_run_id?'Карточка 21vek':null,
+      availability_fresh:observedFresh(card?.card_at,at),
+      availability_change:availabilityTransitions(cards,card?.card_at),
+      sales_units:null,sales_revenue:null,profit:null,stocks,stock_summary:stockLabel(stocks),action_id:action.id});
   }
   observations.sort((a,b)=>epoch(b.observed_at)-epoch(a.observed_at));
   const tracked=products.filter(row=>row.measured), top=tracked.filter(row=>row.observed_top);
@@ -259,13 +325,28 @@ export function analyzePlan(snapshot,plan,{events=[],checkpoints=[],handoff={hyp
     }
   }
   const intraday=intradaySummary(hourly);
+  const exact=tracked.filter(row=>row.observed_rank!==null);
+  const outside=products.filter(row=>row.rank_fresh&&['outside_depth','not_found'].includes(row.state));
   const metrics={sku_count:selected.size,matched_skus:items.filter(item=>currentNames.has(item.sku)).length,observed_skus:tracked.length,top_skus:top.length,
+    exact_skus:exact.length,outside_depth_skus:outside.filter(row=>row.state==='outside_depth').length,
+    not_found_skus:outside.filter(row=>row.state==='not_found').length,unknown_skus:products.length-exact.length-outside.length,
+    top5_skus:exact.filter(row=>row.observed_rank<=5).length,top10_skus:exact.filter(row=>row.observed_rank<=10).length,
     share_top_observed:tracked.length?top.length/tracked.length:null,organic_ranked_skus:organic,
     share_top_organic:organic?products.filter(row=>row.organic_rank!==null&&row.organic_rank<=plan.target_rank).length/organic:null,
     compared_skus:products.filter(row=>row.market_items>0).length,
     sales_units:null,sales_revenue:null,profit:null,sales_scope:'internal_sell_in_only',paid_history:'unavailable'};
   const prioritize={high:0,medium:1,low:2};
   actions.sort((a,b)=>prioritize[a.priority]-prioritize[b.priority]||a.sku.localeCompare(b.sku));
+  const changed=Object.fromEntries(['improved','worsened','unchanged','entered','left','unknown'].map(state=>
+    [state,products.filter(row=>row.change_state===state).length]));
+  const dayChanged=Object.fromEntries(['improved','worsened','unchanged','entered','left','unknown'].map(state=>
+    [state,products.filter(row=>row.day_change_state===state).length]));
+  const approvedIds=new Set(events.filter(event=>['approve','apply'].includes(event.kind)).map(event=>event.action_id));
+  const pending=actions.filter(action=>action.requires_approval&&!approvedIds.has(action.id)).length;
+  const observing=actions.filter(action=>action.kind==='monitoring').length;
+  const daily_summary={...changed,day_changes:dayChanged,availability_changed:products.filter(row=>row.availability_change).length,
+    action_count:pending,monitoring_count:observing,goal_reached:plan.target_count==null?null:top.length>=plan.target_count,
+    text:`За день по сопоставимому замеру: улучшение — ${dayChanged.improved}, снижение — ${dayChanged.worsened}, вышли за глубину или пропали — ${dayChanged.left}. С начала эксперимента улучшение у ${changed.improved}, снижение у ${changed.worsened}. Точных текущих мест — ${exact.length} из ${products.length}. ${pending?`Решения владельца: ${pending}.`:'Агент продолжает наблюдение, новых решений для согласования нет.'}`};
   const next=apply && (result.status!=='observational_comparison'||result.adjusted_change<=0)
     ? 'Проверить качество сравнения, подобрать контрольные SKU и повторить с одним фактором после согласования.'
     : apply ? 'Продлить наблюдение в том же контексте для проверки устойчивости результата.'
@@ -274,7 +355,8 @@ export function analyzePlan(snapshot,plan,{events=[],checkpoints=[],handoff={hyp
     observed_at:new Date(at).toISOString(),
     summary:{version:STRATEGY_VERSION,products,metrics,baseline,observations:observations.slice(0,250),
       trends:[...byDay.values()].sort((a,b)=>a.date.localeCompare(b.date)),
-      research_run_id:handoff.run_id??null,research_count:research.length,
+      research_run_id:handoff.run_id??null,research_count:research.length,daily_summary,
+      python_model:handoff.python_model??null,
       intraday,hourly_source_at:intraday.newest_at,next_experiment:next},
     actions:actions.slice(0,MAX_ACTIONS),result,
   };

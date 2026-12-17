@@ -270,9 +270,9 @@ function showListing(){
  if(!document.getElementById('triovist-listing-ai-styles')){
   const sheet=document.createElement('link');
   sheet.id='triovist-listing-ai-styles';sheet.rel='stylesheet';
-  sheet.href='./assets/triovist-listing-ai-v1.css?v=5';document.head.appendChild(sheet);
+  sheet.href='./assets/triovist-listing-ai-v1.css?v=6';document.head.appendChild(sheet);
  }
- return import('./triovist-listing-ai-v1.mjs?v=5').then(({openListingWorkspace})=>{
+ return import('./triovist-listing-ai-v1.mjs?v=6').then(({openListingWorkspace})=>{
   if(!mount.isConnected||active!=='listing-ai'||!listingAllowed)return;
   listingWorkspace=openListingWorkspace(mount,rpc);
   return listingWorkspace.refresh();

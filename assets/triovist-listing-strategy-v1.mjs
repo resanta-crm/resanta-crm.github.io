@@ -1,6 +1,6 @@
 import {
   createListingHelp, node as make, control as button, table, number as asNumber, moment as asTime, status as pauseText,
-} from './triovist-ranking-research-v2.mjs?v=3';
+} from './triovist-ranking-research-v2.mjs?v=4';
 
 const DASH = '—';
 const statuses = {
@@ -30,6 +30,41 @@ const items = value => Array.isArray(value) ? value : [];
 const active = value => value === 'active' || value === 'running';
 const recorded = row => row.recorded_at || row.changed_at || ['recorded','change_recorded','applied'].includes(row.status);
 const approved = row => row.approved_at || row.status === 'approved';
+export const isDecision = row => row.kind !== 'monitoring' && row.requires_approval === true &&
+  row.evidence_current === true && !['rejected','withdrawn','closed','invalidated'].includes(row.status);
+const exactRank = rank => Number.isInteger(rank) && rank > 0;
+const stockState = row => ({
+  in:'В наличии',available:'В наличии',out:'Нет в наличии',unavailable:'Нет в наличии',
+  order:'Под заказ',request:'Под заказ',preorder:'Под заказ',archive:'В архиве',archived:'В архиве',
+})[row.availability_state] || 'Неизвестно';
+const changeLabels = {improved:'Улучшилось',worsened:'Ухудшилось',unchanged:'Без изменений',
+  entered:'Появился в выдаче',left:'Вышел за глубину',unknown:'Не сопоставимо'};
+export function changeState(row) {
+  if (Object.hasOwn(changeLabels,row.change_state)) return row.change_state;
+  if (exactRank(row.baseline_rank) && exactRank(row.observed_rank)) {
+    return row.baseline_rank>row.observed_rank?'improved':row.baseline_rank<row.observed_rank?'worsened':'unchanged';
+  }
+  return 'unknown';
+}
+export function rankLabel(rank,state,depth) {
+  if (exactRank(rank)) return asNumber(rank);
+  if (state==='outside_depth') return Number.isInteger(depth) ? 'За ТОП-'+depth : 'За глубиной';
+  if (state==='not_found') return 'Не найден';
+  return 'Неизвестно';
+}
+export function filteredProducts(rows,{change='',availability='',top='',sort='loss'}={}) {
+  const found=rows.filter(row=>(!change||changeState(row)===change)&&
+    (!availability||stockState(row)===availability)&&
+    (!top||(row.rank_fresh!==false&&exactRank(row.observed_rank)&&row.observed_rank<=Number(top))));
+  const delta=row=>row.rank_fresh!==false&&changeState(row)!=='unknown'&&exactRank(row.baseline_rank)&&exactRank(row.observed_rank)?row.baseline_rank-row.observed_rank:null;
+  const cmp=(a,b)=>a===null?(b===null?0:1):b===null?-1:a-b;
+  return [...found].sort((a,b)=>{
+    if(sort==='gain') return cmp(delta(a)===null?null:-delta(a),delta(b)===null?null:-delta(b));
+    if(sort==='rank') return cmp(exactRank(a.observed_rank)?a.observed_rank:null,exactRank(b.observed_rank)?b.observed_rank:null);
+    if(sort==='sku') return String(a.sku).localeCompare(String(b.sku),'ru',{numeric:true});
+    return cmp(delta(a),delta(b));
+  });
+}
 const currentEvidence = row => {
   const at = Date.parse(row.evidence?.card_at ?? row.card_at);
   return Number.isFinite(at) && Date.now() >= at && Date.now() - at <= 3 * 86400000 &&
@@ -368,13 +403,13 @@ async function renderStrategy(view, context) {
   function recommendationCards(experiment, data, refresh, overview = false) {
     const list = make('div',null,'strategy-cards');
     const candidates = items(data.recommendations || data.actions);
-    const rows = overview ? candidates.filter(row => row.kind !== 'monitoring' || recorded(row)) : candidates;
+    const rows = overview ? candidates.filter(row => isDecision(row) || recorded(row) || approved(row)) : candidates;
     const planOpen = active(experiment.status) &&
       (!experiment.ends_at || Date.parse(experiment.ends_at) > Date.now());
     for (const row of rows) {
       const card = make('article',null,'panel');
       const header = make('header',null,'tla-strategy-heading');
-      const dated = row.evidence_current === true && currentEvidence(row);
+      const dated = isDecision(row) && currentEvidence(row);
       const unverifiedDescription = row.kind === 'description' && row.evidence?.public_verified !== true;
       const title = unverifiedDescription ? 'Сверить описание карточки' : row.title || row.label || 'Действие на проверку';
       header.append(make('h3',title),badge(row.kind === 'monitoring' || (!recorded(row) && !dated) ?
@@ -389,6 +424,8 @@ async function renderStrategy(view, context) {
         if (row.action) card.append(make('p',row.action));
       } else card.append(make('p','Требуется свежий снимок для решения.'));
       if (row.sku) card.append(badge('SKU ' + row.sku));
+      if (dated && row.expected_effect) card.append(make('p','Ожидаемый результат · '+row.expected_effect,'tla-muted'));
+      if (dated && row.evaluation) card.append(make('p','Проверка результата · '+row.evaluation,'tla-muted'));
       if (recorded(row)) {
         const event = items(data.history || data.events).find(value => value.kind === 'apply' &&
           (value.action_id === row.id || value.recommendation_id === row.id));
@@ -413,7 +450,7 @@ async function renderStrategy(view, context) {
       }
       list.append(card);
     }
-    if (!rows.length) list.append(pauseText('Пока достаточно наблюдения.'));
+    if (!rows.length) list.append(pauseText('Коммерческих решений для согласования пока нет.'));
     return list;
   }
 
@@ -424,22 +461,46 @@ async function renderStrategy(view, context) {
   }
 
   function productTable(rows) {
-    const result = table('Товары эксперимента',['SKU / товар',withHelp('Место',fields.rank),'Цель',
-      'Исходное место','Изменение места','Цена, BYN',
-      withHelp('Отгрузки в Триовист','Внутренние отгрузки поставщика. Покупки на 21vek в этот показатель не входят.'),
-    ], rows.map(row => {
-      const shipments = [
-        row.sell_in_period && 'Период ' + row.sell_in_period + '.',
-        row.sell_in_revenue != null && 'Сумма отгрузок в Триовист ' + asNumber(row.sell_in_revenue) + ' BYN.',
-      ].filter(Boolean).join(' ');
-      return [
-        [row.sku,row.product_name].filter(Boolean).join(' · ') || DASH,
-        asNumber(row.observed_rank),asNumber(row.goal_rank),asNumber(row.baseline_rank),asNumber(row.rank_change),
-        asNumber(row.price),withHelp(row.sell_in_units == null ? DASH : asNumber(row.sell_in_units) + ' шт.',shipments),
-      ];
-    }));
-    result.classList.add('strategy-products');
-    return result;
+    const container=make('div',null,'tla-strategy-content');
+    const changes=selectField('Динамика',[['Все',''],...Object.entries(changeLabels).map(([v,l])=>[l,v])]);
+    const availability=selectField('Наличие 21vek',[['Все',''],...['В наличии','Нет в наличии','Под заказ','В архиве','Неизвестно'].map(v=>[v,v])]);
+    const top=selectField('Позиция',[['Все',''],['ТОП-5','5'],['ТОП-10','10']]);
+    const sort=selectField('Сортировка',[['Наибольшее падение','loss'],['Наибольший рост','gain'],['Лучшее место','rank'],['SKU','sku']]);
+    const filters=make('div',null,'tla-controls');
+    filters.append(changes.wrapper,availability.wrapper,top.wrapper,sort.wrapper);
+    const list=make('div');
+    function render() {
+      const selected=filteredProducts(rows,{change:changes.select.value,availability:availability.select.value,
+        top:top.select.value,sort:sort.select.value||'loss'});
+      const result=table('Товары эксперимента',['SKU / товар','Было','Стало','Динамика','TOP120','Наличие 21vek','Остаток','Цена BYN'],
+        selected.map(row=>{
+          const change=changeState(row), hourly=row.latest_hourly;
+          const rank=withHelp(rankLabel(row.observed_rank,row.state,row.rank_depth)+(row.rank_fresh===false&&row.observed_at?' · устарело':''),
+            [row.rank_source,row.query,row.observed_at&&asTime(row.observed_at)].filter(Boolean).join(' · '));
+          const delta=change!=='unknown'&&row.rank_fresh!==false&&exactRank(row.baseline_rank)&&exactRank(row.observed_rank)?row.baseline_rank-row.observed_rank:null;
+          const movement=make('span',delta===null?changeLabels[change]:delta>0?'+'+delta:delta<0?String(delta):changeLabels.unchanged,
+            'tla-movement tla-movement-'+change);
+          const stock=row.stock_summary;
+          const sourceList=items(row.stocks).map(value=>[value.warehouse,value.quantity==null?null:asNumber(value.quantity)+' шт.',
+            value.observed_at&&asTime(value.observed_at)].filter(Boolean).join(' · ')).join('\n');
+          const available=stockState(row);
+          return [[row.sku,row.product_name].filter(Boolean).join(' · ')||DASH,
+            withHelp(rankLabel(row.baseline_rank,row.baseline_state,row.rank_depth),[row.baseline_rank_source,row.baseline_observed_at&&asTime(row.baseline_observed_at)].filter(Boolean).join(' · ')),
+            rank,movement,
+            hourly ? withHelp(rankLabel(hourly.observed_rank,hourly.rank_state,hourly.depth),
+              [hourly.source,hourly.query,hourly.observed_at&&asTime(hourly.observed_at)].filter(Boolean).join(' · ')) : DASH,
+            withHelp(available+(row.availability_fresh===false?' · устарело':''),[row.availability_source,row.availability_at&&asTime(row.availability_at)].filter(Boolean).join(' · ')),
+            withHelp(stock?.quantity==null?DASH:asNumber(stock.quantity)+' шт.'+(stock.fresh===false?' · устарело':''),
+              [stock?.warehouse,stock?.observed_at&&asTime(stock.observed_at),sourceList].filter(Boolean).join('\n')),
+            withHelp(asNumber(row.price),row.price_at&&asTime(row.price_at))];
+        }));
+      result.classList.add('strategy-products');
+      list.replaceChildren(badge('Товаров '+asNumber(selected.length)+' из '+asNumber(rows.length)),result);
+    }
+    for (const field of [changes,availability,top,sort]) field.select.addEventListener('change',render);
+    container.append(filters,list);
+    render();
+    return container;
   }
 
   function resultLine(result) {
@@ -563,22 +624,18 @@ async function renderStrategy(view, context) {
       top.append(make('h3',groupName(experiment)),badge(statuses[experiment.status] || experiment.status || DASH));
       const products = items(payload.products);
       const info = make('div',null,'tla-strategy-fields');
-      info.append(badge('Цель ТОП-' + asNumber(experiment.target_rank)),badge('Дней ' + asNumber(experiment.duration_days)));
-      if (experiment.target_count != null) info.append(badge('В целевом ТОП ' + asNumber(experiment.target_count)));
+      info.append(badge('Цель · '+(experiment.target_count==null?'':asNumber(experiment.target_count)+' товаров в ')+'ТОП-' + asNumber(experiment.target_rank)));
       if (experiment.budget_byn != null) info.append(badge('Лимит ' + asNumber(experiment.budget_byn)+' BYN',fields.budget));
-      if (experiment.started_at) info.append(badge('Начало ' + asTime(experiment.started_at)));
       if (experiment.ends_at || experiment.finished_at) info.append(badge('До ' + asTime(experiment.ends_at || experiment.finished_at)));
-      if (payload.hourly_source_at) info.append(badge('Внутридневный снимок ' + asTime(payload.hourly_source_at)));
       const metrics = payload.metrics;
-      const observedCount = metrics?.observed_sku_count ?? metrics?.observed_skus;
       const topCount = metrics?.observed_top_count ?? metrics?.top_skus;
-      if (observedCount != null) info.append(badge('С измерением ' + asNumber(observedCount)));
       const comparableRanks = products.filter(row => row.measured === true && Number.isInteger(row.observed_rank) && row.observed_rank > 0);
-      if (context.embedded && view === 'overview' && comparableRanks.length) {
+      if (context.embedded && view === 'overview' && products.length) {
         const totals = [5,10].map(limit => {
-          const value = comparableRanks.filter(row => row.observed_rank <= limit).length;
+          const value = metrics?.['top'+limit+'_skus'] ?? (comparableRanks.length?comparableRanks.filter(row => row.observed_rank <= limit).length:
+            products.every(row=>row.measured===true&&row.state==='outside_depth')?0:null);
           const box = make('div',null,'tla-director-stat');
-          box.append(make('strong',asNumber(value)),withHelp('ТОП-' + limit,fields.rank));
+          box.append(make('strong',value==null?'—':asNumber(value)),withHelp('Наблюдаемый ТОП-' + limit,fields.rank));
           return box;
         });
         const box = make('div',null,'tla-director-stat');
@@ -586,15 +643,22 @@ async function renderStrategy(view, context) {
         info.prepend(box,...totals);
       } else if (topCount != null) info.append(badge('В наблюдаемом топе ' + asNumber(topCount),fields.rank));
       const organicCount = Number(metrics?.organic_ranked_skus);
-      if (metrics) info.append(badge(organicCount > 0
-        ? 'С подтверждённым органическим местом ' + asNumber(organicCount)
-        : 'Органическое место неизвестно',fields.organic));
+      const coverage=make('div',null,'tla-strategy-fields');
+      const exact=metrics?.exact_skus??comparableRanks.length;
+      const outside=metrics?.outside_depth_skus??products.filter(row=>row.measured===true&&row.state==='outside_depth').length;
+      const missing=metrics?.not_found_skus??products.filter(row=>row.measured===true&&row.state==='not_found').length;
+      const unknown=metrics?.unknown_skus??Math.max(0,products.length-exact-outside-missing);
+      coverage.append(badge('Точные места '+asNumber(exact)),badge('За глубиной '+asNumber(outside)),
+        badge('Не найдено '+asNumber(missing)),badge('Неизвестно '+asNumber(unknown)),badge(organicCount > 0
+          ? 'Подтверждённое органическое место ' + asNumber(organicCount)
+          : 'Органическое место неизвестно',fields.organic));
+      if (payload.hourly_source_at) coverage.append(badge('Последний TOP120 · '+asTime(payload.hourly_source_at)));
       if (view === 'recommendations') {
-        detail.replaceChildren(top,info,recommendationCards(experiment,payload,refresh));
+        detail.replaceChildren(top,info,coverage,recommendationCards(experiment,payload,refresh));
         return;
       }
       if (view === 'history') {
-        detail.replaceChildren(top,info,eventTable(payload),...resultLine(payload.result),...trend(payload),...intraday(payload,true),rankRows(payload));
+        detail.replaceChildren(top,info,coverage,eventTable(payload),...resultLine(payload.result),...trend(payload),...intraday(payload,true),rankRows(payload));
         return;
       }
       const actions = make('div',null,'tla-strategy-fields');
@@ -612,17 +676,30 @@ async function renderStrategy(view, context) {
       if (context.embedded) positionList.append(make('summary','Товары эксперимента'),productDetails);
       const recommendations = context.embedded ? make('details',null,'tla-director-disclosure') : null;
       const actionPending = items(payload.recommendations || payload.actions).some(row =>
-        row.kind!=='monitoring' && row.evidence_current === true && currentEvidence(row) && !recorded(row) &&
-        !['rejected','withdrawn','closed','invalidated'].includes(row.status));
+        isDecision(row) && currentEvidence(row) && !recorded(row));
       if (recommendations) {
         recommendations.open = actionPending;
-        recommendations.append(make('summary','Действия по эксперименту'),recommendationCards(experiment,payload,refresh,true));
+        recommendations.append(make('summary','Решения по эксперименту'),recommendationCards(experiment,payload,refresh,true));
       }
-      const summary=make('p',actionPending ? 'Есть действие для вашего решения.' :
-        payload.result?.reason || 'Агент продолжает наблюдение.');
-      detail.replaceChildren(top,info,actions,confirm,...resultLine(payload.result),...trend(payload),...intraday(payload),positionList,
-        ...(recommendations ? [summary,recommendations] : []));
-      if (next) detail.append(badge('Следующий эксперимент',typeof next === 'string' ? next : next.reason || next.title || next.label));
+      const summaryData=payload.daily_summary;
+      const summary=make('section',null,'tla-daily-summary');
+      const counts=products.reduce((out,row)=>{const k=changeState(row);out[k]=(out[k]||0)+1;return out;},{});
+      const daily=typeof summaryData==='string'?summaryData:summaryData?.text||summaryData?.summary;
+      summary.append(make('h3','Вывод за день'),make('p',daily||
+        'В сравнении с исходным снимком улучшились '+(counts.improved||0)+', ухудшились '+(counts.worsened||0)+
+        ', не сопоставимы '+(counts.unknown||0)+'.'),
+        make('p',actionPending?'Есть обоснованное решение для согласования.':'Агент продолжает проверку факторов.'));
+      const model=payload.python_model;
+      if(model) summary.append(make('p','Исследователь · ТОП-'+model.target_rank+' · '+(model.qualified?'модель прошла историческую проверку':model.status==='insufficient_data'?'недостаточно данных':'сохранён базовый прогноз')));
+      const technical=make('details',null,'tla-director-disclosure');
+      technical.append(make('summary','Детали наблюдения'),coverage,
+        badge('Начало '+asTime(experiment.started_at)),badge('Дней '+asNumber(experiment.duration_days)),
+        ...resultLine(payload.result),...trend(payload),...intraday(payload,true));
+      if(next) technical.append(badge('Следующий эксперимент',typeof next === 'string' ? next : next.reason || next.title || next.label));
+      const observed=make('details',null,'tla-director-disclosure');
+      observed.append(make('summary','Автоматические проверки'),recommendationCards(experiment,payload,refresh));
+      detail.replaceChildren(top,info,summary,actions,confirm,...(recommendations?[recommendations]:[]),
+        positionList,technical,observed);
     } catch (error) {
       if (token !== selectedDetail || signal.aborted) return;
       detail.replaceChildren(pauseText('Эксперимент недоступен.'),button('Повторить',refresh));

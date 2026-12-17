@@ -7,10 +7,12 @@ import test from 'node:test';
 const migration=new URL('../supabase/migrations/20261216085526_triovist_strategy_native_v1.sql',import.meta.url);
 const goalMigration=new URL('../supabase/migrations/20261216123718_triovist_listing_goal_fields.sql',import.meta.url);
 const evidenceMigration=new URL('../supabase/migrations/20261216123821_triovist_listing_current_evidence.sql',import.meta.url);
+const autonomousMigration=new URL('../supabase/migrations/20261217135020_triovist_listing_strategy_autonomous_evidence.sql',import.meta.url);
 const owner=randomUUID(), outsider=randomUUID();
 const preset='5f86c24b-9470-4b6f-8136-f92dd79fc23b';
 const group=createHash('sha256').update('Бытовая техника\0Обогреватели').digest('hex').slice(0,32);
-const action={id:'description',kind:'description',sku:'conv-1',title:'Проверить описание'};
+const action={id:'description',kind:'description',sku:'conv-1',title:'Проверить описание',
+  requires_approval:true,evidence:{card_at:new Date().toISOString()}};
 const observing={id:'monitor',kind:'monitoring',sku:'conv-1',title:'Наблюдать'};
 const draft=overrides=>({request_id:randomUUID(),group_id:group,sku_mode:'selected',skus:['conv-1'],target_rank:5,duration_days:14,...overrides});
 const now=()=>new Date().toISOString();
@@ -56,6 +58,7 @@ async function open(t,{catalogCount=32}={}) {
   await db.exec(await readFile(migration,'utf8'));
   await db.exec(await readFile(goalMigration,'utf8'));
   await db.exec(await readFile(evidenceMigration,'utf8'));
+  await db.exec(await readFile(autonomousMigration,'utf8'));
   return db;
 }
 
@@ -75,7 +78,7 @@ const point=(item,key='initial',observed_at=now(),result=null)=>({plan_id:item.p
 test('preserves the pilot draft and validates the goal count and informational budget',async t=>{
   const db=await open(t);
   if (!db) return;
-  await db.exec(await readFile(goalMigration,'utf8'));
+  await db.exec(await readFile(autonomousMigration,'utf8'));
   const pilot=(await read(db,'list')).experiments[0];
   assert.equal(pilot.id,preset);
   assert.equal(pilot.target_count,null);
@@ -184,7 +187,9 @@ test('marks recorded recommendations absent from the latest checkpoint as histor
   const historical=result.recommendations.find(row=>row.id===action.id);
   assert.equal(historical.status,'approved');
   assert.equal(historical.evidence_current,false);
+  assert.equal(historical.requires_approval,false);
   assert.equal(result.recommendations.find(row=>row.id===observing.id).evidence_current,true);
+  await assert.rejects(change(db,'approve',preset,{request_id:randomUUID(),recommendation_id:action.id}),{code:'P0002'});
 });
 
 test('catalog drift skips preset; stopped feedback requires a recorded application; failures retry fairly',async t=>{

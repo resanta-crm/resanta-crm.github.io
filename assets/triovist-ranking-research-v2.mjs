@@ -257,10 +257,11 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
       page = Math.min(page,Math.max(0,Math.ceil(matched.length/limit)-1 || 0));
       const visible = matched.slice(page*limit,(page+1)*limit);
       list.replaceChildren(visible.length ? table('Подгруппы',[
-        'Подгруппа','Категория','SKU',help('С точным местом',notes.positions),'Гипотезы','Снимок',
+        'Подгруппа','Категория','SKU',help('С точным местом',notes.positions),'Готовность данных','Снимок',
       ], visible.map(row => [
         control(row.subgroup || DASH, () => navigate('group',row.id),'tla-research-link'),
-        row.category || DASH,number(row.sku_count),number(row.ranked_sku),number(row.hypothesis_count),moment(row.last_at),
+        row.category || DASH,number(row.sku_count),number(row.ranked_sku),
+        row.competitor_pairs>0?'Есть сравнения с рынком':row.own_pairs>0?'Есть своя история':'Ожидаются наблюдения',moment(row.last_at),
       ])) : status(groups.length ? 'По фильтру подгрупп нет.' : 'Нет опубликованного исследования.'));
       if (embedded && matched.length > limit) {
         const pages = node('div',null,'tla-controls');
@@ -345,6 +346,34 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
       modelPanel.append('Brier ' + number(model.brier) + ' / ' + number(model.baseline_brier));
     }
     const hypotheses = data.hypotheses || [], detail = node('article',null,'tla-research-detail');
+    const conclusions=node('section',null,'tla-daily-summary');
+    const probable=hypotheses.filter(row=>['probable','confirmed_experimental'].includes(row.status));
+    const testing=hypotheses.filter(row=>row.status==='checking');
+    const missing=hypotheses.filter(row=>row.status==='insufficient_data');
+    conclusions.append(node('h3','Что выяснил исследователь'),
+      status(probable.length?probable.map(row=>row.label||row.factor).join(', ')+' · есть подтверждения на наблюдениях или эксперименте, подробности в строках факторов.':
+        'Установленных закономерностей для подгруппы пока нет.'));
+    if(testing.length) conclusions.append(status('Проверяются · '+testing.map(row=>row.label||row.factor).join(', ')+'.'));
+    if(missing.length) conclusions.append(status('Ожидаются сопоставимые снимки для '+missing.length+' факторов.'));
+    const python=data.model_python?.model ? data.model_python : data.python_model?.model ? data.python_model : null;
+    if(python) {
+      const m=python.model;
+      const heading=m.status==='model_qualified'?'Модель прошла историческую проверку':m.status==='baseline_preferred'?
+        'Сохранён базовый прогноз':m.status==='insufficient_data'?'Модель ожидает данных':'Результат модели проверяется';
+      conclusions.append(node('strong','Серверное моделирование · '+heading));
+      if(m.reason) conclusions.append(status(m.reason));
+      if(python.finished_at||python.source_at) conclusions.append(status('Расчёт '+moment(python.finished_at||python.source_at)));
+      const qualified=Object.entries(m.metrics?.targets||{}).filter(([,target])=>target?.qualified_for_forecasts===true);
+      if(qualified.length) conclusions.append(status('Проверенные цели · '+qualified.map(([target])=>'ТОП-'+target).join(', ')));
+      const details=node('details',null,'tla-director-disclosure');
+      details.append(node('summary','Сведения о модели'),help('Метод проверки',notes.model));
+      const comparisons=Object.entries(m.metrics?.targets||{});
+      if(comparisons.length) details.append(table('Проверка модели',['Цель','Модель','Базовая ошибка','Ошибка модели'],comparisons.map(([target,value])=>[
+        'ТОП-'+target,({persistence:'Базовая',logistic:'Логистическая регрессия',extra_trees:'Extra Trees'})[m.active_model?.targets?.[target]?.family]||m.active_model?.targets?.[target]?.family||'—',
+        number(value?.baseline?.brier),number(value?.active?.brier),
+      ])));
+      conclusions.append(details);
+    } else if(embedded) conclusions.append(status('Серверная модель пока не опубликована для этой подгруппы.'));
     detail.hidden = true;
     const choices = [];
     const select = (row, selected) => {
@@ -376,7 +405,9 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
     });
     return [
       header(group.subgroup || 'Подгруппа',notes.groups,control('К подгруппам', () => navigate('groups'))),
-      summary,modelPanel,rows.length ? table('Гипотезы',embedded?['Фактор','Статус','Вывод']:[
+      conclusions,
+      ...[(()=>{const info=node('details',null,'tla-director-disclosure');info.append(node('summary','Данные и базовый прогноз'),summary,modelPanel);return info;})()],
+      rows.length ? table('Гипотезы',embedded?['Фактор','Статус','Вывод']:[
         'Фактор','Статус',help('n',notes.n),help('Оценка',notes.effect),help('95% ДИ',notes.interval),
         help('p',notes.p),help('q',notes.p),
       ], rows) : status('Гипотез пока нет.'),detail,
@@ -417,6 +448,12 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
     panel.replaceChildren(...[nav(),status('Загрузка…')].filter(Boolean));
     try {
       const data = await load(view,view === 'group' ? groupId : null);
+      if(embedded&&view==='group'&&data&&!data.model_python) {
+        try {
+          const python=await rpc('triovist_listing_python_read_v1',{p_group_id:groupId});
+          if(python?.model) data.model_python=python;
+        } catch { /* The live research report remains available if the model endpoint is unavailable. */ }
+      }
       if (!valid(token)) return;
       const render = {groups:showGroups,group:showGroup,runs:showRuns,handoff:showHandoff};
       panel.replaceChildren(...[nav(),...render[view](data || {},token)].filter(Boolean));

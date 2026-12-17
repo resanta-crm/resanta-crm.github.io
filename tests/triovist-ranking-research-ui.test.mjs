@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { openRankingResearch } from '../assets/triovist-ranking-research-v2.mjs';
 import { listingTabs, recommendationCopy } from '../assets/triovist-listing-ai-v1.mjs';
-import { draftValues } from '../assets/triovist-listing-strategy-v1.mjs';
+import { draftValues,changeState,filteredProducts,isDecision,rankLabel } from '../assets/triovist-listing-strategy-v1.mjs';
 
 class Element extends EventTarget {
   constructor(tag) {
@@ -158,7 +158,22 @@ test('a parser description signal remains a verification note and stale stock ca
   assert.equal(description.canApprove,false);
   assert.doesNotMatch(description.action,/Заменить|Изменить/);
   assert.equal(recommendationCopy({signal:'availability'},true).canApprove,false);
-  assert.equal(recommendationCopy({signal:'availability'},false).canApprove,true);
+  assert.equal(recommendationCopy({signal:'availability'},false).canApprove,false);
+});
+
+test('director filters preserve unknown rank and independent availability',() => {
+  const rows=[{sku:'a',baseline_rank:12,observed_rank:35,availability_state:'in'},
+    {sku:'b',baseline_rank:14,observed_rank:2,availability_state:'out'},
+    {sku:'c',observed_rank:null,state:'outside_depth',rank_depth:60,availability_state:'in',change_state:'left'},
+    {sku:'d',observed_rank:null,state:'error'}];
+  assert.deepEqual(filteredProducts(rows,{change:'worsened'}).map(x=>x.sku),['a']);
+  assert.deepEqual(filteredProducts(rows,{availability:'В наличии'}).map(x=>x.sku),['a','c']);
+  assert.deepEqual(filteredProducts(rows,{top:'5'}).map(x=>x.sku),['b']);
+  assert.equal(changeState(rows[3]),'unknown');
+  assert.equal(rankLabel(null,'outside_depth',60),'За ТОП-60');
+  assert.equal(rankLabel(null,'error',60),'Неизвестно');
+  assert.equal(isDecision({kind:'availability',evidence_current:true}),false);
+  assert.equal(isDecision({kind:'availability',evidence_current:true,requires_approval:true}),true);
 });
 
 test('draft target count and informational budget are validated independently of watch confirmation',() => {

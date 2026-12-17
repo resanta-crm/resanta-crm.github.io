@@ -28,12 +28,25 @@ export function strategyWorker({url,secretKey,cronKey,fetchImpl=fetch,now=()=>Da
           const time=now(),end=epoch(plan.ends_at);
           const deadline=Number.isFinite(end)&&time>=end;
           const cutoff=deadline?plan.ends_at:new Date(time).toISOString();
-          const [snapshot,handoff]=await Promise.all([
+          const [snapshot,handoff,model]=await Promise.all([
             rpc('triovist_strategy_input_v1',{p_category:plan.category,p_subgroup:plan.subgroup,p_as_of:cutoff},'strategy_input_failed'),
             work('handoff',{group_id:plan.group_id,cutoff},'strategy_handoff_failed'),
+            rpc('triovist_listing_python_service_read_v1',{p_group_id:plan.group_id,p_cutoff:cutoff},'strategy_handoff_failed')
+              .catch(()=>null),
           ]);
           if (!snapshot?.portfolio?.length) throw Error('strategy_input_failed');
-          const report=analyzePlan(snapshot,plan,{events,checkpoints,handoff,now:time});
+          const at=epoch(cutoff);
+          const published=model?.model;
+          const validated=published&&Number.isFinite(epoch(model.source_at))&&Number.isFinite(epoch(model.finished_at))&&
+            epoch(model.source_at)<=at&&epoch(model.finished_at)<=at&&
+            (!published.group_id||published.group_id===plan.group_id);
+          const target=published?.metrics?.targets?.[String(plan.target_rank)];
+          const python_model=validated?{status:published.status??model.status,source_at:model.source_at,
+            finished_at:model.finished_at,version:published.active_model?.version??null,
+            target_rank:plan.target_rank,decision:target?.decision??null,
+            qualified:target?.qualified_for_forecasts===true,
+            baseline_brier:target?.baseline?.brier??null,active_brier:target?.active?.brier??null}:null;
+          const report=analyzePlan(snapshot,plan,{events,checkpoints,handoff:{...handoff,python_model},now:time});
           const key=digest(JSON.stringify([STRATEGY_VERSION,plan.status,events[0]?.id??null,
             deadline,report.summary,report.actions,report.result]));
           if (!deadline&&checkpoints[0]?.checkpoint_key===key) {

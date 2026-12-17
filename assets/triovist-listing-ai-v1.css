@@ -41,6 +41,13 @@
 .tla-workspace .tla-director-stat { display: grid; min-width: 84px; gap: 2px; padding: 6px 10px; }
 .tla-workspace .tla-director-stat strong { font-size: 19px; line-height: 1; }
 .tla-workspace .tla-director-stat span { display: inline-flex; align-items: center; gap: 2px; color: var(--sub); font-size: 13px; }
+.tla-workspace .tla-daily-summary { display: grid; gap: 7px; background: var(--ab,#e6f1fb); border-left: 3px solid var(--a,#185fa5); padding: 12px 14px; border-radius: 6px; }
+.tla-workspace .tla-daily-summary h3 { font-size: 16px; }
+.tla-workspace .tla-movement { font-weight: 650; }
+.tla-workspace .tla-movement-worsened,.tla-workspace .tla-movement-left { color: var(--r,#a32d2d); }
+.tla-workspace .tla-movement-improved,.tla-workspace .tla-movement-entered { color: var(--g,#196739); }
+.tla-workspace .strategy-products td { min-width: 90px; }
+.tla-workspace .strategy-products td:first-child { min-width: 210px; }
 .tla-workspace .tla-director-recommendations { display: grid; min-width: 0; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
 .tla-workspace .tla-director-recommendations [data-recommendation-help] { justify-self: end; grid-area: 1/2; }
 .tla-workspace .tla-director-recommendations [data-recommendation-proof] { justify-self: end; }

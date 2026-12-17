@@ -1,5 +1,5 @@
-import {openListingStrategy} from './triovist-listing-strategy-v1.mjs?v=2';
-import {createListingHelp,openRankingResearch} from './triovist-ranking-research-v2.mjs?v=3';
+import {openListingStrategy} from './triovist-listing-strategy-v1.mjs?v=3';
+import {createListingHelp,openRankingResearch} from './triovist-ranking-research-v2.mjs?v=4';
 
 export const listingTabs = Object.freeze({
   management: 'Управление',
@@ -45,9 +45,9 @@ export function recommendationCopy(item, stale=staleCard(item.card_at)) {
     reason:'Сигнал парсера показывает, что в снимке не найдено описание.',canApprove:false};
   if (stale) return {title:'Проверить свежий снимок',action:'Для решения требуется новый замер.',
     reason:'Предыдущий замер находится вне допустимого срока.',canApprove:false};
-  return {title:item.title,action:item.signal === 'availability' ?
-    'Сверить доступный остаток и статус предложения на витрине.' : item.action,
-    reason:item.reason,canApprove:item.signal === 'availability'};
+  return {title:item.signal==='availability'?'Сигнал витринного наличия':item.title,
+    action:item.signal === 'availability'?'Агент проверяет остаток и статус предложения на витрине.':item.action,
+    reason:item.reason,canApprove:false};
 }
 
 function historyChart(points, compared = false) {
@@ -138,7 +138,7 @@ export function openListingWorkspace(mount, rpc) {
 
   function recommendations(data) {
     const start = '<section class="tla-start" aria-labelledby="tla-start-title">' +
-      '<h3 id="tla-start-title">Что сделать</h3>' +
+      '<h3 id="tla-start-title">Архив наблюдений</h3>' +
       '<div data-recommendation-help></div>' +
       '</section>';
     if (!data?.strategy_at) return start + '<p>Ожидается первый расчёт рекомендаций.</p>';
@@ -167,7 +167,7 @@ export function openListingWorkspace(mount, rpc) {
         (item.decision ? '' : ' hidden') + '>Открыть журнал решений</button></div></article>';
     }).join('');
 
-    return start + '<header class="tla-recommendation-heading"><div><h3>Предложения к проверке</h3>' +
+    return start + '<header class="tla-recommendation-heading"><div><h3>Сигналы предыдущего расчёта</h3>' +
       '<p class="tla-muted">Расчёт ' + date(data.strategy_at) + ' · Минск</p></div>' +
       '<span class="tla-muted" data-recommendation-total aria-live="polite">' +
       'Новых ' + count(rows.filter(item => !item.decision).length) + ' из ' + count(rows.length) + '</span></header>' +
@@ -314,11 +314,11 @@ export function openListingWorkspace(mount, rpc) {
         if (historySection === 'experiments') await showStrategy('history',strategyPane);
         else await readPane(historySection,pane(historySection));
       } else {
-        const owner = document.createElement('div'), recommendation = document.createElement('div');
-        recommendation.className = 'tla-director-recommendations';
-        recommendation.dataset.legacyPane = 'recommendations';
+        const owner = document.createElement('div'), recommendation=disclosure('recommendations','Архив сигналов по всем товарам');
+        recommendation.open=false;
+        recommendation.classList.add('tla-director-recommendations');
         body.replaceChildren(owner,recommendation);
-        await Promise.all([showStrategy('overview',owner),readPane('recommendations',recommendation)]);
+        await showStrategy('overview',owner);
       }
     } finally {
       if (current(token)) body.setAttribute('aria-busy','false');
