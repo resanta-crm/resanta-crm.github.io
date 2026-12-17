@@ -36,14 +36,20 @@
   return lastSelection.object;
  }
  function pickObject(el){
-  const closest=el.closest('tr,[data-client-id],[data-client],[data-task-id],[data-product-id],[data-sku],[data-id],[data-manager-id],[data-stop-seq],article,.card');
+  const closest=el.closest('tr,[data-client-id],[data-client],[data-task-id],[data-product-id],[data-sku],[data-id],[data-manager-id],[data-stop-seq],.client-card,.visit-card,.route-task-item,.user-row,.promo-card,.budget-card,article,.card');
   if(!closest||closest.closest('[data-context-assignment]'))return null;
   let attr='',value='';
   for(const name of ['data-stop-seq','data-client-id','data-client','data-task-id','data-product-id','data-sku','data-manager-id','data-id','id']){
    const next=closest.getAttribute(name);
    if(next&&next.length<=120&&/^[\p{L}\p{N}_.:-]+$/u.test(next)){attr=name;value=next;break;}
   }
-  const text=(closest.innerText||closest.textContent||'').replace(/\s+/g,' ').trim().slice(0,240);
+  if(!attr&&closest.classList.contains('client-card')){
+   const clientId=closest.getAttribute('onclick')?.match(/openClient\('([0-9a-f-]{36})'\)/i)?.[1];
+   if(clientId){attr='data-client-id';value=clientId;}
+  }
+  const copy=closest.cloneNode(true);
+  copy.querySelectorAll('[data-context-assignment]').forEach(action=>action.remove());
+  const text=(copy.textContent||'').replace(/\s+/g,' ').trim().slice(0,240);
   return text?{attr,value,text}:null;
  }
  if(app)document.addEventListener('click',event=>{
@@ -141,7 +147,11 @@
   const page=document.getElementById('page-'+context.section);if(!page)return false;
   const allowedAttrs=new Set(['data-stop-seq','data-client-id','data-client','data-task-id','data-product-id','data-sku','data-manager-id','data-id','id']);
   const found=(allowedAttrs.has(o.attr)&&o.value?[...page.querySelectorAll('['+o.attr+']')].find(x=>x.getAttribute(o.attr)===o.value):null)||
-   [...page.querySelectorAll('tr,article,.card,[data-id]')].find(x=>x.textContent?.replace(/\s+/g,' ').trim().slice(0,240)===o.text);
+   (o.attr==='data-client-id'&&o.value?[...page.querySelectorAll('.client-card')].find(x=>x.getAttribute('onclick')?.includes(o.value)):null)||
+   [...page.querySelectorAll('tr,article,.card,.client-card,.visit-card,.route-task-item,.user-row,.promo-card,.budget-card,[data-id]')].find(x=>{
+    const copy=x.cloneNode(true);copy.querySelectorAll('[data-context-assignment]').forEach(action=>action.remove());
+    return copy.textContent?.replace(/\s+/g,' ').trim().slice(0,240)===o.text;
+   });
   if(!found)return false;
   found.scrollIntoView({block:'center',behavior:'smooth'});
   found.classList.add('cca-focused');setTimeout(()=>found.classList.remove('cca-focused'),4500);
@@ -221,14 +231,34 @@
  if(app){
   const topbar=app.querySelector('.topbar');
   const create=button('Дать поручение',()=>openDraft(),'btn-secondary cca-top-action');create.dataset.contextAssignment='1';
-  const hint=button('?',()=>{const text='Выберите объект в разделе, затем нажмите «Дать поручение». Ссылка и фильтры сохранятся в личном чате.';alert(text);},'cca-help-button');hint.dataset.contextAssignment='1';hint.title='Как дать поручение';
+  const hint=button('?',()=>{const text='Нажмите «Дать поручение» прямо в строке или карточке. Кнопка вверху создаёт поручение по текущему разделу и фильтрам. Ссылка сохраняется в личном чате.';alert(text);},'cca-help-button');hint.dataset.contextAssignment='1';hint.title='Как дать поручение';
   topbar?.insertBefore(create,topbar.querySelector('.user-badge'));
   create.after(hint);
   const paint=()=>{const allowed=profile()?.role==='boss'&&app.style.display!=='none'&&!!activePage();create.hidden=!allowed;hint.hidden=!allowed;};
-  new MutationObserver(()=>{paint();void openLinkedTask();}).observe(app,{attributes:true,attributeFilter:['style','data-active-page']});
+  let decorateQueued=false;
+  const decorate=()=>{
+   decorateQueued=false;
+   if(profile()?.role!=='boss'||app.style.display==='none')return;
+   const page=ownPage();if(!page)return;
+   const selector='tbody tr,.client-card,.visit-card,.route-task-item,.user-row,.promo-card,.budget-card,article[data-client-id],article[data-product-id],article[data-task-id]';
+   for(const record of page.querySelectorAll(selector)){
+    if(record.dataset.ccaReady||!isVisible(record)||record.closest('[data-context-assignment]'))continue;
+    if(record.matches('tr')&&!record.querySelector('td'))continue;
+    const object=pickObject(record);if(!object?.text)continue;
+    const place=record.matches('tr')?record.querySelector('td:last-child'):record;
+    const action=button('Дать поручение',event=>{
+     event.stopPropagation();lastSelection={section:currentSection(),element:record,object:pickObject(record)||object};openDraft();
+    },'cca-inline-action');
+    action.dataset.contextAssignment='1';action.title='Поручение по этой записи';
+    place.append(action);record.dataset.ccaReady='1';
+   }
+  };
+  const scheduleDecorate=()=>{if(decorateQueued)return;decorateQueued=true;requestAnimationFrame(decorate);};
+  new MutationObserver(()=>{paint();scheduleDecorate();void openLinkedTask();}).observe(app,{attributes:true,attributeFilter:['style','data-active-page']});
+  new MutationObserver(scheduleDecorate).observe(app,{subtree:true,childList:true});
   window.addEventListener('hashchange',()=>void openLinkedTask());
-  setInterval(()=>{paint();void openLinkedTask();},3000);
-  paint();void openLinkedTask();
+  setInterval(()=>{paint();scheduleDecorate();void openLinkedTask();},3000);
+  paint();scheduleDecorate();void openLinkedTask();
  }
  if(standaloneGps)void getDirectory().then(()=>{document.body.dataset.ccaAllowed='1';}).catch(()=>{});
  window.crmContextAssignmentsV1=Object.freeze({openDraft,syncChat,openContext});
