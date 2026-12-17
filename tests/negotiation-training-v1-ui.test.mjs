@@ -79,7 +79,7 @@ test('New client sends audio with consent and can link to an existing card witho
   ];
   window.crmNegotiations.open();
   await settle();
-  click(root,'Открыть');
+  click(root,'Разобрать');
   await settle();
   assert.match(root.textContent,/Какие реплики ваши/);
   assert.match(root.textContent,/Голос 1.*0:04.*Какие товары/);
@@ -123,7 +123,7 @@ test('New client sends audio with consent and can link to an existing card witho
   assert.equal(applied.search,'Точка');
   assert.equal(applied.from,'2026-11-01');
   assert.equal(applied.manager_id,'second');
-  click(root,'Открыть');
+  click(root,'Открыть вопросы');
   await settle();
   const reviewText = root.textContent;
   assert(reviewText.indexOf('Что сделать дальше') < reviewText.indexOf('Ситуация 2 из 2'));
@@ -401,7 +401,7 @@ test('A director can open a private player and read the manager transcript',asyn
   };
   window.crmNegotiations.open();
   await settle();
-  click('Открыть');
+  click('Разобрать');
   await settle();
   assert.match(root.textContent,/Вся расшифровка.*Тестовый разговор/);
   assert.match(root.textContent,/К следующему визиту · рекомендация ИИ.*Уточнить потребность/);

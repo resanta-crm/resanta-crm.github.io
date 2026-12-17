@@ -28,7 +28,8 @@
     const {owner, localId:id, context, visitId, androidSession, createdAt} = state;
     return localAudio(['drafts','chunks'], 'readwrite', table => {
       table('drafts').put({owner,id,context,visitId,androidSession,createdAt,
-        uploadId:state.id, consent:state.consent, hasAudio:!!audio || !!state.savedAudio});
+        uploadId:state.id, consent:state.consent, hasAudio:!!audio || !!state.savedAudio,
+        durationMs:state.durationMs, stopReason:state.stopReason});
       if (audio) {
         if (index === undefined) table('chunks').delete(draftRange(owner,id));
         table('chunks').put({owner,id,index:index ?? 0,audio});
@@ -98,7 +99,7 @@
   let capture, playback;
   let pendingClient;
   let people = [];
-  let historyFilter = {};
+  let historyFilter = {}, historyView = 'work';
   let reportFilter = {};
   let effectivenessFilter = {}, effectivenessPage = 0, effectivenessRecorded = false;
   let pointContext;
@@ -375,28 +376,68 @@
     return updatePeople;
   }
 
+  const historyViews = [['work','К работе'], ['processing','Обработка'], ['problem','Проблемы'], ['done','Завершены'], ['all','Все']];
+  const stopReasons = {manual:'Остановлено в CRM',notification_stop:'Остановлено через уведомление',recorder_error:'Сбой записи Android',microphone_silenced:'Android отключил микрофон',size_limit:'Достигнут лимит файла',service_destroyed:'Служба записи остановлена',session_closed:'Закрыта сессия CRM',browser_interrupted:'Запись прервана браузером',unknown:'Причина остановки неизвестна'};
+  function audioDuration(ms) {
+    if (!Number.isFinite(ms)) return '';
+    const seconds = Math.round(ms/1000);
+    return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+  }
+  function historyStatus(item) {
+    const remaining = item.review?.cases.filter(entry => entry.score === null).length || 0;
+    if (item.review) return remaining ? ['Ждёт ответа','Открыть вопросы','work'] : ['Разбор завершён','Посмотреть разбор','done'];
+    if (item.audio_state === 'ready') return item.voice_count !== null && item.voice_count !== undefined && item.voice_count < 2
+      ? ['Диалог требует проверки','Проверить голоса','problem'] : ['Готово к разбору','Разобрать','work'];
+    if (item.audio_state === 'queued') return ['Расшифровка идёт','Открыть','processing'];
+    if (item.audio_state === 'error') return [item.processing_error === 'no_speech' ? 'Речь не распознана' : 'Ошибка расшифровки','Проверить запись','problem'];
+    if (item.audio_state === 'uploading') return item.queue === 'processing'
+      ? ['Загрузка','Открыть','processing'] : ['Файл не получен','Проверить','problem'];
+    return ['Запись не отправлена','Проверить','problem'];
+  }
+  function historyCard(item, attempt = false) {
+    const [state, action, tone] = historyStatus(item);
+    const row = node('div', undefined, attempt ? 'nt-history-attempt' : 'nt-history-row');
+    const meta = node('div', undefined, 'nt-history-meta');
+    meta.append(node('strong', attempt ? stamp(item.created_at) : item.prospect_name));
+    if (!attempt) meta.append(node('div', [stamp(item.created_at), item.manager_name, item.city, item.address].filter(Boolean).join(' · '), 'nt-muted'));
+    const badges = node('div', undefined, 'nt-history-badges');
+    const stateBadge = node('span',state,'nt-history-badge'); stateBadge.dataset.tone = tone;
+    const audio = node('span',item.audio_available ? '● Аудио есть' + (audioDuration(item.recording_duration_ms) ? ' · ' + audioDuration(item.recording_duration_ms) : '') : item.audio_state === 'ready'
+      ? 'Аудио недоступно · текст есть' : 'Аудио нет на сервере','nt-history-badge');
+    audio.dataset.tone = item.audio_available ? 'done' : 'neutral';
+    badges.append(stateBadge,audio);
+    meta.append(badges);
+    if (item.recording_stop_reason && !['manual','notification_stop'].includes(item.recording_stop_reason)) meta.append(node('div',stopReasons[item.recording_stop_reason],'nt-muted'));
+    row.append(meta,button(action,() => {selectedId = item.id; render();},tone === 'work'));
+    if (item.attempts?.length) {
+      const details = node('details',undefined,'nt-history-attempts');
+      details.append(node('summary','Другие попытки записи · ' + item.attempts.length));
+      for (const other of item.attempts) details.append(historyCard(other,true));
+      row.append(details);
+    }
+    return row;
+  }
   function renderList(ticket) {
     const box = card('История переговоров'), message = status(), form = node('form');
     const populate = filters(form, historyFilter, selection => {
       historyFilter = selection; listPage = 0; render();
     }, {search:true, reset:() => {historyFilter = {}; listPage = 0; render();}});
-    box.append(form, message);
+    const views = node('div',undefined,'nt-actions nt-tabs nt-history-views');
+    const buttons = new Map();
+    for (const [id,label] of historyViews) {
+      const choice = button(label,() => {historyView = id; listPage = 0; render();});
+      choice.setAttribute('aria-pressed',String(historyView === id));
+      buttons.set(id,choice); views.append(choice);
+    }
+    box.append(views,form,message);
     message.textContent = 'Загружаем…';
     page.append(box);
-    api({action:'list', page:listPage, ...historyFilter}).then(({rows, more, managers}) => {
+    api({action:'list', page:listPage, view:historyView, ...historyFilter}).then(({rows, more, managers, counts}) => {
       if (ticket !== layout) return;
       if (Array.isArray(managers)) {people = managers; populate();}
-      message.textContent = rows.length ? '' : 'По выбранным условиям переговоров нет.';
-      for (const item of rows) {
-        const remaining = item.review?.cases.filter(entry => entry.score === null).length || 0;
-        const state = item.review ? remaining ? 'Ждёт ответа · ' + remaining : 'Разбор завершён' : statuses[item.audio_state];
-        const row = node('div', undefined, 'nt-row');
-        const meta = node('div');
-        meta.append(node('strong', item.prospect_name), node('div',
-          [stamp(item.created_at), item.manager_name, item.city, item.address, state].filter(Boolean).join(' · '), 'nt-muted'));
-        row.append(meta, button('Открыть', () => { selectedId = item.id; render(); }));
-        box.append(row);
-      }
+      if (counts) for (const [id,label] of historyViews) buttons.get(id).textContent = label + ' · ' + counts[id];
+      message.textContent = rows.length ? '' : historyView === 'work' ? 'Нет переговоров, ожидающих разбора или ответа.' : 'По выбранным условиям записей нет.';
+      for (const item of rows) box.append(historyCard(item));
       if (listPage > 0 || more) {
         const controls = group();
         if (listPage > 0) controls.append(button('Назад', () => { listPage--; render(); }));
@@ -409,6 +450,7 @@
 
   function historyFromReport(managerId, dates) {
     historyFilter = {from:dates.from, to:dates.to, manager_id:managerId};
+    historyView = 'all';
     tab = 'history';
     selectedId = null;
     listPage = 0;
@@ -772,6 +814,7 @@
         if (owner) box.append(button('Приложить исходную запись',() =>
           begin({id:row.id,prospect_name:row.prospect_name,attachOnly:true})));
       }
+      if (row.recording_stop_reason || Number.isFinite(row.recording_duration_ms)) box.append(node('p',[audioDuration(row.recording_duration_ms),stopReasons[row.recording_stop_reason]].filter(Boolean).join(' · '),'nt-muted'));
       if (owner && ['draft','uploading','error'].includes(row.audio_state) && !row.audio_available) {
         box.append(button('Записать разговор',() => begin({id:row.id,prospect_name:row.prospect_name}),true));
       }
@@ -1180,7 +1223,8 @@
     const state = {owner:currentUser.id, context, file:null, busy:false, android:androidRecorder(),
       localId:draft?.id || crypto.randomUUID(), id:draft?.uploadId || context.id || draft?.id,
       createdAt:draft?.createdAt || Date.now(), visitId:draft?.visitId,
-      consent:!!draft?.consent, androidSession:draft?.androidSession || null, savedAudio:!!draft?.hasAudio};
+      consent:!!draft?.consent, androidSession:draft?.androidSession || null, savedAudio:!!draft?.hasAudio,
+      durationMs:draft?.durationMs, stopReason:draft?.stopReason};
     capture = state;
     delete dialog.dataset.docked;
     dialog.replaceChildren(node('h3',context.attachOnly?'Приложить исходную запись':'Записать разговор'), node('p',context.prospect_name || 'Выбранная торговая точка'));
@@ -1188,7 +1232,20 @@
     const file = input('file'); file.accept = 'audio/*,.m4a,.webm,.mp4';
     const message = status();
     consent.checked = state.consent;
-    let downloadUrl;
+    let downloadUrl, recordingTimer;
+    const checkRecording = async () => {
+      if (capture !== state || !state.androidSession || record.disabled || document.hidden) return;
+      try {
+        const result = await state.android.status({session:state.androidSession});
+        if (capture !== state || !state.androidSession || record.disabled) return;
+        if (!result.active) await recordAndroid(true);
+        else message.textContent = 'Идёт запись' + (audioDuration(result.durationMs) ? ' · ' + audioDuration(result.durationMs) : '');
+      } catch { /* Older Android builds do not expose recording status. */ }
+    };
+    function watchRecording() {
+      if (recordingTimer) window.clearInterval(recordingTimer);
+      if (typeof state.android?.status === 'function') recordingTimer = window.setInterval(checkRecording,2000);
+    }
     const download = button('Скачать запись', () => {
       if (!state.file?.size) return;
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
@@ -1200,6 +1257,7 @@
       link.click();
     });
     dialog.addEventListener('close', () => {
+      if (recordingTimer) window.clearInterval(recordingTimer);
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
       const host = page.querySelector('[data-nt-local-drafts]');
       if (host && permitted()) void renderAudioDrafts(host);
@@ -1213,6 +1271,7 @@
         state.createdAt = Date.now();
         state.savedAudio = false;
         state.persistedFile = null;
+        state.durationMs = undefined; state.stopReason = undefined;
         state.file = null;
         download.hidden = true;
       }
@@ -1299,6 +1358,7 @@
             let saved = false;
             if (recording.size) {
               state.file = recording;
+              state.stopReason = state.sendOnStop && !interrupted ? 'manual' : 'browser_interrupted';
               download.hidden = false;
               // Keep a single final Blob, replacing all the individually saved slices atomically.
               try {
@@ -1308,7 +1368,7 @@
             }
             record.textContent = 'Записать заново';
             record.disabled = false;
-            message.textContent = interrupted
+            message.textContent = interrupted || !state.sendOnStop
               ? recording.size ? 'Запись прервана. Можно отправить записанный фрагмент или начать заново.'
                 : 'Запись прервана. Проверьте микрофон и повторите.'
               : recording.size ? saved ? 'Запись сохранена на устройстве.' : localFailure : 'Микрофон не записал звук.';
@@ -1316,7 +1376,7 @@
             file.disabled = false;
             consent.disabled = false;
             if (state.sendOnStop && recording.size && !interrupted && !state.suspended) send.click();
-            if (interrupted || !recording.size || state.suspended) delete dialog.dataset.docked;
+            if (interrupted || !state.sendOnStop || !recording.size || state.suspended) delete dialog.dataset.docked;
             state.sendOnStop = false;
           });
         if (!state.recorder) {
@@ -1349,8 +1409,22 @@
       const starting = !state.androidSession;
       try {
         if (state.androidSession) {
+          if (restoring && typeof state.android.status === 'function') {
+            const current = await state.android.status({session:state.androidSession}).catch(() => null);
+            if (current?.active) {
+              record.textContent = 'Остановить и отправить';
+              message.textContent = 'Идёт запись' + (audioDuration(current.durationMs) ? ' · ' + audioDuration(current.durationMs) : '');
+              if (!state.suspended) dock();
+              watchRecording();
+              return;
+            }
+          }
+          if (recordingTimer) window.clearInterval(recordingTimer);
           message.textContent = 'Подготавливаем аудио…';
-          const {path} = await state.android.stop({session:state.androidSession});
+          const native = await state.android.stop({session:state.androidSession});
+          const {path,durationMs,stopReason} = native;
+          state.durationMs = durationMs; state.stopReason = stopReason;
+          if (stopReason && !['manual','notification_stop'].includes(stopReason)) restoring = true;
           const response = await fetch(window.Capacitor.convertFileSrc(path));
           if (!response.ok) throw Error('Cannot read recording');
           const audio = await response.blob();
@@ -1363,7 +1437,10 @@
             await saveFile();
             await discardAndroidRecording(state);
             await saveDraft(state);
-            message.textContent = 'Запись сохранена на устройстве.';
+            message.textContent = restoring && state.stopReason && !['manual','notification_stop'].includes(state.stopReason)
+              ? (stopReasons[state.stopReason] || 'Запись прервана') + '. Фрагмент ' + (audioDuration(state.durationMs) || '') + ' сохранён. Проверьте его перед отправкой.'
+              : 'Запись сохранена на устройстве.';
+            if (restoring) delete dialog.dataset.docked;
           } catch { message.textContent = localFailure; }
         } else {
           message.textContent = 'Подключаем микрофон. Если появится запрос Android, разрешите доступ.';
@@ -1378,6 +1455,7 @@
             record.textContent = 'Остановить и отправить';
             message.textContent = 'Идёт запись';
             if (!state.suspended) dock();
+            watchRecording();
             return;
           }
         }
@@ -1447,7 +1525,8 @@
         const starting = !context.id ? await api({...context,action:'create',id}) : null;
         try {
           if (!['queued','ready'].includes(starting?.row?.audio_state)) {
-            const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly});
+            const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly,
+              duration_ms:state.durationMs,stop_reason:state.stopReason});
             const count = Math.ceil(state.file.size / meta.partSize);
             for (let index = 0; index < count; index++) {
               message.textContent = 'Загрузка · ' + (index + 1) + ' из ' + count;
@@ -1516,6 +1595,9 @@
     const finished = capture;
     capture = null;
     delete dialog.dataset.docked;
+    if (finished?.androidSession && !finished.file?.size && !finished.sent) {
+      void finished.android.stop({session:finished.androidSession, reason:'session_closed'}).catch(() => {});
+    }
     if (finished?.recorder?.state === 'recording') finished.recorder.stop();
     finished?.stream?.getTracks().forEach(track => track.stop());
   });
@@ -1590,7 +1672,7 @@
     userId = next; ++layout;
     clearTimeout(pollTimer);
     releasePlayback();
-    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; reportFilter = {}; effectivenessFilter={}; effectivenessPage=0; effectivenessRecorded=false;
+    visitLinks.clear(); pendingClient = null; selectedId = null; pointContext = null; people = []; historyFilter = {}; historyView = 'work'; reportFilter = {}; effectivenessFilter={}; effectivenessPage=0; effectivenessRecorded=false;
     const point = document.getElementById('nt-client-point');
     if (point) {point.hidden = true; point.replaceChildren();}
     page.replaceChildren();

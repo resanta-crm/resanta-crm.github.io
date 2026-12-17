@@ -3,6 +3,7 @@ import { applyAnswer, briefInstruction, clean, initialInstruction, initialReview
 import { audioTypes, createScribe, fileLimit, normalizeBrandText } from './scribe.mjs';
 import { bucket, completeProvider, partSize, pathFor, processOne, processQueue, signedParts, verifyParts } from './recordings.mjs';
 import { followupDialogue, followupInstruction, followupResult, reviewedFollowupInstruction, speakerCount } from './followup.mjs';
+import { historyRows } from './history.mjs';
 import { workbookGrade, workbookInstruction } from './workbook.mjs';
 
 const table = 'crm_negotiation_training_v1';
@@ -307,6 +308,18 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'list') {
       const page = Number.isSafeInteger(body.page) && body.page >= 0 && body.page <= 30000 ? body.page : 0;
+      if (['work','processing','problem','done','all'].includes(body.view)) {
+        const rows = [];
+        const search = clean(body.search, 120).replace(/[%_*\\]/g, '');
+        for (let offset = 0; ; offset += 250) {
+          let query = filtered(svc.from(table).select(shortFields + ',audio_parts,processing_error,transcript,recording_duration_ms,recording_stop_reason'));
+          if (search) query = query.ilike('prospect_name', '%' + search + '%');
+          const batch = check(await query.order('created_at',{ascending:false}).order('id').range(offset,offset+249));
+          rows.push(...batch);
+          if (batch.length < 250) break;
+        }
+        return reply({...historyRows(rows,body.view,page),managers,recording:!!scribeKey});
+      }
       let query = filtered(svc.from(table).select(shortFields));
       const search = clean(body.search, 120).replace(/[%_*\\]/g, '');
       if (search) query = query.ilike('prospect_name', '%' + search + '%');
@@ -414,6 +427,8 @@ Deno.serve(async (req: Request) => {
         audio_state:restore?'ready':'uploading', audio_storage_id:crypto.randomUUID(), audio_type:body.type,
         upload_id:null, upload_size:body.size, upload_part_size:null, consent_at:now(),
         scribe_failures:0, scribe_next_part:0, processing_error:null,
+        recording_duration_ms:Number.isSafeInteger(body.duration_ms) && body.duration_ms>=0 && body.duration_ms<=2147483647 ? body.duration_ms : null,
+        recording_stop_reason:['manual','notification_stop','recorder_error','microphone_silenced','size_limit','service_destroyed','session_closed','browser_interrupted','unknown'].includes(body.stop_reason) ? body.stop_reason : null,
       }));
       return reply({partSize});
     }

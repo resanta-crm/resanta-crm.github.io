@@ -233,3 +233,22 @@ test('Workbook assigns five stages, cites real speakers and averages observed st
   assert.equal(summary.ready_to_review,1);
   assert.equal(summary.workbook_steps[0].name,'Выявление потребностей');
 });
+
+test('History groups nearby failed attempts without hiding valid conversations or older work', async () => {
+  const {historyRows} = await import('../supabase/functions/crm-negotiation-training-v1/history.mjs');
+  const base = {owner_id:'one',client_id:'client',city:'city',address:'point',audio_state:'ready',audio_parts:1,transcript:[{speaker:'a'},{speaker:'b'}]};
+  const row = (id,created_at,extra={}) => ({...base,id,created_at,...extra});
+  const completed = row('completed','2026-12-17T08:04:30Z',{review:{cases:[{score:5}]}});
+  const retry = row('retry','2026-12-17T08:04:54Z',{audio_state:'error',processing_error:'scribe_failed',transcript:null});
+  const otherPoint = row('other','2026-12-17T08:04:55Z',{address:'other',audio_state:'error',audio_parts:null,transcript:null});
+  const separate = row('separate','2026-12-17T08:04:10Z');
+  const older = row('older','2026-12-10T12:00:00Z',{audio_state:'uploading',audio_parts:null,transcript:null});
+  const now=Date.parse('2026-12-17T12:00:00Z');
+  const all=historyRows([retry,otherPoint,completed,separate,older],'all',0,now);
+  assert.deepEqual(all.counts,{work:1,processing:0,problem:2,done:1,all:4});
+  assert.equal(all.rows.find(item=>item.id==='completed').attempts[0].id,'retry');
+  assert.equal(all.rows.find(item=>item.id==='completed').attempts[0].audio_available,true);
+  assert.equal(all.rows.find(item=>item.id==='older').audio_available,false);
+  assert.equal(all.rows.find(item=>item.id==='separate').voice_count,2);
+  assert.deepEqual(historyRows([retry,otherPoint,completed,separate,older],'work',0,now).rows.map(item=>item.id),['separate']);
+});
