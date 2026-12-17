@@ -73,7 +73,11 @@ async function mergeTasks(container,stops){
 function withoutDuplicateReminders(rows,tasks){
  return rows.filter(row=>!tasks.some(task=>{
   const ctx=task.ai_selection_context;
-  return ctx?.placement_id===row.placement_id&&ctx.advice_key===(row.advice_key||'photo');
+  const legacyKey=task.source!=='stand_vision'?'':{
+   'Стенд: повторить фото-контроль':'photo',
+   'Стенд: исправить выкладку':'display',
+  }[task.title];
+  return ctx?.placement_id===row.placement_id&&(ctx.advice_key||legacyKey)===(row.advice_key||'photo');
  }));
 }
 async function routeList(day){

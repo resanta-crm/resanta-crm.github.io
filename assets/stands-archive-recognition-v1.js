@@ -247,7 +247,7 @@ function showAdvice(view,host){
  if(!host||!data?.enabled||!data.recommendations?.length)return;
  const date=data.visit_date?.split('-').reverse().join('.');
  const hasOpenTask=Object.values(data.saved_tasks||{}).some(task=>!task.done);
- const visit=data.point_ambiguous?'Для назначения визита укажите точную торговую точку.':
+ const visit=data.point_ambiguous?'Сверьте адрес стенда и выберите точную торговую точку для маршрута.':
   [data.outlet_address,date?'Ближайший визит · '+date:hasOpenTask?
    'CRM добавит сохранённую задачу к ближайшему визиту по этой точке.':
    'Задачу можно поставить без даты визита.'].filter(Boolean).join(' · ');
@@ -256,20 +256,25 @@ function showAdvice(view,host){
  host.innerHTML='<h3>Рекомендации к визиту</h3><p class="s268-muted">'+escape(visit)+'</p><ul>'+
   data.recommendations.map(item=>{
    const saved=data.saved_tasks?.[item.key];
+   const delegate=view.options.canDelegate?'<button type="button" class="s268-secondary" data-s268-delegate="'+escape(item.key)+'">Поручить директору филиала</button>':'';
    const savedDate=saved?.visit_date?.split('-').reverse().join('.');
    const edit=data.can_approve&&(!saved||saved.auto_prepared&&!saved.done&&!saved.awaiting_photo)?
-    '<button type="button" class="s268-primary" data-s268-choose-advice="'+escape(item.key)+'">'+(saved?'Уточнить задачу':'Поставить задачу')+'</button>':'';
+    '<button type="button" class="s268-primary" data-s268-choose-advice="'+escape(item.key)+'">'+(saved?'Уточнить задачу менеджеру':'Поставить менеджеру')+'</button>':'';
    const action=saved?'<span class="s268-pill '+(saved.awaiting_photo&&!saved.done?'warn':'good')+'">'+
     (saved.done?'Задача выполнена':saved.awaiting_photo?'Визит сохранён · ожидает фото':savedDate?
     'Задача поставлена · '+escape(savedDate):'Задача поставлена · ожидает визита')+'</span>':
     '';
    const locate=item.product_id?'<button type="button" class="s268-secondary" data-s268-locate-advice="'+escape(item.product_id)+'">Товар №'+escape(item.product_number)+' на фото</button>':'';
    return '<li><b>'+escape(item.title)+'</b><p>'+escape(item.instruction)+'</p><small class="s268-muted">'+escape(item.reason)+
-    '</small><div class="s268-advice-actions">'+locate+action+edit+'</div></li>';
+    '</small><div class="s268-advice-actions">'+locate+action+edit+delegate+'</div></li>';
   }).join('')+'</ul><p data-s268-advice-message aria-live="polite">'+escape(view.adviceStatus||'')+'</p>';
  host.querySelectorAll('[data-s268-locate-advice]').forEach(button=>{
   button.onclick=()=>[...view.host.querySelectorAll('[data-s268-archive-product]')]
    .find(item=>item.dataset.s268ArchiveProduct===button.dataset.s268LocateAdvice)?.click();
+ });
+ host.querySelectorAll('[data-s268-delegate]').forEach(button=>{
+  const item=data.recommendations.find(row=>row.key===button.dataset.s268Delegate);
+  button.onclick=()=>view.options.onDirectorAdvice?.(item,view.photoPath);
  });
  host.querySelectorAll('[data-s268-choose-advice]').forEach(button=>{
   button.onclick=()=>{

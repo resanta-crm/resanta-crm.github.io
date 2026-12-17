@@ -4399,7 +4399,7 @@ function routeTaskHtml(tasks,id){
   if(!tasks||!tasks.length)return '';
   // Approved product names belong to the base route renderer as well as the
   // optional compatibility module. Never rewrite saved task text or quantities.
-  const items=tasks.map((t,i)=>'<div class="route-task-item'+(t.source==='stand_advice'?' route-task-stand':'')+'">'+
+  const items=tasks.map((t,i)=>'<div class="route-task-item'+(isStandRouteTask(t)?' route-task-stand':'')+'">'+
     (tasks.length>1?'<b>'+(i+1)+'.</b> ':'')+esc(routeTaskDisplayText(t))+'</div>').join('');
   const photoPlacements=[...new Set(tasks.filter(t=>t.source==='stand_advice'&&t.ai_selection_context?.completion_visit_id&&!t.done)
     .map(t=>t.ai_selection_context.placement_id).filter(value=>/^[\da-f-]{36}$/i.test(value)))];
@@ -4411,10 +4411,14 @@ function routeTaskHtml(tasks,id){
     +photoActions
     +'</div>';
 }
+function isStandRouteTask(task){
+  return task.source==='stand_advice'||task.source==='stand_vision';
+}
 function routeTaskSlot(tasks,taskId,routeId,stops){
-  const html=routeTaskHtml(tasks,taskId);
+  const clientTasks=tasks.filter(task=>!isStandRouteTask(task));
+  const html=routeTaskHtml(clientTasks,taskId);
   if(!routeId)return html;
-  stops.push({routeId:String(routeId),taskId,tasks});
+  stops.push({routeId:String(routeId),taskId,tasks:clientTasks});
   return '<div data-stand-route-tasks="'+escAttr(routeId)+'">'+html+'</div>';
 }
 window.addEventListener('crm-stand-task-photo-saved',()=>{
@@ -4565,7 +4569,7 @@ function renderOpenTasksBlock(clientId,containerId,prefix,decisions,standTasks=[
   for(const k in decisions)delete decisions[k];
   const el=document.getElementById(containerId);
   if(!el)return;
-  const tasks=allTasks.filter(t=>t.client_id===clientId&&t.source!=='stand_advice'&&isActiveTask(t)).concat(standTasks);
+  const tasks=allTasks.filter(t=>t.client_id===clientId&&!isStandRouteTask(t)&&isActiveTask(t)).concat(standTasks);
   if(!tasks.length){el.style.display='none';el.innerHTML='';return;}
   el.style.display='block';
   const defaultNewDate=addLocalDays(TODAY,3);
@@ -4650,7 +4654,7 @@ async function renderQvOpenTasks(clientId){
       allTasks.push(task);
     }
     renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions,tasks);
-    if(tasks.length){
+    if(tasks.some(task=>task.source==='stand_advice')){
       if(saveButton)saveButton.textContent='✓ Сохранить визит';
       const notice=document.createElement('p');
       notice.style.cssText='font-size:12px;color:var(--sub);margin:8px 0';
@@ -4660,8 +4664,7 @@ async function renderQvOpenTasks(clientId){
     void stands.visit(day,routeId,tasks);
   }catch(_){
     if(qvStandTaskRequest!==request||!host.closest('#modal-quick-visit.open'))return;
-    const cached=allTasks.filter(task=>task.source==='stand_advice'&&isActiveTask(task)&&task.ai_selection_context?.route_id===routeId);
-    renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions,cached);
+    renderOpenTasksBlock(clientId,'qv-open-tasks','qv',qvTaskDecisions);
     host.style.display='block';
     const notice=document.createElement('p');
     notice.setAttribute('role','status');

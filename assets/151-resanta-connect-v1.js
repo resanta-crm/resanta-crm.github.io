@@ -135,8 +135,7 @@
   const bubble=node('article','c126-bubble'+(message.sender_id===actor?' mine':''));
   bubble.dataset.message=message.id;
   bubble.dataset.createdAt=message.created_at;
-  const sender=message.sender_id===null&&rooms.find(r=>r.id===message.room_id)?.title==='Контроль переговоров'
-   ?'Ресанта CRM':staffName(message.sender_id);
+  const sender=message.sender_id===null?'Ресанта CRM':staffName(message.sender_id);
   bubble.append(node('b','',sender),node('div','',message.body),node('time','',dateTime(message.created_at)));
   const incomingCall=!!message.call_id&&
     message.sender_id!==actor&&myPermissions?.video_enabled===true&&
@@ -161,6 +160,10 @@
    if(atBottom)host.scrollTop=host.scrollHeight;else if(!bubble.nextElementSibling)$('c216-new-messages').hidden=false;
   }
  }
+ function syncStandAssignments(id,expected){
+  if(profile()?.role==='boss')void window.crmStandDirectorWorkflow?.syncChat($('c126-messages'),id,dbClient(),expected,
+   ()=>isOpen()&&sameActor(expected)&&roomId===id);
+ }
  async function getMessages(){
   const requested=roomId,expected=actor;if(!requested)return;
   const res=await dbClient().from('connect_messages_v1').select(messageColumns).eq('room_id',requested).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(100);
@@ -171,6 +174,7 @@
   if(!rows.length&&!host.dataset.latestMessage)host.replaceChildren(node('div','c126-empty','Напишите первое сообщение.'));
   rows.slice().reverse().forEach(m=>appendMsg(m));
   if(initial)host.scrollTop=host.scrollHeight;
+  syncStandAssignments(requested,expected);
   window.crmConnectNotify128?.markRead(requested);
   await window.crmConnectMedia127?.sync(requested,rows.map(x=>x.id));
  }
@@ -179,6 +183,7 @@
   try{const r=await dbClient().from('connect_messages_v1').select(messageColumns).eq('room_id',requested).or('created_at.lt.'+boundary.created_at+',and(created_at.eq.'+boundary.created_at+',id.lt.'+boundary.id+')').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(100);
    const rows=ensure(r)||[];if(roomId!==requested||actor!==expected||profile()?.id!==expected)return;
    for(const m of rows)appendMsg(m,true);if(rows.length)oldest=rows.at(-1);$('c216-older').hidden=rows.length<100;host.scrollTop=scroll+host.scrollHeight-height;
+   syncStandAssignments(requested,expected);
    await window.crmConnectMedia127?.sync(requested,rows.map(x=>x.id));
   }catch(e){notice(textErr(e),true);}finally{loadingOlder=false;}
  }
@@ -189,6 +194,7 @@
    .on('postgres_changes',{event:'INSERT',schema:'public',table:'connect_messages_v1',filter:'room_id=eq.'+id},e=>{
     if(isOpen()&&sameActor(expected)&&roomId===id&&e.new){
      appendMsg(e.new);
+     syncStandAssignments(id,expected);
      updatePreview(e.new);renderRooms();
      if(e.new.sender_id!==actor){
       window.setTimeout(()=>window.crmConnectMedia127?.syncOne(e.new.id,e.new.room_id),800);

@@ -58,11 +58,20 @@ test('multiple SKU selection and legal/asset changes are audited, not overwritin
  assert.match(sql,/private\.crm_stands_v3_check\(p_placement_id,false\)/);
  assert.match(sql,/private\.crm_stands_v3_check\(p_placement_id,true\)/);
 });
-test('explainable 25/25/35/15 AI and missing evidence not mistaken for negative performance',()=>{
- for(const weight of [25,35,15])assert.match(ui,new RegExp(',\\s*'+weight+'\\s*,'));
- assert.match(ui,/available===100/);
- assert.match(ui,/Ожидается сверка 1С/);
- assert.match(ui,/Косвенный коммерческий сигнал/);
+test('stand efficiency uses two closed shipment periods and current photo fill',()=>{
+ const start=ui.indexOf('function scoreCard('),end=ui.indexOf('function openOriginalPhoto(',start);
+ const scoreCard=vm.runInNewContext(ui.slice(start,end)+'; scoreCard',{
+  photo:p=>p.path,shipmentAmount:String,esc:String,
+ });
+ const stand={path:'current.jpg'};
+ const shipments={ship_6m:50,ship_prev_6m:100,client_history_rows:12,months_loaded:6,previous_months_loaded:6,unique_skus:3};
+ const currentPhoto={storage_path:stand.path,fill_pct:50};
+ const complete=scoreCard(stand,shipments,currentPhoto);
+ assert.match(complete,/50\/100/);
+ assert.match(complete,/Отгрузки 1С по SKU стенда · до 60 баллов/);
+ assert.match(complete,/Заполненность актуального фото · до 40 баллов/);
+ assert.match(scoreCard(stand,{...shipments,client_history_rows:0},currentPhoto),/Оценка пока неполная/);
+ assert.match(scoreCard(stand,shipments,{...currentPhoto,storage_path:'older.jpg'}),/Оценка пока неполная/);
  assert.doesNotMatch(ui,/crm_stands_return_placement/);
 });
 

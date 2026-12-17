@@ -141,11 +141,15 @@ function paint(){
  '<button class="s268-secondary" data-s268-refresh>Повторить</button></div>';return}
  root.innerHTML='<div class="s268">'+hero()+table()+'</div>';
 }
-async function refresh(){
- if(state.loading)return;state.loading=true;paint();
- try{state.data=await rpc('crm_stands_360_v3',{p_limit:150});state.error=''}
- catch(e){state.error=str(e?.message||e);state.data=null}
- finally{state.loading=false;paint()}
+function refresh(){
+ if(state.refreshPromise)return state.refreshPromise;
+ state.loading=true;paint();
+ state.refreshPromise=(async()=>{
+  try{state.data=await rpc('crm_stands_360_v3',{p_limit:150});state.error=''}
+  catch(e){state.error=str(e?.message||e);state.data=null}
+  finally{state.loading=false;state.refreshPromise=null;paint()}
+ })();
+ return state.refreshPromise;
 }
 
 function modal(title,subtitle,body,footer){
@@ -248,6 +252,7 @@ async function detail(id,photoFeedback='',focusSection=false){
    '<div class="s268-detailkpis">'+metric.map(([label,value])=>'<div><small>'+esc(label)+'</small><b>'+esc(value)+'</b></div>').join('')+'</div>'+
    scoreCard(p,s,vr?.data||{stand_present:p.vision_stand_present,fill_pct:p.vision_fill_pct,storage_path:p.vision_photo_evidence_path})+
    brandEvidence(s)+explain({...p,...s})+
+   (['dfs','df'].includes(state.data?.actor_role)?'<section class="s268-detailsection" data-s268-director-workflow></section>':'')+
    '<section class="s268-detailsection"><h3>Фото стенда</h3>'+photoHTML(p,ph?.data)+
    (photo(p)?'<section class="s268-archive-recognition" data-s268-archive><p class="s268-muted">Загружаю распознавание фото…</p></section>':'')+
    help('Источник фото и результат проверки','<p>Источник · '+esc(p.photo_origin==='seller'?'продавец':p.photo_origin==='manager'?'менеджер':'нет записи')+
@@ -261,8 +266,13 @@ async function detail(id,photoFeedback='',focusSection=false){
    '<div class="s268-skus s268-commerce-rows"><table><thead><tr><th>Артикул</th><th>Подтверждение</th><th>Отгрузки за период</th><th>Действие</th></tr></thead><tbody>'+
    rowsHTML+'</tbody></table></div></details>';
   const recognition=host.querySelector('[data-s268-archive]');
-  if(recognition)import('./stands-archive-recognition-v1.js?v=20261216-stand-workspace').then(module=>{
+  const directorHost=host.querySelector('[data-s268-director-workflow]');
+  const directorPanel=directorHost&&window.crmStandDirectorWorkflow?.mountStand(directorHost,id,dbclient(),
+   typeof currentProfile!=='undefined'?currentProfile?.id:null);
+  if(recognition)import('./stands-archive-recognition-v1.js?v=20261217-director-workflow').then(module=>{
    if(recognition.isConnected)module.mount(recognition,id,photo(p),dbclient(),{
+    canDelegate:state.data?.actor_role==='dfs'&&!!directorPanel,
+    onDirectorAdvice:(item,photoPath)=>directorPanel?.openDraft({...item,photoPath}),
     onSkuSaved:message=>void detail(id,message,true),
     openPhoto:(opener,point)=>openOriginalPhoto(photo(p),opener,point),
    });
@@ -667,7 +677,13 @@ async function openVisitPhoto(id){
  if(!standRows().some(stand=>stand.id===id))throw Error('Карточка стенда недоступна');
  photoForm(id);
 }
-window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,openVisitPhoto,version:'stands360-closed-months',
+async function openDetail(id){
+ attachCSS();
+ if(!standRows().some(stand=>stand.id===id))await refresh();
+ if(!standRows().some(stand=>stand.id===id))throw Error('Карточка стенда недоступна');
+ await detail(id);
+}
+window.RESANTA_STANDS_360_V1=Object.freeze({render,refresh,openVisitPhoto,openDetail,version:'stands360-closed-months',
  gpsRequired:false, skuVerified:true, originalDataUntouched:true});
 if(el('st360-root'))render();
 })();

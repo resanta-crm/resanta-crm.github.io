@@ -27,7 +27,11 @@ function load(path,guard){
 }
 function loadMarkdownService(){return load('assets/110-markdown-service-sales-v236233.js','RESANTA_MARKDOWN_SERVICE_SALES_V236233');}
 function loadRouteAudit(){return load('assets/130-route-month-ai-audit-v1.js','RESANTA_ROUTE_MONTH_AI_AUDIT_V1');}
-function loadStands(){return load('assets/268-stands360-uniai-unix-v2.js?standsMoney=20261201&archive=20261216-stand-workspace','RESANTA_STANDS_360_V1');}
+function loadStands(){return load('assets/268-stands360-uniai-unix-v2.js?standsMoney=20261201&archive=20261217-director-workflow','RESANTA_STANDS_360_V1');}
+window.crmOpenStandDetail=async id=>{
+ if(!await loadStands())throw Error('Не удалось загрузить карточку стенда');
+ await window.RESANTA_STANDS_360_V1.openDetail(id);
+};
 window.crmOpenStandVisitPhoto=async id=>{
  if(!await loadStands())throw Error('Не удалось загрузить карточку стенда');
  return window.RESANTA_STANDS_360_V1.openVisitPhoto(id);
