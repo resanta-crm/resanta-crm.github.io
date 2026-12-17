@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {assessExperiments} from './experiments.mjs';
 import {blockMedianInterval, adjustHolm, forecastTop10, median, twoSidedSignTest} from './statistics.mjs';
 import {intradaySummary,keyForGroup} from './strategy-data.mjs';
+import {rankingGroupInput} from './ranking-input.mjs';
 
 export const VERSION = 'ranking-crm-2026-12-16.5';
 const HOUR = 3600000;
@@ -145,7 +146,11 @@ function augment(row, market, sales, stocks) {
   const rawDelivery = row.delivery_days ?? row.delivery_minsk_days;
   const place = String(row.delivery_region || row.region ||
     (row.source === 'promoted_21vek_top' && positive(rawDelivery) ? 'minsk' : '')).toLowerCase();
-  return {...row, market: comparable, values: {
+  return {...row, market: comparable, feature_times:{
+    relative_price:comparable&&aligned?new Date(Math.max(reportedCardAt,millis(comparable.observed_at))).toISOString():null,
+    stock:inventory?.observed_at??null,sales:salesPoint?.row_availability_verified===true?salesPoint.available_at:null,
+    advertising:row.ad_observed_at??null,popularity:row.popularity_observed_at??null,
+  }, values: {
     price,
     relative_price: price && comparable?.price ? price/comparable.price : null,
     availability: aligned && status === 'in' ? 1 : aligned && status === 'out' ? 0 : null,
@@ -271,6 +276,39 @@ function factorResult(key, spec, pairs, rows, observedAt) {
   out.notes.train_direction = Math.sign(median(samples.slice(0,split)));
   out.reason = 'Есть оценка ассоциации по датам. Неизмеренные акции, сезонность и обратная причинность остаются возможными.';
   return out;
+}
+
+// Python training uses the same as-of preparation as the native historical research.
+export function prepareRankingInput(snapshot, groupId, observedAt) {
+  const cutoff=millis(observedAt);
+  if (!Number.isFinite(cutoff)) throw Error('invalid_research_cutoff');
+  const portfolio=snapshot.portfolio??[];
+  const groups=new Map(),memberships=new Map();
+  for (const row of portfolio) {
+    if (!sku(row)) continue;
+    const key=keyOf(row),id=digest(key);
+    if (!groups.has(id)) groups.set(id,{id,key,skus:new Set(),rows:[]});
+    groups.get(id).skus.add(sku(row));
+    if (!memberships.has(sku(row))) memberships.set(sku(row),new Set());
+    memberships.get(sku(row)).add(key);
+  }
+  const group=groups.get(groupId);
+  if (!group) throw Error('ranking_group_mismatch');
+  const visible=row=>Number.isFinite(millis(row.observed_at))&&millis(row.observed_at)<=cutoff;
+  const market=buildMarket((snapshot.competitors??[]).filter(visible));
+  const sales=bySku(snapshot.sales??[],'available_at',row=>row.closed===true&&row.grain==='month'&&number(row.units)!==null);
+  const stocksRaw=bySku((snapshot.stocks??[]).map(row=>({...row,warehouse:row.warehouse||row.source})),
+    'observed_at',row=>row.warehouse&&number(row.quantity)!==null);
+  const stocks=new Map([...stocksRaw].filter(([,rows])=>new Set(rows.map(row=>row.warehouse)).size===1));
+  const member=row=>group.skus.has(sku(row))&&visible(row)&&
+    (row.category&&row.subgroup?keyOf(row)===group.key:memberships.get(sku(row))?.size===1);
+  // Without a validated market scope the market remains unmatched.
+  const marketScopeKeys=snapshot.market_scope_map?.[group.id]??[];
+  for (const row of snapshot.own??[]) if (member(row))
+    group.rows.push(augment({...row,market_scope_keys:marketScopeKeys},market,sales,stocks));
+  const hourly=(snapshot.hourly??[]).filter(member);
+  const marketOwn=(snapshot.native_market_own??[]).filter(row=>member(row)&&marketScopeKeys.includes(row.scope_key));
+  return rankingGroupInput(group,hourly,contexts,marketOwn);
 }
 
 export function analyzeSnapshot(snapshot, observedAt = new Date().toISOString(), {allowEmptyGroupHistory=false}={}) {
