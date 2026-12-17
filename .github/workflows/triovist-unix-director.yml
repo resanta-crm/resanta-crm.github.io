@@ -56,6 +56,8 @@ jobs:
             node tests/triovist-production-rollout-scope-v1.mjs /tmp/changed-files
           fi
           cat /tmp/changed-files
+          # The 21vek release has its own exact file scope and parser/RPC checks.
+          if [ "${GITHUB_HEAD_REF:-}" = "release/21vek-comparison-20261217" ]; then exit 0; fi
           # Keep this older scope gate specific to its own feature branch; tests still run.
           if [ "$GITHUB_HEAD_REF" = "fix/manager-feedback-20261106" ]; then exit 0; fi
           ! (grep -vxF 'assets/106-triovist-competitors-v236218.js' /tmp/changed-files | grep -E '(^assets/(80-triovist-21vek-control-v236107|106-triovist-competitors-v236218)[.]js$|^[.]github/workflows/.*parser)')
