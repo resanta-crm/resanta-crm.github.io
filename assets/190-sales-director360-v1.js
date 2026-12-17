@@ -22,6 +22,7 @@ const arr=v=>Array.isArray(v)?v:[];
 const boss=()=>{try{return currentProfile?.role==='boss'}catch(_){return false}};
 const managerMe=()=>{try{return String(currentProfile?.name||'').trim()}catch(_){return''}};
 const viewer=()=>{try{return String(currentProfile?.id||currentProfile?.email||managerMe())}catch(_){return managerMe()}};
+const pdzPrivateSlot=()=>viewer()==='544fb1e2-ef70-44de-bc62-e0e1596a4bfc'?'<div id="s360-pdz-private"></div>':'';
 const active=()=>{try{return typeof crmActivePage==='function'?crmActivePage():$('app')?.dataset?.activePage}catch(_){return''}};
 const dbx=()=>{try{return typeof db!=='undefined'?db:w.db}catch(_){return w.db}};
 const currentYear=()=>{try{return Number(String(TODAY||'').slice(0,4))||new Date().getFullYear()}catch(_){return new Date().getFullYear()}};
@@ -1159,10 +1160,11 @@ function applyBranchPeriods(periods){
 }
 function renderSalesBody(root,body){
  const branch=w.RESANTA_BRANCH_SALES_PERIODS_V1;
- if(!branch){root.innerHTML=headerHtml(state.data)+body;return;}
+ if(!branch){root.innerHTML=headerHtml(state.data)+pdzPrivateSlot()+body;w.RESANTA_SALES_PDZ_PRIVATE_V1?.mount();return;}
  if(!root.querySelector('#s360-branch-periods')){
   root.innerHTML=headerHtml(state.data)+
    '<div class="s360-panel"><div id="s360-branch-manager" class="s360-filters"></div><div id="s360-branch-periods"></div></div>'+
+   pdzPrivateSlot()+
    '<details id="s360-field-details" class="s360-panel"><summary>АКБ, план и клиенты</summary><div id="s360-field-body"></div></details>';
   $('s360-field-details')?.addEventListener('toggle',()=>{if($('s360-field-details')?.open){render();refreshBranchClients();}});
  }
@@ -1172,6 +1174,7 @@ function renderSalesBody(root,body){
  $('s360-field-body').innerHTML=body;
  branch.mount($('s360-branch-periods'),{actor:viewer(),manager:boss()&&state.manager!=='all'?state.manager:null,db:dbx(),
   onPeriods:applyBranchPeriods,onView:view=>{state.branchView=view;$('s360-field-details').hidden=view!=='overview';options.hidden=view==='price';refreshBranchClients();}});
+ w.RESANTA_SALES_PDZ_PRIVATE_V1?.mount();
 }
 function render(){
  const root=mount();if(!root)return;
