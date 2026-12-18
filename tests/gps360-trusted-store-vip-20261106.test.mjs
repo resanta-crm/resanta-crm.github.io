@@ -112,3 +112,25 @@ test('VIP cleanup excludes false new client but never edits historical sales',()
  assert.match(vipSql,/is_archived=TRUE/);
  assert.doesNotMatch(vipSql,/\bDELETE\s+FROM\b|\bUPDATE\s+public\.purchase_history\b/i);
 });
+
+test('mobile check-in uses the selected physical point and never shifts its anchor from a distant phone',async()=>{
+ const mobile=get('assets/02-mobile-gps-base.js');
+ const start=mobile.indexOf('  checkinHere=async function(');
+ const code=mobile.slice(start,mobile.indexOf("  window.addEventListener('online'",start));
+ const selected={id:'exact',manager_name:'Шкуран'},wrong={id:'similar',manager_name:'Шкуран'};
+ const route={id:'route',client_id:'exact',physical_point_id:'shop'};
+ const point={...route,gps_anchor_linked_exact:true};
+ let samples=0,observation={status:'far',distance:1417,note:'Вне геозоны'};const alerts=[],events=[];
+ const context={allClients:[wrong,selected],allRoutePlans:[route],clientForRoutePlan:()=>selected,
+  checkinHere:null,currentProfile:{name:'Шкуран'},document:{getElementById:()=>null},window:{dispatchEvent:e=>events.push(e)},
+  CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail;}},
+  getGeoNow:async()=>({lat:52,lng:30,accuracy:2}),gpsResolveRoutePointForVisit:async(c,r)=>{assert.equal(c,selected);assert.equal(r,route);return point;},
+  gpsCheckAgainstClient:(c,geo,p)=>{assert.equal(c,selected);assert.equal(p,point);return observation;},
+  gpsSaveSample:async()=>{samples++;return {ok:true};},runRequest:async()=>({}),alert:x=>alerts.push(x),renderMyRoutes(){},console};
+ vm.runInNewContext(code,context);
+ await context.checkinHere(wrong.id,null,'my-routes',route.id);
+ assert.equal(samples,0);assert.equal(events.length,0);assert.match(alerts[0],/1417 м/);assert.match(alerts[0],/Координата ТТ не изменена/);
+ observation={status:'confirmed',distance:12,note:'На точке'};
+ await context.checkinHere(wrong.id,null,'my-routes',route.id);
+ assert.equal(samples,1);assert.equal(events[0].detail.route_plan_id,route.id);
+});

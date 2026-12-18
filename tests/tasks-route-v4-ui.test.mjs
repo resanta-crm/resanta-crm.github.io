@@ -851,3 +851,33 @@ test('archive removes open work from Tasks and retains it in History',async()=>{
  await h.click('view','history');
  assert.match(h.document.querySelector('[data-value="t:'+tid+'"]').textContent,/Отменено/);
 });
+
+test('successive official absences defer both route tasks and shipment control without closing history',async()=>{
+ let now=Date.parse('2026-12-18T09:00:00Z');
+ class ClockDate extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}}
+ const core=fs.readFileSync(new URL('../assets/01-crm-core.js',import.meta.url),'utf8');
+ const graceSource=core.slice(core.indexOf('function taskAbsenceGraceDate('),core.indexOf('// CRM запущена'));
+ const absences=[{manager_name:'Руднев',date_from:'2026-12-04',date_to:'2026-12-11',status:'active'},
+  {manager_name:'Руднев',date_from:'2026-12-14',date_to:'2026-12-18',status:'active'},
+  {manager_name:'Руднев',date_from:'2026-12-21',date_to:'2026-12-31',status:'cancelled'}];
+ const grace=vm.runInNewContext(graceSource+'\ntaskAbsenceGraceDate',{allManagerAbsences:absences,normalizePersonName:String,taskManagerName:t=>t.manager_name,
+  addLocalDays:(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*86400000).toISOString().slice(0,10)});
+ assert.equal(grace({manager_name:'Руднев',due_date:'2026-12-04'}),'2026-12-20');
+ assert.equal(grace({manager_name:'Руднев',due_date:'2026-12-11'}),'2026-12-20');
+ assert.equal(grace({manager_name:'Руднев',due_date:'2026-12-03'}),null);
+ const h=harness('manager',{Date:ClockDate,taskAbsenceGraceDate:grace});
+ await h.settle();
+ const t=h.data.tasks[0],a=h.data.crm_task_assignments_v5[0],c=h.data.crm_task_contracts_v4[0];
+ Object.assign(t,{due_date:'2026-12-11'});Object.assign(a,{week_start:'2026-12-07',route_day:'2026-12-09'});
+ Object.assign(c,{week_start:'2026-12-07',route_day:'2026-12-09',control_at:'2026-12-11T15:00:00Z',state:'not_achieved'});
+ h.data.tasks.push({...t,id:'potential',title:'Визит во время больничного'},{...t,id:'prior',source:'manual',due_date:'2026-12-03'});
+ h.data.crm_task_assignments_v5.push({...a,task_id:'potential',kind:'potential'});
+ h.api.ensure(true);await h.settle();
+ assert.deepEqual(Array.from(h.api.overview().filter(h.api.overdue).map(r=>r.id)),['prior']);
+ h.api.openOverdue();await h.settle();
+ h.api.ensure(true);await h.settle();
+ assert.deepEqual([...h.document.querySelectorAll('.tr-list [data-tr="select"]')].map(e=>e.dataset.value),['t:prior']);
+ now=Date.parse('2026-12-21T09:00:00Z');h.api.paint();
+ assert.deepEqual(Array.from(h.api.overview().filter(h.api.overdue).map(r=>r.id)).sort(),['potential','prior',tid].sort());
+ assert.equal(t.done,false);assert.equal(c.control_at,'2026-12-11T15:00:00Z');
+});

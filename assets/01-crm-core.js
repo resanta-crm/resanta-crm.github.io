@@ -1185,8 +1185,20 @@ function routePlanExcusedByAbsence(r){
   return !!(r&&managerAbsenceCovering(r.manager_name,r.visit_date));
 }
 function taskAbsenceGraceDate(t){
-  const a=t&&t.due_date?managerAbsenceCovering(taskManagerName(t),t.due_date):null;
-  return a?addLocalDays(a.date_to,2):null;
+  if(!t?.due_date)return null;
+  const manager=normalizePersonName(taskManagerName(t));
+  const periods=(allManagerAbsences||[]).filter(a=>a&&a.status!=='cancelled'&&a.status!=='deleted'&&
+    normalizePersonName(a.manager_name)===manager).sort((a,b)=>a.date_from.localeCompare(b.date_from));
+  const first=periods.find(a=>a.date_from<=t.due_date&&a.date_to>=t.due_date);
+  if(!first)return null;
+  let end=first.date_to;
+  // The next official absence can start before the first overdue day, including after a weekend.
+  for(const period of periods){
+    if(period.date_to<=end)continue;
+    if(period.date_from>addLocalDays(end,3))break;
+    end=period.date_to;
+  }
+  return addLocalDays(end,2);
 }
 // CRM запущена в рабочую эксплуатацию с 06.07.2026. Более ранние точки
 // маршрута относятся к тестовому/подготовительному периоду и не должны

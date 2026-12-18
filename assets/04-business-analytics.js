@@ -3119,6 +3119,9 @@ async function loadAbsences(force=false){
     if(error)throw error;
     allManagerAbsences=(data||[]).filter(x=>x.status!=='deleted');
     absLoaded=true;
+    // The same absence dates are used in the task list and all overdue badges.
+    window.dispatchEvent(new Event('crm-tasks-updated'));
+    if(document.getElementById('page-tasks')?.classList.contains('active'))window.RESANTA_TASKS_ROUTE_V4?.paint();
     // Справочник отсутствий не перерисовывает скрытый Dashboard.
     if((typeof crmActivePage==='function'?crmActivePage():'')==='dashboard'){try{buildDashboard?.();}catch(_){ }}
     renderAbsenceDecorations();

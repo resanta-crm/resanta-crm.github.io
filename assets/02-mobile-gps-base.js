@@ -2268,9 +2268,12 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
   // Обновлённая кнопка «На точке»: при слабой связи пользователь получает
   // честное сообщение «сохранено на устройстве», а не пугающий Failed to fetch.
   checkinHere=async function(clientId,sourceBtn,returnMode,routePlanId){
-    const c=allClients.find(x=>String(x.id)===String(clientId));
+    const plan=routePlanId?allRoutePlans.find(r=>String(r.id)===String(routePlanId)):null;
+    if(routePlanId&&!plan){alert('Обновите маршрут, чтобы выбрать точную торговую точку.');return;}
+    const linked=[plan?.client_id,...(plan?.linked_client_ids||[])].filter(Boolean).map(String);
+    const c=linked.length&&!linked.includes(String(clientId))?clientForRoutePlan(plan):allClients.find(x=>String(x.id)===String(clientId));
     if(!c)return;
-    const negotiationReminder=window.crmNegotiations?.beginCheckin(clientId,routePlanId,returnMode);
+    const negotiationReminder=window.crmNegotiations?.beginCheckin(c.id,routePlanId,returnMode);
     const btn=sourceBtn||document.getElementById('checkin-btn');
     const oldText=btn?btn.textContent:'📍 Я на точке';
     if(btn){btn.disabled=true;btn.textContent='📍 Определяю...';}
@@ -2286,8 +2289,12 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
       return;
     }
 
-    const chk=gpsCheckAgainstClient(c,geo);
-    const saved=await gpsSaveSample(c,geo,'checkin');
+    const point=await gpsResolveRoutePointForVisit(c,plan);
+    const chk=gpsCheckAgainstClient(c,geo,point);
+    const outside=chk.status==='far'||(chk.distance!=null&&chk.distance>250+Math.min(Number(geo.accuracy)||0,200));
+    // A check-in after leaving a shop is a movement point, not a new shop coordinate.
+    const sample=!outside&&(!plan?.physical_point_id||point?.gps_anchor_linked_exact===true);
+    const saved=sample?await gpsSaveSample(c,geo,'checkin'):{ok:true,skipped:true};
     if(!saved.ok){
       alert('Координаты телефона получены, но CRM не смогла сохранить замер.\n\n'+saved.error+'\n\nСообщите руководителю.');
       return;
@@ -2302,17 +2309,17 @@ window.RESANTA_FALLING_MANAGER_FIX=Object.freeze({version:'20.4.0',autoRefresh:t
         lat:geo.lat,lng:geo.lng,accuracy:geo.accuracy,source:'checkin'
       }),'сохранение точки движения',2).catch(e=>console.warn('Точка движения не сохранена',e));
 
-      const gf=clientGeofence(c);
-      const left=Math.max(0,GPS_MIN_SAMPLES-(c.gps_samples_cnt||0));
-      alert('✅ Замер записан (точность ±'+(geo.accuracy||'?')+' м).\n\n'
-        +(gf&&gf.verified?'Координаты ТТ выверены.':'Осталось замеров с других дней: '+left+'.')
-        +(chk.distance!=null?'\n\nРасстояние до текущей точки клиента: '+chk.distance+' м.':''));
+      const title=outside?'📍 Вы вне зоны торговой точки. Координата ТТ не изменена.':saved.skipped?'📍 Координата телефона получена.':'✅ Замер записан (точность ±'+(geo.accuracy||'?')+' м).';
+      alert(title+'\n\n'+chk.note
+        +(chk.distance!=null?'\n\nРасстояние от телефона до ТТ: '+chk.distance+' м.':''));
     }
-
+    if(!outside&&plan?.physical_point_id&&Number(geo.accuracy)>0&&Number(geo.accuracy)<=60){
+      window.dispatchEvent(new CustomEvent('resanta-gps360-store-check',{detail:{route_plan_id:routePlanId,lat:geo.lat,lng:geo.lng,accuracy:Number(geo.accuracy),taken_at:new Date().toISOString(),source:'checkin'}}));
+    }
     if(negotiationReminder?.())return;
     if(returnMode==='my-routes')renderMyRoutes();
     else if(returnMode==='route')renderRoute();
-    else openClient(clientId);
+    else openClient(c.id);
   };
 
   window.addEventListener('online',()=>setTimeout(()=>flushPendingClientGps(true),500));

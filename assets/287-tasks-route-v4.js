@@ -171,18 +171,18 @@ function overdue(t){
  const summary=S.overview?.rows.has(t),a=summary?S.overview.assignments.get(t.id):assignment(t),c=summary?S.overview.contracts.get(t.id):contract(t);
  const today=day(),routeDay=taskRouteDay(a,c);
  if(routeDay>today||!taskVisible(t,today,a||null,c||null)||!awaitingWork(stateOf({t,a},c||null)))return false;
+ const grace=absenceDeadline(t,a,c);
+ if(grace&&(a||c)&&grace>=today)return false;
  if(c)return !c.check_issue&&Date.parse(c.control_at)<Date.now();
- if(a?.week_start){
-  const due=assignedControlDay(a);
-  const grace=typeof taskAbsenceGraceDate==='function'?taskAbsenceGraceDate({...t,due_date:due}):null;
-  return (grace||due)<day();
- }
+ if(a?.week_start)return (grace||assignedControlDay(a))<today;
  try{if(typeof isTaskOverdue==='function')return isTaskOverdue(t);}catch{}
  return !!t.due_date&&t.due_date<day();
 }
 function deadlineGroup(e,state=stateOf(e),today=day()){
  if(!awaitingWork(state)||state==='check')return '';
  if(overdue(e.t))return 'overdue';
+ const grace=absenceDeadline(e.t,e.a,contract(e.t));
+ if(grace&&grace>=today)return grace===today?'today':'upcoming';
  const control=controlDate(e);
  const routeDay=taskRouteDay(e.a,contract(e.t));
  const visit=!boss()||e.a?.kind==='potential'?routeDay:'';
@@ -206,8 +206,8 @@ function entries(all=allEntries()){
   .sort((a,b)=>String(b.t.created_at||b.t.due_date||'').localeCompare(String(a.t.created_at||a.t.due_date||''))||String(a.t.id).localeCompare(String(b.t.id)));
 }
 function taskLabel(e){if(!e.t)return tag('Предложение по визиту');if(directorClosed(e.t))return tag('Закрыта руководителем');const state=stateOf(e),c=contract(e.t),verified=c?.state==='verified';return tag(({done:verified?'Выполнено · подтверждено 1С':e.a?(e.t.closed_by&&e.t.closed_by!==e.t.manager_name?'Завершено · итог разбора':'Выполнено · результат менеджера'):'Выполнено · сохранённая отметка',recorded:'Завершено · сохранённая отметка',partial:'Частично выполнено',check:'Проверить данные',failed:'Отгрузка к сроку не подтверждена 1С',open:e.a?.kind==='potential'&&boss()&&overdue(e.t)?'Ожидает разбора':c?'Ждём подтверждение 1С':overdue(e.t)?'Просрочено':'В работе',cancelled:'Отменено',review:'Требует разбора',replaced:'Заменено другой задачей',pending:'Ожидает утверждения'})[state],state==='done'?'good':['partial','check','failed'].includes(state)?'review':'');}
-function label(e){const plan=S.shelfPlans.find(p=>p.route_id===(e.r?.id||assignment(e.t)?.route_id)&&p.client_id===e.c?.id),timing=deadlineGroup(e);return taskLabel(e)+
- (timing==='today'||timing==='upcoming'?' '+tag(timing==='today'?'Сегодня':'Предстоит'):'')+
+function label(e){const plan=S.shelfPlans.find(p=>p.route_id===(e.r?.id||assignment(e.t)?.route_id)&&p.client_id===e.c?.id),timing=deadlineGroup(e),grace=absenceDeadline(e.t,e.a,contract(e.t));return taskLabel(e)+
+ (timing==='today'||timing==='upcoming'?' '+tag(grace&&grace>=day()?'Отсрочка до '+pretty(grace):timing==='today'?'Сегодня':'Предстоит'):'')+
  (plan&&(!w.crmShelfCount||shelfRoute(e.r||{id:plan.route_id},e.c))?' '+tag(plan.scan_id?'Полка ✓':plan.route_day<=day()?'Пора пересчитать полку':'Пересчёт запланирован',plan.scan_id?'good':''):'');}
 function routeAgenda(current,all){if(S.view!=='tasks')return '';const open=!boss()||S.agendaOpen,today=day();const routes=current.filter(r=>!network(r)&&(!S.kind||(client(r.client_id)?.client_status==='Потенциальный'?'potential':'work')===S.kind)).sort((a,b)=>a.visit_date.localeCompare(b.visit_date)||a.manager_name.localeCompare(b.manager_name,'ru')||(a.sort_order||0)-(b.sort_order||0));const byId=new Map(all.map(e=>[e.t.id,e.t]));return '<details class="tr-panel tr-route-agenda"'+(open?' open':'')+'><summary><b>Клиенты маршрута недели · '+routes.length+'</b></summary>'+(open?'<p class="tr-sub">Сохранённые руководителем визиты. Задачи на продажу и их проценты учитываются отдельно после утверждения.</p><div class="tr-table-wrap"><table><thead><tr><th>День / менеджер</th><th>Торговая точка</th><th>Задача</th></tr></thead><tbody>'+routes.map(r=>{const assigned=S.assignments.filter(a=>a.route_id===r.id&&!a.cancelled&&(boss()||a.route_day<=today));return '<tr><td>'+esc(pretty(r.visit_date))+'<br>'+esc(r.manager_name)+'</td><td><b>'+esc(r.client_name)+'</b><br>'+esc(r.city||'')+' · '+esc(r.address||'')+'</td><td>'+(!boss()&&r.visit_date>today?'—':assigned.length?assigned.map(a=>{const t=byId.get(a.task_id);return t?'<button data-tr="route-task" data-value="t:'+esc(t.id)+'">'+esc(t.title||'Открыть задачу')+'</button>':'Задача поставлена';}).join('<br>'):'Задача ещё не поставлена')+'</td></tr>';}).join('')+'</tbody></table></div>'+(!routes.length?'<p>На выбранную неделю нет сохранённых клиентских визитов.</p>':'')+'':'')+'</details>';}
 function metrics(es){const work=es.filter(e=>kindOf(e)==='work'),leads=es.filter(e=>kindOf(e)==='potential');const byId=new Map(es.map(e=>[e.t.id,e]));const plans=S.shelfPlans.filter(p=>{const e=byId.get(p.task_id);return e&&(!w.crmShelfCount||shelfRoute(e.r||{id:p.route_id},e.c));});const metric=(name,n,total,kind)=>'<button class="tr-panel" data-tr="metric" data-value="'+kind+'"><div class="tr-sub">'+name+'</div><div class="tr-number">'+(total?Math.round(n/total*100)+'%':'—')+'</div><div>'+n+' из '+total+'</div><div class="tr-meter"><span style="width:'+(total?n/total*100:0)+'%"></span></div></button>';return '<div class="tr-metrics">'+metric('Задачи по рабочим клиентам',work.filter(e=>stateOf(e)==='done').length,work.length,'work')+metric('Задачи по потенциальным клиентам',leads.filter(e=>stateOf(e)==='done').length,leads.length,'potential')+metric('Проверка полки',plans.filter(p=>p.scan_id).length,plans.length,'shelf')+'</div>';}
@@ -266,10 +266,19 @@ const assignedControlDay=a=>plus(a.week_start,4);
 function controlDate(e,c=contract(e.t)){
  return c?.control_at?minskDay.format(new Date(c.control_at)):e.a?.week_start?assignedControlDay(e.a):e.t?.due_date;
 }
+function absenceDeadline(t,a,c){
+ if(typeof taskAbsenceGraceDate!=='function'||!t||(!a&&!c&&t.source==='context_assignment'))return null;
+ const control=controlDate({t,a},c||null),routeDay=taskRouteDay(a,c);
+ const dates=[...new Set([control,routeDay].filter(Boolean))];
+ const grace=dates.map(due_date=>taskAbsenceGraceDate({...t,due_date})).filter(Boolean).sort().pop();
+ return grace&&(!control||grace>=control)?grace:null;
+}
 function taskDates(e,c){
  const control=controlDate(e,c),routeDay=e.a?.route_day||e.r?.visit_date;
+ const grace=absenceDeadline(e.t,e.a,c);
  const dates=[routeDay?'Маршрут · '+pretty(routeDay):'',
-  control?(c?'Проверка отгрузки к ':'Срок · ')+pretty(control):''];
+  control?(c?'Проверка отгрузки к ':'Срок · ')+pretty(control):'',
+  grace&&grace>=day()&&awaitingWork(stateOf(e,c))?'Отсрочка из-за отсутствия до '+pretty(grace):''];
  return dates.filter(Boolean).concat(e.r?.address||e.c?.address||[]).map(esc).join(' · ');
 }
 function directorGuidance(e){

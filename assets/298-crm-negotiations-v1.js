@@ -3,6 +3,7 @@
   const page = document.getElementById('page-negotiations');
   const dialog = document.getElementById('neg-training-dialog');
   const visitLinks = new Map();
+  let visitDraftLookup = 0;
   let audioDraftDb;
   function localAudio(stores, mode, run) {
     if (!window.indexedDB) return Promise.reject(Error('local_audio_unavailable'));
@@ -1574,6 +1575,7 @@
           return;
         }
         const starting = !context.id ? await api({...context,action:'create',id}) : null;
+        state.visitId ||= starting?.row?.visit_id;
         try {
           if (!['queued','ready'].includes(starting?.row?.audio_state)) {
             const meta = await api({action:'start',id,type,size:state.file.size,permission:true,attach_only:!!context.attachOnly,
@@ -1625,15 +1627,18 @@
     options.classList.add('nt-record-options');
     dialog.append(agreement,primary,field('Или выберите аудиофайл',file),message,options);
     dialog.show();
+    if (!draft) message.textContent = 'Начните запись или выберите аудиофайл.';
     if (draft?.hasAudio) {
       record.disabled = file.disabled = true;
       localAudio(['chunks'],'readonly', table => table('chunks').getAll(draftRange(draft.owner,draft.id)))
         .then(rows => {
-          if (capture !== state || !rows?.length) return;
+          if (capture !== state) return;
+          if (!rows?.length) { message.textContent = 'Не удалось найти сохранённый аудиофайл.'; return; }
           const parts = rows.map(row => row.audio);
           state.file = new Blob(parts,{type:parts[0]?.type});
           state.persistedFile = state.file;
           download.hidden = send.disabled = !state.file.size;
+          record.textContent = 'Записать заново';
           message.textContent = 'Запись восстановлена с этого устройства.';
         }).catch(() => { message.textContent = 'Не удалось открыть сохранённое аудио.'; })
         .finally(() => { record.disabled = file.disabled = false; });
@@ -1682,8 +1687,26 @@
       return;
     }
     const address = context.address ? document.getElementById(context.address).textContent : '';
-    begin({client_id:id, prospect_name:name.value || name.textContent, address,
-      route_plan_id:form === 'quick' ? qvRoutePlanId : null, visitForm:form});
+    const request = {client_id:id, prospect_name:name.value || name.textContent, address,
+      route_plan_id:form === 'quick' ? qvRoutePlanId : null, visitForm:form};
+    if (capture || !window.indexedDB) { begin(request); return; }
+    const owner = currentUser.id, lookup = ++visitDraftLookup;
+    const current = () => permitted() && currentUser.id === owner && lookup === visitDraftLookup && !capture &&
+      document.getElementById(context.client)?.value === id && (form !== 'quick' || qvRoutePlanId === request.route_plan_id);
+    void getDrafts(owner).then(rows => {
+      if (!current()) return;
+      const matching = rows.filter(draft => (draft.hasAudio || draft.androidSession) && !draft.context?.attachOnly &&
+        (request.route_plan_id ? draft.context?.route_plan_id === request.route_plan_id :
+          !draft.context?.route_plan_id && draft.context?.client_id === id))
+        .sort((a,b) => b.createdAt-a.createdAt);
+      if (matching.length === 1) { begin(matching[0].context,matching[0]); return; }
+      if (!matching.length) { begin(request); return; }
+      dialog.replaceChildren(node('h3','Сохранённые записи этой торговой точки'));
+      for (const draft of matching) dialog.append(button(stamp(draft.createdAt)+' · '+(audioDuration(draft.durationMs)||'Запись'),
+        () => begin(draft.context,draft)));
+      dialog.append(group(button('Закрыть',() => dialog.close()),button('Начать новую запись',() => begin(request),true)));
+      dialog.show();
+    }).catch(() => { if (current()) begin(request); });
   }
   window.addEventListener('resanta-negotiation-visit-saved',async ({detail}) => {
     const state=capture;

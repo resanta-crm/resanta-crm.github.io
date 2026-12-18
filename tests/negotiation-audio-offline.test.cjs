@@ -98,8 +98,7 @@ test('Offline recording survives reload, stays with its account and retries one 
 
     const sendDraft = async (owner,kind) => {
       await open(owner,true,kind);
-      await page.evaluate(() => crmNegotiations.open());
-      await button('Открыть запись').click();
+      await page.evaluate(() => crmNegotiations.recordVisit('quick'));
       await dialog.getByText('Запись восстановлена с этого устройства.').waitFor();
       await button('Отправить на расшифровку',dialog).click();
     };
