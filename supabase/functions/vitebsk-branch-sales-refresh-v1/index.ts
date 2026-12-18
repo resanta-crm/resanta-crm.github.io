@@ -61,7 +61,7 @@ const minskDay = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',dateSt
 const salesSources = ['sales','triovist_sales'];
 const stamp = (value: string | null | undefined) => Date.parse(value ?? '') || 0;
 async function statuses() {
-  const res = await svc.from('crm_import_status').select('source,source_message_at,last_check_at,last_check_result').in('source',salesSources);
+  const res = await svc.from('crm_import_status').select('source,status,source_message_at,last_check_at,last_check_result').in('source',salesSources);
   if(res.error)throw Error('detail_status_read_failed');
   return res.data ?? [];
 }
@@ -142,6 +142,8 @@ async function refresh(user: string, pass: string, validate = false) {
     const baseline = stamp(latest?.source_at);
     const imports = await statuses();
     const fullBaseline = Math.min(...salesSources.map(source=>stamp(imports.find(row=>row.source===source)?.source_message_at)));
+    const fullNeedsRepair = imports.length !== salesSources.length || imports.some(row=>row.status!=='ok');
+    const needsDetails = (when: Date) => +when > fullBaseline || (fullNeedsRepair && +when === fullBaseline);
     const busy = imports.some(row=>row.last_check_result?.startsWith('running:') && Date.now()-stamp(row.last_check_at)<15*60000);
     await client.connect();
     const mailboxes = await client.list();
@@ -158,9 +160,9 @@ async function refresh(user: string, pass: string, validate = false) {
       return [{ uid: item.uid, when, size: item.size ?? 0 }];
     }).sort((a, b) => +b.when - +a.when);
     if (!eligible.length) throw Error("source_metadata_missing");
-    const pending = eligible.filter(item => validate || +item.when > baseline || (!busy && +item.when > fullBaseline));
+    const pending = eligible.filter(item => validate || +item.when > baseline || (!busy && needsDetails(item.when)));
     if (!pending.length) {
-      if(!busy && !validate && +eligible[0].when<=fullBaseline)await heartbeat(started,'no_new_slice: latest matching email '+eligible[0].when.toISOString());
+      if(!busy && !validate && !fullNeedsRepair && +eligible[0].when<=fullBaseline)await heartbeat(started,'no_new_slice: latest matching email '+eligible[0].when.toISOString());
       return { updated: false, source_at: latest?.source_at };
     }
     const rejected: Record<string, number> = {};
@@ -179,7 +181,7 @@ async function refresh(user: string, pass: string, validate = false) {
         continue;
       }
       const content = files[0].content;
-      const needDetails = validate || (!busy && +item.when > fullBaseline);
+      const needDetails = validate || (!busy && needsDetails(item.when));
       let report;
       try { report = await readReport(content, item.when, needDetails); }
       catch (e) {

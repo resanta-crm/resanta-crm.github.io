@@ -38,7 +38,7 @@ export function missingClients(rows,clients,aliases,vipMembership){
   return pending;
 }
 export function vipRows(rows,clients,aliases,definitions){
-  const names=definitions.map(v=>normalized(v.client_name)).filter(Boolean);
+  const names=[...new Set(definitions.map(v=>normalized(v.client_name)).filter(Boolean))];
   const ids=new Set(clients.filter(c=>clientVariants(c,aliases).map(normalized).some(n=>names.some(v=>near(n,v)))).map(c=>c.id));
   return rows.filter(r=>ids.has(r.client_id)||names.some(n=>near(normalized(r.client_name),n)));
 }
