@@ -191,6 +191,27 @@ test('top-30 worklist highlights initial and newly dropped SKU and preserves his
  assert.match(historic,/tm51-top30-work">72\/5\/4 · №50 → <b>ТОП-30/);
  assert.doesNotMatch(historic,/№41|№39/);
 });
+test('historical parser boundary is shown without an invented numeric rank and closed tasks show results',()=>{
+ const task={id:'saw',commercial_context:{listing_samples:[
+  {sku:'72/11/1',position:null,position_verified:false},
+  {sku:'72/11/4',position:null,position_verified:false},
+  {sku:'72/11/5',position:14}],
+  listing_baseline_evidence:{'72/11/1':{outside_top60:true},'72/11/4':{outside_top60:true}}},
+  listing_top30_progress:{rows:[{sku:'72/11/1',rank:null,outside_top60:true,target:true},
+  {sku:'72/11/4',rank:28,target:true},{sku:'72/11/5',rank:54,target:true}]}};
+ const html=brainListingHtml(task);
+ assert.match(html,/72\/11\/1 · вне ТОП-60 → <b>ТОП-30/);
+ assert.match(html,/72\/11\/4 · вне ТОП-60 → №28/);
+ assert.doesNotMatch(html,/место неизвестно|вне ТОП-60 → вне ТОП-60/);
+ const historic=brainListingHtml({...task,director_closed_at:'2026-12-01T11:00:00Z',listing_top30_progress:null,
+  commercial_context:{...task.commercial_context,listing_result_at:'2026-12-01T11:00:00Z',
+   listing_month_end_at:'2026-11-30T20:59:59Z',listing_month_end_evidence:{'72/11/1':{outside_top60:true}},
+   listing_result_evidence:{'72/11/1':{rank:24},'72/11/4':{outside_top60:true}}}});
+ assert.match(historic,/Цель достигнута при закрытии · 1 SKU/);
+ assert.match(historic,/72\/11\/1 · старт: вне ТОП-60 → 30\.11\.2026: вне ТОП-60 → закрытие 01\.12\.2026: №24/);
+ assert.match(historic,/72\/11\/4 · старт: вне ТОП-60 → 30\.11\.2026: нет свежего замера → закрытие 01\.12\.2026: вне ТОП-60/);
+ assert.match(historic,/72\/11\/5 · старт: №14 → 30\.11\.2026: нет свежего замера → закрытие 01\.12\.2026: нет свежего замера/);
+});
 test('saved parser check scopes lookup to manager, SKU and keyword and keeps unconfirmed responses distinct',async()=>{
  const manager='aleksandrenko_av@resanta.ru',keyword='дисковая пила',calls=[];
  monthlyWindow.db={rpc:async(name,args)=>{
