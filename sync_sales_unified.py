@@ -463,6 +463,9 @@ def main() -> None:
             tri_revenue=tri_revenue,
         )
         log(f"✅ Единая транзакция подтверждена: {result}")
+        if result.get("skipped"):
+            record_hourly_check("no_new_slice: newer committed slice")
+            return
 
         reconcile_triovist_tasks_after_commit(month)
         refresh_secondary_data(mail, report_end, month, sent, field_rows)
