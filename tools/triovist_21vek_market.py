@@ -37,7 +37,7 @@ from triovist_21vek_market_profiles import (
 
 SUPABASE_URL=os.environ["SUPABASE_URL"].strip().rstrip("/")
 SUPABASE_KEY=os.environ["SUPABASE_KEY"].strip()
-PARSER_VERSION="market-auto-v6.50"
+PARSER_VERSION="market-auto-v6.51"
 RULESET_VERSION="rules-v5"
 SEARCH_ENDPOINT="https://gate.21vek.by/search-composer/api/v3/products"
 UA="ResantaCRM-21vekMarket/1.0 (+https://resanta-crm.by)"
@@ -2186,7 +2186,7 @@ def sprayer_required_missing(ours: dict,comp: dict) -> bool:
     base=("device_type","power_source","flow_rate_lmin","tank_capacity_l")
     if any(ours.get(k) is None or comp.get(k) is None for k in base):return True
     if source=="battery":
-        return ours.get("voltage_v") is None or comp.get("voltage_v") is None
+        return any(spec.get(key) is None for spec in (ours,comp) for key in ("voltage_v","battery_type"))
     if source=="fuel":
         if ours.get("fuel_engine_type") is None or comp.get("fuel_engine_type") is None:return True
         # Engine output can be expressed by power or displacement. Require at least one confirmed pair.
@@ -5067,9 +5067,9 @@ def rules_signature_prefix(rules: list[dict]|None=None) -> str:
     if "max_branch_diameter_mm" in keys and "cutting_mechanism" in keys and "collector_capacity_l" in keys:
         return RULESET_VERSION+"-shredder1"
     if "max_cut_diameter_mm" in keys and "tool_type" in keys and "battery_capacity_ah" in keys:
-        return RULESET_VERSION+"-pruner1"
+        return RULESET_VERSION+"-pruner2"
     if "spray_radius_m" in keys and "flow_rate_lmin" in keys and "tank_capacity_l" in keys:
-        return RULESET_VERSION+"-sprayer2"
+        return RULESET_VERSION+"-sprayer3"
     if "max_torque_nm" in keys and "drive_size_in" in keys and "wrench_type" in keys:
         return RULESET_VERSION+"-wrench2"
     if {"max_head_m","flow_rate_m3h","input_power_w","pressure_bar","filter_particle_mm"}.issubset(keys):
@@ -8577,7 +8577,7 @@ EXACT_PAIR_FIELDS = {
     "agricultural_machine": ("agri_machine_type", "agri_power_source"),
     "welding_inverter": ("welding_machine_type",),
     "borehole_pump": ("operating_principle",),
-    "battery_pruner": ("device_type", "power_source", "tool_type"),
+    "battery_pruner": ("device_type", "power_source", "tool_type", "battery_count"),
     "leaf_blower": ("device_type", "power_source"),
     "earth_auger": ("device_type", "engine_type", "shaft_diameter_mm"),
     "sprayer": ("device_type", "power_source", "carry_type", "tank_capacity_l"),
@@ -8619,6 +8619,13 @@ def verified_pair(profile, ours, competitor, rules, our_price, competitor_price,
             return "no_direct", True, ["Цена конкурента за пределами 85–115% цены нашего SKU."], 1.0
         if price_match is None:
             return "no_direct", True, ["Ценовое соответствие не подтверждено."], 1.0
+    if profile == "sprayer" and sprayer_source_family(ours.get("power_source") or competitor.get("power_source")) == "battery":
+        battery_types = [normalize_value("battery_type", spec.get("battery_type")) if given(spec,"battery_type") else None
+                         for spec in (ours, competitor)]
+        if all(battery_types) and battery_types[0] != battery_types[1]:
+            return "no_direct", False, ["Разный тип аккумулятора опрыскивателя."], 1.0
+        if not all(battery_types):
+            incomplete = True
     if profile == "welding_inverter" or profile == "welding_semi_auto":
         mode = "mma" if profile == "welding_inverter" else "mig_mag"
         for specs in (ours, competitor):
@@ -8700,6 +8707,7 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
     seen_cards = set()
     published_pairs = set()
     preferred = {}
+    primary_counts = {}
     for product in competitors:
         exclusion = competitor_exclusion(profile, product)
         if exclusion:
@@ -8800,6 +8808,15 @@ def compare_market_scope(scope: dict, rules: list[dict], competitors: list[dict]
         audit["pairs_compared"] += len(scored)
         scored.sort(key=lambda pair: (pair[2], -GRADE_ORDER[pair[1]], -pair[0], pair[3], pair[4]["sku"]))
         eligible = [pair for pair in scored if pair[0] >= threshold and pair[1] != "no_direct"]
+        if profile == "battery_pruner" and eligible and not eligible[0][2] and eligible[0][1] in ("direct", "close"):
+            quality = lambda pair: (pair[2], pair[1], pair[0], pair[3])
+            tied = [pair for pair in eligible if quality(pair) == quality(eligible[0])]
+            if len(tied) > 1:
+                primary = min(tied, key=lambda pair: (primary_counts.get(pair[4]["sku"], 0), pair[4]["sku"]))
+                eligible.remove(primary)
+                eligible.insert(0, primary)
+            sku = eligible[0][4]["sku"]
+            primary_counts[sku] = primary_counts.get(sku, 0) + 1
         best = max((x[0] for x in scored), default=0.0)
         commercial_block = unavailable_price or dissimilar_price
         if not eligible and not commercial_block and matrix_checked and scored and not any(x[2] for x in scored):
