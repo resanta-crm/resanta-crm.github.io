@@ -1005,7 +1005,7 @@ function renderMyRoutes(){
     let lastCity=null;
     const rowsHtml=groupedRows.map((r,i)=>{
       const isNetwork=!!r.is_network_point,networkDone=isNetwork&&(r.network_transfer_status==='completed'||r.visited===true);
-      const matchedClient=isNetwork?null:allClients.find(x=>nameLooseMatch(x.name,r.client_name));
+      const matchedClient=isNetwork?null:clientForRoutePlan(r);
       const clientTasks=matchedClient?allTasks.filter(t=>t.client_id===matchedClient.id&&t.source!=='stand_advice'&&isActiveTask(t)):[];
       const mrTaskId='mrtask_'+r.id;
       const taskLine=isNetwork?'':routeTaskSlot(clientTasks,mrTaskId,r.id,standStops);
@@ -1124,7 +1124,7 @@ async function loadTodayToRoute(date){
   routeClients=[];
   todayPlans.forEach(r=>{
     if(!r.address||r.address.trim()==='')return; // пропускаем без адреса
-    const c=allClients.find(x=>String(x.id)===String(r.client_id))||allClients.find(x=>nameLooseMatch(x.name,r.client_name));
+    const c=clientForRoutePlan(r);
     if(c&&c.address){
       // One legal entity can have many stores: always use this ROUTE's selected address.
       routeClients.push({...c, city:r.city||c.city||'',address:r.address||c.address||'',route_plan_id:r.id});
@@ -2100,6 +2100,15 @@ function getClientPurchaseSummary(c){
 // Сопоставляем клиента из маршрута (там только текстовое имя) с карточкой клиента,
 // чтобы понимать, есть ли у него открытая задача — для колонки "Задача" в контроле маршрутов
 let _clientNameMatchCache=null;
+function clientForRoutePlan(route){
+  if(!route)return null;
+  const explicitIds=[route.client_id,...(route.linked_client_ids||[])].filter(Boolean).map(String);
+  for(const id of explicitIds){
+    const client=allClients.find(c=>String(c.id)===id);
+    if(client)return client;
+  }
+  return explicitIds.length?null:matchClientByName(route.client_name);
+}
 function matchClientByName(name){
   if(!_clientNameMatchCache)_clientNameMatchCache=new Map();
   if(_clientNameMatchCache.has(name))return _clientNameMatchCache.get(name);
@@ -4732,6 +4741,13 @@ let qvRoutePlanId=null; // id конкретной строки route_plans (т�
                          // нужно, чтобы отмечать посещённой ТОЛЬКО эту точку, а не все точки с тем же именем клиента
 
 function openQuickVisit(clientId,visitDate,routePlanId){
+  const plan=routePlanId?allRoutePlans.find(r=>String(r.id)===String(routePlanId)):null;
+  if(plan?.client_id&&String(plan.client_id)!==String(clientId)&&
+      !(plan.linked_client_ids||[]).some(id=>String(id)===String(clientId))){
+    const selected=clientForRoutePlan(plan);
+    if(!selected){alert('Карточка торговой точки недоступна. Обновите маршрут.');return;}
+    clientId=selected.id;
+  }
   window.crmNegotiations?.resetVisit('quick');
   qvVisitDate=visitDate||TODAY;
   qvRoutePlanId=routePlanId||null;
@@ -5571,7 +5587,7 @@ function renderVisits(){
   const overdueBlock=document.getElementById('overdue-visits-block');
   overdueBlock.style.display=overduePlans.length?'block':'none';
   document.getElementById('overdue-visits-list').innerHTML=(overduePlans.length?'<div style="font-size:12px;color:var(--sub);padding-bottom:6px">Считаются только согласованные точки с '+ROUTE_CONTROL_START_LABEL+'. Перенос штатной кнопкой меняет дату этой же точки и не создаёт старую просрочку.</div>':'')+overduePlans.slice(0,100).map(r=>{
-    const mc=matchClientByName(r.client_name);
+    const mc=clientForRoutePlan(r);
     const days=Math.abs(daysDiff(r.visit_date));
     return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);gap:8px">'
       +'<div><span style="cursor:pointer;font-weight:500" '+(mc?'onclick="openClient(\''+mc.id+'\')"':'')+'>'+esc(r.client_name||'—')+'</span>'

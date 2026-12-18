@@ -259,16 +259,22 @@ Deno.serve(async (req: Request) => {
       return record;
     }
 
-    async function selectedRoute(selected: any, routeId = body.route_plan_id) {
+    async function selectedRoute(selected: any, routeId = body.route_plan_id, savedVisitOwner?: string) {
       if (!routeId) return null;
       if (!uuid.test(routeId)) throw fail('invalid_visit');
       const route = check(await svc.from('route_plans').select('id,client_id,manager_name,physical_point_id,linked_client_ids,city,address')
         .eq('id', routeId).maybeSingle());
-      if (!route || (!leader && route.manager_name !== actor.name) ||
-          (route.client_id !== selected.id && !(Array.isArray(route.linked_client_ids) && route.linked_client_ids.includes(selected.id)))) {
-        throw fail('invalid_visit');
+      if (!route || (!leader && route.manager_name !== actor.name)) throw fail('invalid_visit');
+      if (route.client_id === selected.id || (Array.isArray(route.linked_client_ids) && route.linked_client_ids.includes(selected.id))) return route;
+      // An older route screen could open another card with the same name. Allow
+      // recovery only when this manager already saved a visit for this exact route and card.
+      if (savedVisitOwner) {
+        const visit = check(await svc.from('visits').select('id').eq('route_plan_id', routeId)
+          .eq('client_id', selected.id).eq('manager_id', savedVisitOwner)
+          .or('is_duplicate.is.null,is_duplicate.eq.false').limit(2));
+        if (visit.length === 1) return {...route, recovered_visit_id:visit[0].id};
       }
-      return route;
+      throw fail('invalid_visit');
     }
 
     async function visitNotes(selected: any, route: any, recording?: any) {
@@ -325,7 +331,7 @@ Deno.serve(async (req: Request) => {
         .eq('id', row.visit_id).eq('client_id', selected.id).maybeSingle()) : null;
       let route = null;
       if (visit?.route_plan_id && uuid.test(visit.route_plan_id)) {
-        try {route = await selectedRoute(selected, visit.route_plan_id);}
+        try {route = await selectedRoute(selected, visit.route_plan_id, row.owner_id);}
         catch (error) {if ((error as Error).message !== 'invalid_visit') throw error;}
       }
       const {previous, tasks} = await visitNotes(selected, route, row);
@@ -435,11 +441,12 @@ Deno.serve(async (req: Request) => {
 
     if (body.action === 'create') {
       const selected = body.client_id ? await client(body.client_id) : null;
-      const route = selected ? await selectedRoute(selected) : null;
+      const route = selected ? await selectedRoute(selected, body.route_plan_id, actor.id) : null;
       const name = clean(selected?.name ?? body.prospect_name, 180);
       if (name.length < 2) throw fail('name_required');
       check(await svc.from(table).upsert({
         id: body.id, owner_id: actor.id, manager_name: actor.name, client_id: selected?.id, workspace,
+        visit_id: route?.recovered_visit_id || null,
         prospect_name: name, city: clean(route?.city || selected?.city || body.city, 120),
         address: clean(route?.address || selected?.address || body.address, 220),
       }, {onConflict: 'id', ignoreDuplicates: true}));

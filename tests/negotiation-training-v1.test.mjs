@@ -283,3 +283,46 @@ test('History groups nearby failed attempts without hiding valid conversations o
   assert.equal(archive.rows[0].attempts[0].audio_available,true);
   assert.equal(historyRows([archived,retry,separate],'work',0,now).rows[0].attempts[0].id,'retry');
 });
+
+test('Route recording uses the exact client and can recover a uniquely saved legacy visit', async () => {
+  const {readFileSync} = await import('node:fs');
+  const {runInNewContext} = await import('node:vm');
+  const core = readFileSync(new URL('../assets/01-crm-core.js', import.meta.url), 'utf8');
+  const routeClientSource = core.slice(core.indexOf('function clientForRoutePlan('), core.indexOf('function matchClientByName('));
+  const wrong = {id:'old',name:'РонаКомфорт ООО'};
+  const right = {id:'right',name:'РонаКомфорт Общество с ограниченной ответственностью'};
+  const clientForRoute = runInNewContext(routeClientSource + '\nclientForRoutePlan', {
+    allClients:[wrong,right],matchClientByName:() => wrong,
+  });
+  assert.equal(clientForRoute({client_id:'right',client_name:right.name}),right);
+  assert.equal(clientForRoute({client_id:'missing',client_name:wrong.name}),null);
+  assert.equal(clientForRoute({client_id:'missing',linked_client_ids:['right'],client_name:wrong.name}),right);
+
+  const edge = readFileSync(new URL('../supabase/functions/crm-negotiation-training-v1/index.ts', import.meta.url),'utf8');
+  const source = edge.slice(edge.indexOf('async function selectedRoute('),edge.indexOf('async function visitNotes('))
+    .replace('selected: any','selected').replace('savedVisitOwner?: string','savedVisitOwner');
+  const routeId='be54be27-ad0c-423f-91d0-e9afde2af0d0';
+  const route = {id:routeId,client_id:'right',manager_name:'Шкуран',linked_client_ids:['right']};
+  let visits = [{id:'saved-visit'}];
+  const filters = [];
+  const selectRoute = runInNewContext(source + '\nselectedRoute', {
+    uuid:/^[a-f0-9-]{36}$/i,body:{route_plan_id:routeId},actor:{name:'Шкуран'},leader:false,
+    fail:code => Error(code),check:value => value,
+    svc:{from(table){return {
+      select(){return this;},eq(key,value){filters.push([table,key,value]);return this;},or(){return this;},
+      limit(){return visits;},maybeSingle(){return route;},
+    };}},
+  });
+  assert.equal(await selectRoute(right),route);
+  await assert.rejects(selectRoute(wrong),/invalid_visit/);
+  const recovered=await selectRoute(wrong,routeId,'owner');
+  assert.equal(recovered.recovered_visit_id,'saved-visit');
+  for(const entry of [['visits','route_plan_id',routeId],['visits','client_id','old'],['visits','manager_id','owner']])
+    assert(filters.some(item=>item.every((value,index)=>value===entry[index])));
+  visits=[];
+  await assert.rejects(selectRoute(wrong,routeId,'owner'),/invalid_visit/);
+  visits=[{id:'one'},{id:'two'}];
+  await assert.rejects(selectRoute(wrong,routeId,'owner'),/invalid_visit/);
+  route.manager_name='Другой менеджер';
+  await assert.rejects(selectRoute(wrong,routeId,'owner'),/invalid_visit/);
+});

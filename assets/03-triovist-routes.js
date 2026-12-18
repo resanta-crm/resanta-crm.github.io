@@ -2203,7 +2203,7 @@ install();
         routeClients.push({id:'network_'+r.id,name:r.network_name||r.client_name||'Сетевая точка',address:r.address,city:r.city||'',region:r.region||'',role_type:r.network_category||r.category||'AAA',manager_name:myName,lat:r.route_lat,lng:r.route_lng,route_plan_id:r.id,is_network_point:true,network_transfer_status:r.network_transfer_status,network_transfer_recipient:r.network_transfer_recipient,network_transfer_completed_at:r.network_transfer_completed_at,visited:!!r.visited});
         return;
       }
-      const c=(allClients||[]).find(x=>String(x.id)===String(r.client_id))||(allClients||[]).find(x=>nameLooseMatch(x.name,r.client_name));
+      const c=clientForRoutePlan(r);
       routeClients.push({
         ...(c||{}),id:c?.id||('plan_'+r.id),name:r.client_name,address:r.address,city:r.city||'',region:r.region||'',
         role_type:r.category,manager_name:myName,lat:r.route_lat??c?.lat,lng:r.route_lng??c?.lng,
