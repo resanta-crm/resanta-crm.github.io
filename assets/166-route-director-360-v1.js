@@ -242,8 +242,9 @@ function render(){
  el.innerHTML=
  '<div class="rd-top"><div><h3>Маршрут на месяц</h3>'+(S.editor?'<button data-action="close-editor">← К календарю</button>':'')+'</div>'+
  '<div class="rd-filters"><label>Менеджер <select class="rd-select" data-change="manager">'+options+'</select></label><label>Месяц <input class="rd-select" type="month" data-change="month" value="'+h(S.month)+'"></label></div></div>'+
+ '<div data-rd-fact-coverage></div>'+
  '<div class="rd-grid">'+
- metric('','Покрытие клиентов',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · визит / прозвон',false,'missing')+
+ metric('','Покрытие клиентов · план',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · в маршруте / на прозвоне',false,'missing')+
  metric('','Пустые дни',String(s.empty),'Будни без визитов и офиса',false,'empty')+
  metric('','Перегрузка',String(s.over),'Больше '+DAY_LIMIT+' ТТ на менеджера',s.over>0,'over')+
  metric('','Согласование',status,s.pending?'К согласованию · '+s.pending:'Записей в плане · '+s.scoped.length,s.pending>0,'approval')+
@@ -264,6 +265,16 @@ function render(){
  '</div></details></div>'+
  '<section class="rd-panel"><div class="rd-actions"><button type="button" data-action="absences">Отсутствия и замещения</button></div></section>';
  p.classList.add('rd360');p.classList.toggle('rd360-editor',S.editor);p.classList.toggle('rd360-audit',S.audit);
+ w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-rd-fact-coverage]'),{from:s.r.from,to:s.r.to,manager:selected},{onData:fact=>{
+  for(const button of el.querySelectorAll('.rd-day[data-date]')){
+   const day=button.dataset.date,stats=fact.days?.[day];
+   if(day>fact.period.cutoff||!stats||(!stats.planned&&!stats.actual))continue;
+   let line=button.querySelector('[data-rd-fact-day]');
+   if(!line){line=document.createElement('small');line.dataset.rdFactDay='1';button.appendChild(line);}
+   line.textContent=stats.planned?'Факт ТТ '+stats.covered+'/'+stats.planned+(stats.actual>stats.covered?' · +'+(stats.actual-stats.covered)+' вне плана':''):'Факт ТТ '+stats.actual+' вне плана';
+   line.style.color=stats.covered>=stats.planned?'#166534':'#8a4d00';
+  }
+ }});
 }
 function openEditor(d,manager=S.manager){
  if(!d||manager==='all'||!manager)return;

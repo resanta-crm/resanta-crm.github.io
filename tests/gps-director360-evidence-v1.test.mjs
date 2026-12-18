@@ -92,7 +92,7 @@ test('hidden tab has no background GPS processing or AI calls',async()=>{
 test('director summary keeps the four primary indicators and hides explanations under stars',async()=>{
  const f=fixture();await f.api.open();
  const html=f.html();
- for(const item of ['Плановых ТТ','Визитов по отчётам','На разбор руководителю','Нет координат ТТ','Руднев','Менеджеры · детализация по нажатию']){
+ for(const item of ['Записей маршрута в GPS','Записей с отчётом','На разбор руководителю','Нет координат ТТ','Руднев','Менеджеры · детализация по нажатию','data-g360-fact-coverage']){
   assert.ok(html.includes(item),'Missing '+item);
  }
  assert.equal((html.match(/<details class="g-help">/g)||[]).length,4);

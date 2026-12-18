@@ -169,12 +169,13 @@ function render(){
  if(notice)html+='<div class="'+(notice.startsWith('✓')?'g-brief':'g-warn')+'" role="status">'+esc(notice)+'</div>';
  if(!data){el.innerHTML=html+'<section class="g-box"><h3>Проверяю GPS-сводку…</h3><p class="g-muted">Данные берутся из сохранённых GPS-треков. Исходные данные не меняются.</p></section>';return true}
  html+='<div class="g-grid" id="g360-summary">'+
- card('Плановых ТТ',k.planned,'Согласованные торговые точки за завершённые рабочие дни.')+
- card('Визитов по отчётам',k.reports,pct(k.reports,k.planned)+' плана завершённых дней.')+
+ card('Записей маршрута в GPS',k.planned,'Маршрутные записи за завершённые GPS-дни, включая повторные точки.')+
+ card('Записей с отчётом',k.reports,pct(k.reports,k.planned)+' записей GPS-дней имеют отчёт. Фактическое покрытие уникальных ТТ показано ниже.')+
  card('На разбор руководителю',openReview(),'Спорные визиты за завершённые дни. До 500 м от выбранной ТТ допустимо при надёжной GPS-отметке отчёта.','visits')+
  card('Нет координат ТТ',k.no_coordinates,'Точки, для которых менеджеру нужно подтвердить положение на карте.','coords')+'</div>'+
+ '<div data-g360-fact-coverage></div>'+
  '<section class="g-box"><h3>Менеджеры · детализация по нажатию</h3>'+
- '<div class="g-scroll"><table><thead><tr><th>Менеджер</th><th>План / отчёты</th>'+
+ '<div class="g-scroll"><table><thead><tr><th>Менеджер</th><th>GPS-записи / с отчётом</th>'+
  '<th>На разбор</th><th>Нет координат</th><th>Стоянки без причины</th><th></th></tr></thead><tbody>'+
  managers.map(x=>'<tr><td><b>'+esc(x.manager_name)+'</b></td><td>'+num(x.planned)+' / '+num(x.reports)+'</td>'+
  '<td>'+num(managerOpen(x))+'</td><td>'+num(x.no_coordinates)+'</td>'+
@@ -189,6 +190,7 @@ function render(){
  '<button type="button" data-g360-close>Свернуть</button></div>'+
  (detailMode==='stops'?stopDetails(data):visitDetails(data))+'</div></section>';
  el.innerHTML=html;
+ w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-g360-fact-coverage]'),{from:data.period.from,to:data.period.to,manager:data.period.manager||f.manager});
  const slot=el.querySelector('[data-g360-day-review]');
  if(slot){
   if(dayReview)slot.replaceWith(dayReview);

@@ -31,7 +31,7 @@ test('only director receives dashboard or snapshot',()=>{
 test('renders the COMPLETE director screen, not just tabs (blank-screen regression)',()=>{
  const d=app('boss',[route('a','c1')],[client('c1')]);
  const html=d.dashboard.innerHTML;
- for(const section of ['class="rd-grid"','Покрытие клиентов','Краткий брифинг','class="rd-cal"','Маршрут на месяц','data-action="audit"','data-change="manager"','data-change="month"']){
+ for(const section of ['class="rd-grid"','Покрытие клиентов · план','data-rd-fact-coverage','Краткий брифинг','class="rd-cal"','Маршрут на месяц','data-action="audit"','data-change="manager"','data-change="month"']){
   assert.ok(html.includes(section),'Missing on rendered screen: '+section);
  }
  assert.ok(html.length>5000,'The dashboard markup was truncated to the toolbar');
