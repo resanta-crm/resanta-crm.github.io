@@ -18,7 +18,7 @@ test('subgroup task output displays live 1C shipment fact, source and independen
  assert.match(task,/live\?\.matched_lines/);
  assert.match(task,/fact_status/);
  assert.match(task,/факты нескольких задач не суммировать|Факты нескольких задач не суммировать|Факты нескольких задач не суммировать|Факты нескольких задач не суммировать/i);
- assert.match(task,/листинг требует проверки/i);
+ assert.match(task,/Цель по листингу — ТОП-30/i);
 });
 test('sale matching is strict on subgroup, brand, manager and month; does not alter existing 1C records',()=>{
  assert.match(sqlTask,/uni-brainstorm-subgroup-v2/);

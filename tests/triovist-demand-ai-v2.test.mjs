@@ -104,7 +104,7 @@ test('explicit brainstorm proposes only declining subgroups and no DB writes',as
  assert.match(f.node().innerHTML,/ABC 1С A · ABC клиента B/);
  assert.match(f.node().innerHTML,/свободно 13 · в пути 7 · всего 20 шт/);
  assert.match(f.node().innerHTML,/Техномир 1[\s\u00a0\u202f]?689/);
- assert.match(f.node().innerHTML,/Подтверждённые позиции/);assert.match(f.node().innerHTML,/21vek: нет в наличии/);assert.match(f.node().innerHTML,/ранее №11/);
+ assert.match(f.node().innerHTML,/В работу · вывести в ТОП-30/);assert.match(f.node().innerHTML,/21vek: нет в наличии/);assert.match(f.node().innerHTML,/ранее №11/);
  assert.doesNotMatch(f.node().innerHTML,/создано задач: 30/);
 });
 test('authorisation: managers and the other boss do not see brainstorm or call RPC',async()=>{

@@ -166,13 +166,30 @@ test('unknown rank keeps the SKU, search query and evidence accessible without i
   {sku:'74/3/100',position:null,keyword:'пневмогайковерт',registered:true,card_in_stock:true},
   {sku:'72/24/1',position:18}
  ]}});
- assert.match(html,/74\/3\/100 · Проверить позицию/);
+ assert.match(html,/74\/3\/100 · Место не подтверждено/);
  assert.match(html,/role="tooltip"/);
  assert.match(html,/товар указан в наличии/);
- assert.match(html,/«пневмогайковерт».*Место в TOP-60 неизвестно/);
+ assert.match(html,/«пневмогайковерт».*Достижение ТОП-30 не подтверждено/);
  assert.match(html,/72\/24\/1 · №18/);
  assert.match(html,/Позиции при постановке задачи/);
- assert.match(html,/Сверить со снимком парсера/);
+ assert.match(html,/Обновить позиции/);
+});
+test('top-30 worklist highlights initial and newly dropped SKU and preserves historical task positions',()=>{
+ const task={id:'planer',commercial_context:{listing_samples:[
+  {sku:'72/5/1',position:16},{sku:'72/5/2',position:28},{sku:'72/5/3',position:46}],
+  listing_supplemental_samples:[{sku:'72/5/4',position:50}]},listing_top30_progress:{rows:[
+  {sku:'72/5/1',rank:11,target:false},{sku:'72/5/2',rank:41,target:true},
+  {sku:'72/5/3',rank:39,target:true},{sku:'72/5/4',rank:20,target:true}]}};
+ const html=brainListingHtml(task);
+ assert.match(html,/Задача по листингу · выйти в ТОП-30/);
+ assert.match(html,/В работу · вывести в ТОП-30 · 2 SKU/);
+ assert.match(html,/tm51-top30-work">72\/5\/2 · №28 → №41 → <b>ТОП-30/);
+ assert.match(html,/tm51-top30-work">72\/5\/3 · №46 → №39 → <b>ТОП-30/);
+ assert.match(html,/tm51-top30-ok">72\/5\/4 · №50 → №20/);
+ const historic=brainListingHtml({...task,listing_top30_progress:null,director_closed_at:'2026-12-01'});
+ assert.match(historic,/Требовали выхода в ТОП-30 · 2 SKU/);
+ assert.match(historic,/tm51-top30-work">72\/5\/4 · №50 → <b>ТОП-30/);
+ assert.doesNotMatch(historic,/№41|№39/);
 });
 test('saved parser check scopes lookup to manager, SKU and keyword and keeps unconfirmed responses distinct',async()=>{
  const manager='aleksandrenko_av@resanta.ru',keyword='дисковая пила',calls=[];

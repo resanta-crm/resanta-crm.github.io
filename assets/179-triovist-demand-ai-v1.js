@@ -84,10 +84,7 @@ function host(){
  return el;
 }
 function listingText(x){
- return 'Проверить листинг подгруппы '+x.subgroup+': SKU '+n(x.sku_count)+
- ', подтверждённые позиции '+n(x.positions_known)+', без позиции '+n(x.rank_unknown)+
- ', ниже TOP-60 '+n(x.outside_top60)+', проблемы карточек '+n(x.card_issues)+
- '. Сверить актуальные позиции, наличие, цену и содержание карточек; зафиксировать действия. Не считать неизвестную позицию выпадением из TOP-60.';
+ return 'Задача по листингу: вывести выделенные SKU подгруппы '+x.subgroup+' в ТОП-30 выдачи 21vek (место 1–30). Проработать цену, наличие и карточки. По неизвестным позициям уточнить наличие и место. Подтвердить результат свежим снимком парсера и отчётом.';
 }
 function initial(x){
  return {title:month().slice(5)+'.'+month().slice(0,4)+' · '+x.subgroup+' · объём и листинг',
@@ -121,13 +118,15 @@ function proposalHtml(x){
   t.listing_state==='not_in_fresh_registry'?'Нет в свежем реестре 21vek':
   'Позиция не подтверждена текущей проверкой';
  const dated=t=>t.position_last_seen?String(t.position_last_seen).slice(0,10).split('-').reverse().join('.'):'';
- const knownHtml=known.map(t=>'<span>'+esc(t.sku)+' · №'+esc(t.position)+'</span>').join('');
+ const outside=known.filter(t=>Number(t.position)>30),inside=known.filter(t=>Number(t.position)<=30);
+ const knownHtml=outside.map(t=>'<span style="color:#9b211b;background:#fff0ee;border-color:#e6aaa6;font-weight:700">'+esc(t.sku)+' · №'+esc(t.position)+' → ТОП-30</span>').join('');
+ const insideHtml=inside.map(t=>'<span>'+esc(t.sku)+' · №'+esc(t.position)+'</span>').join('');
  const unknownHtml=unknown.map(t=>'<span>'+esc(t.sku)+' · '+esc(skuReason(t))+
    (t.position_last_exact!=null?' · ранее №'+esc(t.position_last_exact)+' ('+esc(dated(t))+')':' · точной истории нет')+'</span>').join('');
- const sku='<div class="ab-note"><b>Подтверждённые позиции ('+known.length+')</b></div>'+
+ const sku='<div class="ab-note"><b>В работу · вывести в ТОП-30 ('+outside.length+')</b></div>'+
     '<div class="ab-skus">'+knownHtml+'</div>'+
     '<div class="ab-note" style="margin-top:9px"><b>Требуют проверки ('+unknown.length+')</b> — историческая позиция не является текущей</div>'+
-    '<div class="ab-skus">'+unknownHtml+'</div>';
+    '<div class="ab-skus">'+unknownHtml+'</div><details><summary>В ТОП-30 ('+inside.length+')</summary><div class="ab-skus">'+insideHtml+'</div></details>';
  let editor='';
  if(edit){
   editor='<div class="ab-edit" data-ab-card="'+esc(id)+'">'+
@@ -148,12 +147,12 @@ function proposalHtml(x){
  '<p>Цель +25% · <b>'+(x.suggested_target==null?'указать вручную':money(x.suggested_target))+'</b></p>'+
  '<p>'+esc(x.target_note||'')+'</p>'+
  (x.stock_warning?'<p>'+esc(x.stock_warning)+'</p>':'')+planningEvidence(x)+'</section>'+
- '<section class="ab-sect"><b>2 · Обязательный листинг 21vek</b>'+
+ '<section class="ab-sect"><b>2 · Задача по листингу · ТОП-30</b>'+
  '<p>SKU '+qty(x.sku_count)+', известные позиции '+qty(x.positions_known)+
- ', ниже TOP-60 '+qty(x.outside_top60)+', без подтверждения '+qty(x.rank_unknown)+
+ ', вне ТОП-30 '+qty(outside.length)+', без подтверждения '+qty(x.rank_unknown)+
  ', замечания карточек '+qty(x.card_issues)+'.</p>'+
  '<details><summary>Позиции по SKU</summary>'+sku+'</details>'+
- '<p>Менеджер документирует проверку. Нет товара, отсутствие в свежем реестре и неподтверждённая позиция — разные причины; историческую позицию нельзя считать текущей.</p></section></div>'+
+ '<p>Менеджер прорабатывает выделенные SKU до выхода в ТОП-30 и документирует результат. Нет товара, отсутствие в свежем реестре и неподтверждённая позиция — разные причины; историческую позицию нельзя считать текущей.</p></section></div>'+
  editor+(messageTarget===id?statusHtml():'')+
  '<div class="ab-row"><button type="button" data-ab-edit="'+esc(id)+'">'+(edit?'Свернуть':'✎ Изменить')+'</button>'+
  '<button type="button" class="approve" data-ab-approve="'+esc(id)+'" '+(busy?'disabled':'')+'>'+(pending?'Назначаю…':'Согласовать и назначить')+'</button>'+
