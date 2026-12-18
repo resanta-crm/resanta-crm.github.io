@@ -127,7 +127,7 @@ function loadSlot(key,job,force=false){
  return entry.promise;
 }
 async function rpc(name,args,signal){const client=dbc();if(!client?.rpc)throw Error('Соединение с CRM недоступно');let query=client.rpc(name,args);if(signal&&typeof query.abortSignal==='function')query=query.abortSignal(signal);const r=await query;if(r.error)throw r.error;if(!r.data)throw Error('Источник не вернул данные');return r.data;}
-function load(force=false){
+function load(force=false,salesOnly=false){
  if(!active())return;resetActor();const month=state.month,owner=actor();
  const sales=loadSlot('sales',async signal=>{const x=await rpc('crm_control_sales_summary_v2',{p_month:month},signal);if(x.version!=='kpi360-sales-v1'||x.month!==month||!Array.isArray(x.sales))throw Error('Ответ плана продаж не подтверждён');return {version:x.version,month:x.month,latest_sales_month:x.latest_sales_month,import_fact:x.import_fact||null,sales:x.sales.filter(r=>FIELD.includes(r.manager_name)&&(boss()||r.manager_name===profile().name))};},force);
  if(triAllowed())void loadSlot('triovist',async signal=>{
@@ -135,6 +135,7 @@ function load(force=false){
   if(x.version!=='control.triovist.month.1'||x.month!==month)throw Error('Ответ Триовиста не подтверждён');
   return x;
  },force);
+ if(salesOnly){scheduleRender();return;}
  void sales.then(()=>owner===actor()&&month===state.month&&active()
   ?loadSlot('pdz',async signal=>{const x=await rpc('crm_pdz360_daily_v1',{p_manager:null,p_days:30},signal);if(x.version!=='pdz360.daily.1'||!Array.isArray(x.rows)||!Array.isArray(x.series))throw Error('Ответ ПДЗ не подтверждён');return {...x,rows:x.rows.slice(0,2)};},force):null);
  if(!state.coreRequested||force){
@@ -258,8 +259,15 @@ function render(){
  const metrics=planCard(amount,plan,allSalesReady);
  const fact=kpi?.import_fact;
  const sourceTime=fact?.sent_at||fact?.imported_at;
+ const checked=fact?.checked_at;
+ const checkAge=checked?Date.now()-Date.parse(checked):Infinity;
+ const sourceAge=fact?.sent_at?Date.now()-Date.parse(fact.sent_at):Infinity;
+ const statusNote=fact?.status==='error'?' · последний импорт завершился ошибкой':
+   state.month===monthNow()&&checkAge>2*60*60*1000?' · проверка источника просрочена':
+   state.month===monthNow()&&sourceAge>2*60*60*1000&&String(fact?.check_result||'').startsWith('no_new_slice:')?' · новых отчётов 1С нет в последней проверке':'';
+ const checking=String(fact?.check_result||'').startsWith('running:');
  const salesCut=sourceTime?'<p class="cc-muted">Срез 1С · '+esc(stamp(sourceTime))+
-   (fact.status==='error'?' · последний импорт завершился ошибкой':'')+'</p>':'';
+   (checked?(checking?' · проверяется с ':' · проверено ')+esc(stamp(checked)):'')+statusNote+'</p>':'';
  const triRow=rows.find(x=>x.kind==='triovist'),taskError=w.RESANTA_TASKS_ROUTE_V4?.overviewError?.();
  const workMetrics=card('Просроченные задачи',data.tasksReady?String(overdue.length):'—',data.tasksReady?'Срок истёк · все недели':taskError||coreMessage(['tasks','absences']),'tasks')+
   card('Просроченная задолженность',compact(pdz?.report_date?pdz.metrics?.amount:null),pdz?.report_date?'BYN · отчёт '+dateLabel(pdz.report_date):pdz?.no_data?'Отчётов ПДЗ пока нет':slotMessage('pdz'),'debt');
@@ -353,7 +361,9 @@ function install(){
  if(active()){resetActor();render();load();}
  if(allowed()&&d.getElementById('page-alerts')?.classList.contains('active'))w.goPage?.('alerts','Сигналы');
 }
+// Recheck when returning to the dashboard after a missed realtime event.
+d.addEventListener('visibilitychange',()=>{if(!d.hidden&&active()&&!state.legacy)load();});
 w.addEventListener?.('crm-tasks-updated',()=>{operationCache=null;scheduleRender();});
-w.RESANTA_CONTROL_CENTER_V1=Object.freeze({version:'20261118.home.1',readOnly:true,signalsMerged:allowed,install,salesRows,totals,prepareAgentRequest,refresh:()=>load(true)});
+w.RESANTA_CONTROL_CENTER_V1=Object.freeze({version:'20261118.home.1',readOnly:true,signalsMerged:allowed,install,salesRows,totals,prepareAgentRequest,refresh:()=>load(true),refreshSales:()=>load(true,true)});
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })(window,document);

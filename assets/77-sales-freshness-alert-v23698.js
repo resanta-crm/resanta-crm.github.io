@@ -17,21 +17,22 @@ function parts(d=new Date()){
     return{date:`${o.year}-${o.month}-${o.day}`,day:`${o.day}.${o.month}`,hour:Number(o.hour||0),time:`${o.hour}:${o.minute}`,full:`${o.day}.${o.month}.${o.year}, ${o.hour}:${o.minute}`};
   }catch(_){return{date:d.toISOString().slice(0,10),day:d.toLocaleDateString('ru-RU',{day:'2-digit',month:'2-digit'}),hour:d.getHours(),time:d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}),full:d.toLocaleString('ru-RU')}}
 }
-function getGlobal(){try{for(const r of(allImportStatus||[])){const s=String(r?.source||'').toLowerCase();if(SOURCES.includes(s))rows.set(s,r)}}catch(_){}}
-function put(r){const s=String(r?.source||'').toLowerCase();if(SOURCES.includes(s))rows.set(s,r)}
+function getGlobal(){try{for(const r of(allImportStatus||[]))put(r)}catch(_){}}
+function put(r){const s=String(r?.source||'').toLowerCase();if(!SOURCES.includes(s))return;const old=rows.get(s);const at=x=>Math.max(Date.parse(x?.last_check_at)||0,Date.parse(x?.updated_at)||0);if(!old||at(r)>=at(old))rows.set(s,{...old,...r});}
 function state(source){
   const r=rows.get(source);
   if(!r)return{level:'bad',today:false,last:'—',day:'—',time:'—',updated:'—'};
   const raw=r.source_message_at||'',d=raw?new Date(raw):null;
-  const updRaw=String(r.status||'')==='ok'?(r.updated_at||r.last_success_at||''):(r.last_success_at||r.updated_at||''),u=updRaw?new Date(updRaw):null;
+  const updRaw=r.last_success_at||'',u=updRaw?new Date(updRaw):null;
+  const checked=r.last_check_at?new Date(r.last_check_at):null;
   if(!d||Number.isNaN(d.getTime()))return{level:'bad',today:false,last:'—',day:'—',time:'—',updated:u&&!Number.isNaN(u.getTime())?parts(u).time:'—'};
   const now=new Date(),np=parts(now),lp=parts(d),up=u&&!Number.isNaN(u.getTime())?parts(u):null;
   const age=(now-d)/3600000,today=lp.date===np.date;
   let level='ok';
   if(String(r.status||'')!=='ok')level='warn';
   else if(!today)level='bad';
-  else if(age>3&&np.hour>=9&&np.hour<21)level='warn';
-  return{level,today,last:lp.full,day:lp.day,time:lp.time,updated:up?.time||'—'};
+  else if(age>2||!checked||(now-checked)>7200000)level='warn';
+  return{level,today,last:lp.full,day:lp.day,time:lp.time,updated:up?.full||'—',checked:checked&&!Number.isNaN(+checked)?parts(checked).full:'—',noNew:String(r.last_check_result||'').startsWith('no_new_slice:')&&age>2,checkLate:!checked||(now-checked)>7200000};
 }
 function ensureSales(){
   const p=document.getElementById('page-sales');if(!p)return null;
@@ -64,7 +65,7 @@ function paintBadge(el,level,text,title){
   el.style.cssText=`display:inline-flex;align-items:center;justify-content:center;white-space:normal;max-width:430px;margin:0 8px 0 10px;padding:6px 10px;border-radius:999px;border:1px solid ${cfg[0]};background:${cfg[1]};color:${cfg[2]};font-size:12px;font-weight:700;line-height:1.2;box-sizing:border-box`;
   el.textContent=text;el.title=title;el.setAttribute('aria-label',title);
 }
-function line(s){return s.time==='—'?'1С: подтверждённого среза нет':`1С: срез ${s.day}, ${s.time} · CRM обновлена ${s.updated}`}
+function line(s){return s.time==='—'?'1С: подтверждённого среза нет':`1С: срез ${s.day}, ${s.time} · проверено ${s.checked||'—'}${s.checkLate?' · проверка просрочена':s.noNew?' · новых отчётов нет':''}`}
 function hint(s,section){return s.time==='—'?`${section}: подтверждённого среза 1С ещё нет.`:`${section}: подтверждённый срез 1С ${s.last}; CRM обновлена в ${s.updated}.`}
 function renderSales(){
   const s=state('sales'),el=ensureSales();if(!el)return;
@@ -78,7 +79,7 @@ function renderTriovist(){
   paintBadge(el,s.level,`${icon} ${line(s)}`,hint(s,'Triovist'));
 }
 function render(){getGlobal();renderSales();renderTriovist()}
-async function load(){if(flight)return flight;flight=(async()=>{getGlobal();const d=dbx();if(d){try{const q=await d.from('crm_import_status').select('source,status,source_message_at,updated_at,row_count,details,error_text').in('source',SOURCES);if(!q.error)(q.data||[]).forEach(put)}catch(_){}}render()})().finally(()=>flight=null);return flight}
+async function load(){if(flight)return flight;flight=(async()=>{getGlobal();const d=dbx();if(d){try{const q=await d.from('crm_import_status').select('source,status,source_message_at,updated_at,last_success_at,last_check_at,last_check_result,row_count,details,error_text').in('source',SOURCES);if(!q.error)(q.data||[]).forEach(put)}catch(_){}}render()})().finally(()=>flight=null);return flight}
 function realtime(){const d=dbx();if(channel||!d||typeof d.channel!=='function')return;try{channel=d.channel('crm-sales-freshness-v23698').on('postgres_changes',{event:'*',schema:'public',table:'crm_import_status'},payload=>{const r=payload?.new||null;if(r&&SOURCES.includes(String(r.source||'').toLowerCase())){put(r);render()}}).subscribe()}catch(_){channel=null}}
 function boot(){load().finally(realtime);['nav-sales','bn-sales','nav-triovist','bn-triovist'].forEach(id=>document.getElementById(id)?.addEventListener('click',()=>setTimeout(load,0)));document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();

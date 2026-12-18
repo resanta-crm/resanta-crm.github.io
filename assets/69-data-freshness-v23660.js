@@ -58,8 +58,12 @@ async function onTriovist(row){
 }
 function onImport(payload){
   const row=payload?.new||payload?.record||null;
-  if(!row||String(row.status||'')!=='ok')return;
+  if(!row)return;
   const src=String(row.source||'').toLowerCase();
+  if((src==='sales'||src==='triovist_sales')&&page()==='dashboard'){
+    window.RESANTA_CONTROL_CENTER_V1?.refreshSales();
+  }
+  if(String(row.status||'')!=='ok')return;
   if(src==='sales')onSales(row);
   else if(src==='triovist_sales')onTriovist(row);
 }

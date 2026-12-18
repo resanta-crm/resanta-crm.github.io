@@ -2,7 +2,7 @@
 """RESANTA CRM v23.6.198 — единый импорт продаж 1С для полевых и Triovist.
 
 Источник один: письмо «Продажи для CRM». Автоматически принимаются
-ежечасные операционные срезы 09:xx–18:xx по Минску.
+операционные срезы в любое время суток по Минску.
 
 Главный контракт:
   * одно письмо скачивается один раз;
@@ -28,9 +28,8 @@ import import_sales as field
 from branch_sales_cut import parse_vitebsk_cut
 from triovist_import_core import check_current_or_previous, parse_current_report
 
-VERSION = "v23.6.435"
+VERSION = "v23.6.436"
 MINSK = ZoneInfo("Europe/Minsk")
-TARGET_HOURS = set(range(9, 19))
 LOOKBACK_DAYS = max(2, int(os.environ.get("UNIFIED_SALES_LOOKBACK_DAYS", "4")))
 MAX_CANDIDATES = max(10, int(os.environ.get("UNIFIED_MAX_EMAIL_CANDIDATES", "20")))
 HEADER_BATCH_SIZE = max(20, int(os.environ.get("UNIFIED_IMAP_HEADER_BATCH", "50")))
@@ -181,30 +180,13 @@ def recent_subject_candidates(mail, message_ids: list[bytes]) -> list[dict]:
 
 def is_target_slice(meta: dict) -> bool:
     sent = normalize_dt(meta.get("sent"))
-    if sent is None:
-        return False
-    local = sent.astimezone(MINSK)
-    return local.hour in TARGET_HOURS
-
-
-def slice_key(value: datetime) -> tuple[str, int]:
-    local = normalize_dt(value).astimezone(MINSK)
-    return local.date().isoformat(), local.hour
+    return sent is not None and sent <= datetime.now(timezone.utc) + timedelta(minutes=2)
 
 
 def choose_pending_slice(headers: list[dict], statuses: dict[str, dict]) -> dict | None:
-    eligible = sorted((x for x in headers if is_target_slice(x)), key=lambda x: x["sent"])
+    eligible = sorted((x for x in headers if is_target_slice(x)), key=lambda x: normalize_dt(x["sent"]))
     if not eligible:
         return None
-
-    # В пределах одного часа 1С может повторно отправить письмо. Для CRM это всё
-    # равно один логический срез; выбираем самое свежее письмо данного часа.
-    by_slice: dict[tuple[str, int], dict] = {}
-    for meta in eligible:
-        key = slice_key(meta["sent"])
-        if key not in by_slice or normalize_dt(meta["sent"]) > normalize_dt(by_slice[key]["sent"]):
-            by_slice[key] = meta
-    slices = sorted(by_slice.items(), key=lambda item: item[0])
 
     sales_row = statuses.get("sales") or {}
     tri_row = statuses.get("triovist_sales") or {}
@@ -214,48 +196,30 @@ def choose_pending_slice(headers: list[dict], statuses: dict[str, dict]) -> dict
     tri_period = str(tri_row.get("report_period") or "").strip()
     stamps = [x for x in (sales_stamp, tri_stamp) if x is not None]
 
-    if sales_stamp is not None and tri_stamp is not None and same_stamp(sales_stamp, tri_stamp):
-        baseline_key = slice_key(max(stamps))
-        pending = [meta for key, meta in slices if key > baseline_key]
-        return pending[-1] if pending else None
-
-    # ВАЖНО при переходе месяца: legacy-импорт одной части мог уже записать
-    # октябрь, когда вторая часть ещё оставалась на незакрытом сентябре.
-    # Нельзя брать max(source_message_at): тогда финальный срез прошлого месяца
-    # (например 30.09 17:00) навсегда считается "старым" и пропускается.
-    # Сначала закрываем более старый report_period самым свежим разрешённым
-    # срезом этого месяца, и только затем движемся в новый месяц.
+    # If the legacy imports straddled a month boundary, close the older month
+    # first using its latest available report.
     if sales_period and tri_period and sales_period != tri_period:
         older_period = min(sales_period, tri_period)
         older_stamp = sales_stamp if sales_period == older_period else tri_stamp
-        candidates = []
-        for key, meta in slices:
-            local = normalize_dt(meta["sent"]).astimezone(MINSK)
-            if local.strftime("%Y-%m") != older_period:
-                continue
-            if older_stamp is not None and normalize_dt(meta["sent"]) <= older_stamp:
-                continue
-            candidates.append(meta)
+        candidates = [meta for meta in eligible
+                      if normalize_dt(meta["sent"]).astimezone(MINSK).strftime("%Y-%m") == older_period
+                      and (older_stamp is None or normalize_dt(meta["sent"]) > older_stamp)]
         if candidates:
-            chosen = candidates[-1]
-            local = normalize_dt(chosen["sent"]).astimezone(MINSK)
-            log(
-                f"⚠️ Месяцы sales/Triovist разошлись ({sales_period} vs {tri_period}). "
-                f"Сначала закрываю {older_period} срезом {local:%d.%m.%Y %H:%M}."
-            )
-            return chosen
+            return candidates[-1]
 
-    # Переход со старой раздельной схемы внутри одного месяца: синхронизируем обе
-    # части на логическом срезе, которого уже достигла более свежая цепочка.
-    if stamps:
-        baseline_key = slice_key(max(stamps))
-        same = [meta for key, meta in slices if key == baseline_key]
-        if same:
-            return same[-1]
-        pending = [meta for key, meta in slices if key > baseline_key]
-        return pending[-1] if pending else None
+    if not stamps:
+        return eligible[-1]
 
-    return slices[-1][1]
+    baseline = max(stamps)
+    # Compare exact source timestamps, including later reports in the same hour.
+    pending = [meta for meta in eligible if normalize_dt(meta["sent"]) > baseline]
+    if pending:
+        return pending[-1]
+    if same_stamp(sales_stamp, tri_stamp):
+        return None
+    # If the two channels disagree, reapply their most recent common available cut.
+    same = [meta for meta in eligible if same_stamp(normalize_dt(meta["sent"]), baseline)]
+    return same[-1] if same else None
 
 
 def fetch_full_message(mail, meta: dict) -> tuple[str, bytes]:
@@ -412,7 +376,7 @@ def main() -> None:
     report_end: date | None = None
     mail = None
     try:
-        log(f"RESANTA {VERSION}: почасовой единый импорт 1С 09:00–18:00")
+        log(f"RESANTA {VERSION}: единый импорт 1С · круглосуточно")
         record_hourly_check("running: checking mailbox")
         mail = field.imaplib.IMAP4_SSL(field.IMAP_HOST, field.IMAP_PORT, timeout=field.MAIL_TIMEOUT)
         mail.login(field.IMAP_USER, field.IMAP_PASS)
@@ -452,7 +416,7 @@ def main() -> None:
                     log(f"⚠️ VIP historical same-date backfill skipped: {exc}")
 
             record_hourly_check(f"no_new_slice: latest matching email {latest_txt}")
-            log(f"✅ Нового почасового среза 09:00–18:00 нет — без изменений. Последнее подходящее письмо: {latest_txt}.")
+            log(f"✅ Нового среза 1С нет — без изменений. Последнее подходящее письмо: {latest_txt}.")
             return
 
         sent = normalize_dt(selected["sent"])
