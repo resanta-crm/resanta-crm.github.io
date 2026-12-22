@@ -4105,6 +4105,7 @@ async function openClient(id){
       +'</div></div>'
       +'<button class="modal-close" onclick="closeModal(\'modal-client\')">×</button></div>'
     +claimBtn
+    +((currentProfile?.access_scope||'standard')==='standard'&&(isBoss||currentProfile?.role==='manager'&&c.manager_name===currentProfile?.name)&&!c.is_archived?'<button type="button" class="cyr-entry" data-client-year-story="'+esc(c.id)+'"><span>Итоги года с Ресанта<small>Персональная анимация и поздравление клиента</small></span><b>→</b></button>':'')
     +(window.crmClientArchive?.allowed()&&(isBoss||c.manager_name===currentProfile?.name)?'<section id="client-archive-card" class="ca-panel"></section>':'')
     +((c.auto_created&&!c.reviewed)?'<div style="background:var(--amb);color:var(--am);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:12px;line-height:1.5">'
       +'🆕 Карточка создана автоматически: клиент начал покупать в 1С. Заполните регион, категорию и ассортимент.'
