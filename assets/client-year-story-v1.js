@@ -209,6 +209,29 @@
       return {blob:new Blob([target.buffer],{type:'video/mp4'}),extension:'mp4'};
     }finally{if(encoder.state!=='closed')encoder.close();}
   }
+  // Some browser builds only record VP9 in an MP4 container. Software AVC keeps
+  // the file playable in common messengers, without sending frames to a server.
+  async function softwareMp4(slides,check,progress){
+    if(!root.WebAssembly)return null;
+    await localScript('h264-mp4-encoder-1.0.12.js');check();
+    const encoder=await root.HME.createH264MP4Encoder();
+    const original=canvas(),scaled=canvas();scaled.width=540;scaled.height=960;
+    const context=scaled.getContext('2d',{willReadFrequently:true});
+    const rate=15,framesPerSlide=SECONDS*rate,total=slides.length*framesPerSlide;
+    try{
+      check();encoder.width=scaled.width;encoder.height=scaled.height;encoder.frameRate=rate;
+      encoder.speed=8;encoder.kbps=1200;encoder.groupOfPictures=framesPerSlide;encoder.initialize();
+      for(let f=0;f<total;f++){
+        check();const index=Math.floor(f/framesPerSlide),inSlide=f%framesPerSlide;
+        draw(original,slides[index],index,slides.length,Math.min(1,inSlide/11));
+        context.drawImage(original,0,0,scaled.width,scaled.height);
+        encoder.addFrameRgba(context.getImageData(0,0,scaled.width,scaled.height).data);
+        if(f%4===0){progress(f/total);await new Promise(r=>setTimeout(r,0));}
+      }
+      check();encoder.finalize();const bytes=encoder.FS.readFile(encoder.outputFilename);const blob=new Blob([bytes],{type:'video/mp4'});
+      if(!blob.size)throw Error('Кодировщик вернул пустой файл');progress(1);return {blob,extension:'mp4'};
+    }finally{encoder.delete();}
+  }
   async function recordedVideo(slides,check,progress){
     if(!root.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('В этом браузере видео недоступно. Скачайте анимированный PowerPoint.');
     const mime=['video/mp4;codecs=avc1.42001f','video/mp4','video/webm;codecs=vp8','video/webm'].find(t=>root.MediaRecorder.isTypeSupported(t));
@@ -231,6 +254,7 @@
   }
   async function video(slides,check,progress){
     try{const mp4=await encodedMp4(slides,check,progress);if(mp4)return mp4;}catch(e){check();console.info('MP4 encoder unavailable; using local recorder',e?.name);}
+    try{const mp4=await softwareMp4(slides,check,progress);if(mp4)return mp4;}catch(e){check();console.info('Software AVC unavailable; using local recorder',e?.name);}
     return recordedVideo(slides,check,progress);
   }
   const api={buildSlides,proposals,draw,powerpoint,video,SECONDS};
