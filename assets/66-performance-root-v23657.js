@@ -63,7 +63,8 @@ function inject(path,marker,guard){
     if(path==='assets/106-triovist-competitors-v236218.js')s.src+='&compatibility=20261215&marketAssortment=20261216&marketEvidence=20261217';
     if(path==='assets/39-office-manager-payments-only-v23624.js')s.src+='&priceCatalog=20261215';
     if(/^(?:assets\/13-triovist-seasonal-stock|assets\/61-triovist-task-month)/.test(path))s.src+='&crmReview=20261201';
-    if(path==='assets/38-payment-registry-v23623.js')s.src+='&transportOM=20261217';
+    if(path==='assets/38-payment-registry-v23623.js')s.src+='&transportOM=20261217&registryRecovery=20261222';
+    if(path==='assets/42-payment-registry-nav-root-v23627.js')s.src+='&registryRecovery=20261222';
     if(path==='assets/36-warehouse-control-v23620.js')s.src+='&overlimit=20261217c';
     if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201':'&workspace=20261201-2';
     if(/^assets\/(?:19-triovist-stock-upload|36-warehouse-control|37-warehouse-weekly|39-office-manager|48-warehouse-freshness|51-warehouse-compact|76-payment-executor)/.test(path))s.src+='&warehouseDemand=20261203-2';
@@ -269,7 +270,7 @@ async function loadVisits(){
 }
 function paymentEligible(){
   const p=profile(),r=String(p?.role||'').toLowerCase(),e=String(p?.email||'').toLowerCase();
-  return r==='boss'||r==='office_manager'||r==='payment_executor'||e==='payushin_ar@resanta.ru'||e==='sidarovich_kn@resanta.ru'||e==='nesterov_py@resanta.ru';
+  return r==='boss'||r==='office_manager'||r==='payment_executor'||e==='payushin_ar@resanta.ru'||e==='sidarovich_kn@resanta.ru'||e==='nesterov_py@resanta.ru'||(r==='manager'&&e==='krishtal_na@resanta.ru');
 }
 async function loadPaymentRegistry(){
   if(!paymentEligible())return false;

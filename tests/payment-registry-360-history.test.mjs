@@ -73,17 +73,24 @@ function executorFixture(){
   '<div id="loading-overlay"></div><div id="main-content"></div></div></body></html>');
  const window={addEventListener:dom.addEventListener.bind(dom)};
  const calls=[];
- let paid=false,failDashboard=false;
+ let paid=false,failDashboard=false,transientFailure=false,timeoutFailure=false;
  const base={id:'test-payment',description:'Проверочный счёт',amount:100,currency:'BYN',expense_type:'office'};
  const ctx=vm.createContext({
   window,document,Date,Intl,AbortController,CSS:{escape:id=>id},console,
-  setTimeout:()=>1,clearTimeout(){},
+  setTimeout:(fn,ms)=>{if(ms===700||(ms===24000&&timeoutFailure))queueMicrotask(fn);return 1},clearTimeout(){},
   currentProfile:{id:'executor',name:'Исполнитель',role:'payment_executor',region:'Витебск'},
   currentUser:{id:'executor'},clearRestoredMainSearches(){},
   goPage(name){for(const page of document.querySelectorAll('.page'))page.classList.toggle('active',page.id==='page-'+name)},
   db:{async rpc(name,args){
    calls.push([name,args]);
    if(name==='payment_registry_context_v1')return {data:{can_view:true,can_pay:true}};
+   if(name==='payment_registry_bootstrap_v1'){
+    if(timeoutFailure){timeoutFailure=false;return new Promise(()=>{})}
+    if(transientFailure){transientFailure=false;return {error:{message:'Failed to fetch'}}}
+    if(failDashboard){failDashboard=false;return {error:{message:'Временный обрыв'}}}
+    const status=paid?'paid':'approved',selection=args.p_status??'approved';
+    return {data:{context:{can_view:true,can_pay:true},status:selection,dashboard:{total_count:1,approved_count:Number(!paid),paid_count:Number(paid)},list:{rows:!selection||selection===status?[{...base,status}]:[]}}};
+   }
    if(name==='payment_registry_dashboard_v2'){
     if(failDashboard){failDashboard=false;return {error:{message:'Временный обрыв'}}}
     return {data:{total_count:1,approved_count:Number(!paid),paid_count:Number(paid)}};
@@ -102,7 +109,7 @@ function executorFixture(){
  vm.runInContext(startApp,ctx);
  vm.runInContext(executorSource,ctx);
  const start=async()=>{await ctx.startApp();await settle()};
- return {window,document,calls,start,breakNextDashboard:()=>{failDashboard=true}};
+ return {window,document,calls,start,breakNextDashboard:()=>{failDashboard=true},breakNextRead:()=>{transientFailure=true},timeoutNextRead:()=>{timeoutFailure=true}};
 }
 
 test('executor initial login opens the approved queue and survives a failed refresh',async()=>{
@@ -138,4 +145,30 @@ test('payment follows in-page confirmation once and then appears under the paid 
  filter.onchange();
  await settle();
  assert.match(f.document.getElementById('pr-body').textContent,/Проверочный счёт/);
+});
+
+test('transient transport error retries the combined read automatically, never the paid mutation',async()=>{
+ const f=executorFixture();await f.start();const before=f.calls.filter(([name])=>name==='payment_registry_bootstrap_v1').length;
+ f.breakNextRead();await f.window.RESANTA_PAYMENT_REGISTRY_V23623.open(true);await settle();
+ assert(f.document.querySelector('#pr-body [data-paid]'));
+ assert.equal(f.calls.filter(([name])=>name==='payment_registry_bootstrap_v1').length-before,2);
+ assert.equal(f.calls.filter(([name])=>name==='payment_registry_mark_paid_v1').length,0);
+ assert.equal(f.document.getElementById('pr-retry'),null);
+});
+
+test('a hung read times out, retries once and restores the approved queue',async()=>{
+ const f=executorFixture();await f.start();const before=f.calls.filter(([name])=>name==='payment_registry_bootstrap_v1').length;
+ f.timeoutNextRead();await f.window.RESANTA_PAYMENT_REGISTRY_V23623.open(true);await settle();
+ assert(f.document.querySelector('#pr-body [data-paid]'));
+ assert.equal(f.calls.filter(([name])=>name==='payment_registry_bootstrap_v1').length-before,2);
+});
+
+test('only Krishtal can open the payment registry from the Triovist manager router',()=>{
+ const tri=readFileSync(new URL('../assets/03-triovist-routes.js',import.meta.url),'utf8');
+ const start=tri.indexOf('const baseGoPage=goPage;goPage=function(p,title)');
+ const router=tri.slice(start,tri.indexOf(';const baseBuildDashboard=buildDashboard',start));
+ const calls=[];let email='krishtal_na@resanta.ru';
+ const ctx=vm.createContext({goPage:(p)=>calls.push(p),window:{},triIsManager:()=>true,triEmail:()=>email,TRI_KRISHTAL_EMAIL:'krishtal_na@resanta.ru',triApplyAccessUi(){},triLoaded:false});
+ vm.runInContext(router,ctx);ctx.goPage('payment-registry','Оплаты');assert.equal(calls.at(-1),'payment-registry');
+ email='aleksandrenko_av@resanta.ru';ctx.goPage('payment-registry','Оплаты');assert.equal(calls.at(-1),'triovist');
 });

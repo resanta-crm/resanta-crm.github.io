@@ -6,7 +6,7 @@
 (function(){
 'use strict';
 if(window.RESANTA_PAYMENT_REGISTRY_V23623)return;
-const V='v23.6.377-executor-queue';
+const V='v23.6.377-registry-recovery-20261222';
 const $=id=>document.getElementById(id);
 const safe=v=>String(v??'');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,27 +15,40 @@ const money=(v,cur='BYN')=>n(v).toLocaleString('ru-RU',{minimumFractionDigits:2,
 function dbx(){try{return typeof db!=='undefined'?db:window.db}catch(_){return window.db}}
 function localRole(){try{return String(currentProfile?.role||window.currentProfile?.role||'').toLowerCase()}catch(_){return''}}
 function localEmail(){try{return String(currentProfile?.email||window.currentProfile?.email||'').toLowerCase()}catch(_){return''}}
-function localMaybeAllowed(){const r=localRole(),e=localEmail();return r==='boss'||r==='office_manager'||r==='payment_executor'||e==='payushin_ar@resanta.ru'||e==='sidarovich_kn@resanta.ru'||e==='nesterov_py@resanta.ru'}
+function localMaybeAllowed(){const r=localRole(),e=localEmail();return r==='boss'||r==='office_manager'||r==='payment_executor'||e==='payushin_ar@resanta.ru'||e==='sidarovich_kn@resanta.ru'||e==='nesterov_py@resanta.ru'||(r==='manager'&&e==='krishtal_na@resanta.ru')}
 async function rpc(name,args={}){const d=dbx();if(!d)throw new Error('Соединение с базой ещё не готово');const {data,error}=await d.rpc(name,args);if(error)throw error;return data}
-async function boundedRpc(name,args={},retryAuth=false){
+async function boundedRpc(name,args={},retryAuth=false,timeout=12000){
  const d=dbx();if(!d)throw new Error('Соединение с базой ещё не готово');
  const controller=new AbortController();
- const factory=()=>{const query=d.rpc(name,args);return query?.abortSignal?query.abortSignal(controller.signal):query};
+ const scope=actorKey();
+ const factory=()=>{if(controller.signal.aborted||actorKey()!==scope)throw new Error('Запрос отменён');const query=d.rpc(name,args);return query?.abortSignal?query.abortSignal(controller.signal):query};
  let timer;
  const deadline=new Promise((_,reject)=>{
-  timer=setTimeout(()=>{reject(new Error('Сервер не ответил вовремя.'));controller.abort()},12000);
+  timer=setTimeout(()=>{reject(new Error('Сервер не ответил вовремя.'));controller.abort()},timeout);
  });
  try{
   const request=retryAuth&&typeof window.crmAuthRetryV236166==='function'?window.crmAuthRetryV236166(factory):factory();
   const {data,error}=await Promise.race([request,deadline]);if(error)throw error;return data;
  }finally{clearTimeout(timer)}
 }
-const readRpc=(name,args)=>boundedRpc(name,args,true);
+function transientRead(e){
+ const message=String(e?.message||e||'');const status=Number(e?.status||e?.statusCode||0);
+ return e?.name==='AbortError'||e?.name==='TypeError'||[408,429,500,502,503,504].includes(status)||['57014','PGRST000','PGRST001','PGRST002','PGRST003'].includes(e?.code)||/сервер не ответил вовремя|failed to fetch|network error|network request failed|load failed|fetch failed|timeout|gateway time.out/i.test(message);
+}
+async function readRpc(name,args){
+ const scope=actorKey();
+ try{return await boundedRpc(name,args,true,24000)}catch(e){
+  if(!transientRead(e)||actorKey()!==scope)throw e;
+  await new Promise(resolve=>setTimeout(resolve,700));
+  if(actorKey()!==scope)throw Error('Запрос отменён');
+  return boundedRpc(name,args,true,24000);
+ }
+}
 const currentMonth=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit'}).format(new Date())+'-01';
 function actorKey(){try{return String(currentProfile?.id||localEmail())}catch(_){return localEmail()}}
 let actor='',ctx=null,dash=null,month=currentMonth(),status='',search='',expenseType='',showArticleSummary=false;
 let flight=null,contextFlight=null,registryExpanded=null,escapeWired=false,historyRequest=0;
-let dashRequest=0,rowsRequest=0,lastRefresh=0,paymentNotice='',pendingPayment=null,monthChosen=false,actionOnly=false,actionOffset=0;
+let dashRequest=0,rowsRequest=0,lastRefresh=0,loadFailed=false,paymentNotice='',pendingPayment=null,monthChosen=false,actionOnly=false,actionOffset=0;
 const notifyActions=()=>window.dispatchEvent(new Event('crm-action-inbox-refresh'));
 
 function syncActor(){
@@ -43,7 +56,7 @@ function syncActor(){
  if(id===actor)return id;
  actor=id;ctx=null;dash=null;month=currentMonth();status='';search='';expenseType='';
  showArticleSummary=false;flight=null;contextFlight=null;registryExpanded=null;
- dashRequest++;rowsRequest++;historyRequest++;lastRefresh=0;paymentNotice='';pendingPayment=null;monthChosen=false;actionOnly=false;actionOffset=0;
+ dashRequest++;rowsRequest++;historyRequest++;lastRefresh=0;loadFailed=false;paymentNotice='';pendingPayment=null;monthChosen=false;actionOnly=false;actionOffset=0;
  $('payreg-v23623')?.replaceChildren();
  return id;
 }
@@ -121,7 +134,10 @@ function ensureDom(){
  ensureCss();
  if(!escapeWired){document.addEventListener('keydown',e=>{if(e.key==='Escape')closeHistory()});escapeWired=true}
  let nav=$('nav-payment-registry');
- if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-payment-registry';nav.style.display='none';nav.innerHTML='<span class="icon">💳</span> Безналичные оплаты';nav.onclick=()=>{try{goPage('payment-registry','Безналичные оплаты')}catch(_){}setTimeout(()=>open(true),0)};const anchor=$('nav-budgets')||$('nav-payments')||$('nav-debt')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
+ if(!nav){nav=document.createElement('button');nav.className='nav-item';nav.id='nav-payment-registry';nav.style.display='none';nav.innerHTML='<span class="icon">💳</span> Безналичные оплаты';nav.onclick=()=>{try{goPage('payment-registry','Безналичные оплаты')}catch(_){}setTimeout(()=>open(),0)};const anchor=$('nav-budgets')||$('nav-payments')||$('nav-debt')||$('nav-control');anchor?.insertAdjacentElement('afterend',nav)}
+ const bottom=document.querySelector('.bottom-nav');
+ if(bottom&&!$('bn-payment-registry')){const b=document.createElement('button');b.className='bn-item';b.id='bn-payment-registry';b.style.display='none';b.innerHTML='<span class="bn-icon">💳</span><span>Безнал</span>';b.onclick=()=>{$('nav-payment-registry')?.click()};bottom.append(b);}
+ const bn=$('bn-payment-registry');if(bn)bn.style.display=localEmail()==='krishtal_na@resanta.ru'||localRole()==='payment_executor'?'flex':'none';
  let page=$('page-payment-registry');
  if(!page){page=document.createElement('div');page.className='page';page.id='page-payment-registry';page.innerHTML='<div id="payreg-v23623"><div class="page-title">💳 Безналичные оплаты</div><div class="card">Загрузка…</div></div>';($('main-content')||document.querySelector('.main'))?.appendChild(page)}
 }
@@ -135,13 +151,14 @@ function getContext(){
  const id=actor;
  const request=readRpc('payment_registry_context_v1').then(data=>{
   if(actor!==id||actorKey()!==id)return null;
-  ctx=data;if(ctx?.can_pay)status='approved';
+  if(!ctx){ctx=data;if(ctx?.can_pay)status='approved';}
   return ctx;
  });
  contextFlight=request;
  return request.finally(()=>{if(contextFlight===request)contextFlight=null});
 }
-function loadDash(){return readRpc('payment_registry_dashboard_v2',{p_month:month,p_expense_type:expenseType||null});}
+// The bootstrap combines payment_registry_dashboard_v2, payment_registry_list_v2 and context under one read.
+function loadBootstrap(p){return readRpc('payment_registry_bootstrap_v1',p);}
 function loadRows(){if(actionOnly)return readRpc('crm_payment_action_list_v1',{p_offset:actionOffset});return readRpc('payment_registry_list_v2',{p_month:month,p_status:status||null,p_search:search,p_expense_type:expenseType||null,p_limit:500,p_offset:0});}
 function dateTimeRu(value){if(!value)return'—';const d=new Date(value);return isNaN(d.getTime())?'—':d.toLocaleString('ru-RU',{timeZone:'Europe/Minsk',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}
 function paymentHelp(d){
@@ -297,7 +314,7 @@ async function openHistory(id){
   overlay.querySelector('[data-history-close]').onclick=closeHistory;
  }
 }
-function renderShell(){
+function renderShell(initialRows){
  const d=dash||{};const root=$('payreg-v23623');
  root.innerHTML=`<div class="pr-head"><div><div class="crm-workspace-heading"><div class="page-title">Безналичная оплата</div>${paymentHelp(d)}</div></div><div class="pr-month" ${actionOnly?'hidden':''}><div><label for="pr-month">Месяц</label><input id="pr-month" type="month" value="${esc(String(month).slice(0,7))}"></div><div><label for="pr-expense-filter">Статья расходов</label><select id="pr-expense-filter">${expenseOptions(expenseType,true)}</select></div><div><label for="pr-status-filter">Статус</label><select id="pr-status-filter">${paymentTabs().map(([value,label])=>`<option value="${value}" ${status===value?'selected':''}>${label}</option>`).join('')}</select></div><button class="pr-btn" id="pr-refresh">Обновить</button></div></div>
  ${ctx?.can_approve||ctx?.can_pay||ctx?.can_create?'<div class="pr-tools"><button type="button" class="pr-btn" id="pr-action-mode" aria-pressed="'+actionOnly+'">'+(actionOnly?'Показать платежи по месяцу':'Требуют моего действия')+'</button></div>':''}
@@ -305,7 +322,7 @@ function renderShell(){
  <div id="pr-feedback" role="status">${esc(paymentNotice)}</div>
  ${actionOnly?'':articleSummaryHtml(d)+recipientsHtml(d)}
  ${!actionOnly&&ctx?.can_confirm_transport&&(!expenseType||expenseType==='transport')?'<details id="pr-transport-summary" class="pr-section"><summary>Транспортные расходы по перевозчикам</summary><div class="pr-section-content" data-pr-transport-summary role="status"></div></details>':''}
- ${!actionOnly&&ctx?.can_create?createForm():''}<details id="pr-rows-toggle" class="pr-section" ${actionOnly?'open':registryExpanded===null?(ctx?.can_create||ctx?.can_pay||n(d.submitted_count)>0?'open':''):registryExpanded?'open':''}><summary id="pr-rows-title">${actionOnly?'Требуют моего действия':'Платежи и история · '+n(d.total_count)+' записей'}</summary><div class="pr-section-content"><div class="pr-tools" ${actionOnly?'hidden':''}><input id="pr-search" placeholder="Поиск по назначению / поставщику / статье / участнику" value="${esc(search)}"><button class="pr-btn" id="pr-find">Найти</button></div><div id="pr-body"><div class="card">Загрузка списка…</div></div></div></details><div id="pr-history-overlay" class="pr-history-overlay" hidden></div>`;
+ ${!actionOnly&&ctx?.can_create?createForm():''}<details id="pr-rows-toggle" class="pr-section" ${actionOnly?'open':registryExpanded===null?(ctx?.can_create||ctx?.can_pay||localEmail()==='krishtal_na@resanta.ru'||n(d.submitted_count)>0?'open':''):registryExpanded?'open':''}><summary id="pr-rows-title">${actionOnly?'Требуют моего действия':'Платежи и история · '+n(d.total_count)+' записей'}</summary><div class="pr-section-content"><div class="pr-tools" ${actionOnly?'hidden':''}><input id="pr-search" placeholder="Поиск по назначению / поставщику / статье / участнику" value="${esc(search)}"><button class="pr-btn" id="pr-find">Найти</button></div><div id="pr-body"><div class="card">Загрузка списка…</div></div></div></details><div id="pr-history-overlay" class="pr-history-overlay" hidden></div>`;
  const transport=$('pr-transport-summary');
  if(transport)transport.ontoggle=()=>{if(transport.open)void loadTransportSummary(transport);};
  $('pr-rows-toggle').ontoggle=e=>{if(e.currentTarget.isConnected)registryExpanded=e.currentTarget.open};
@@ -316,7 +333,7 @@ function renderShell(){
  };
  if($('pr-action-mode'))$('pr-action-mode').onclick=()=>{actionOnly=!actionOnly;actionOffset=0;registryExpanded=true;void open(true);};
  if(ctx?.can_create&&!actionOnly){$('pr-create-submit').onclick=createAndSubmit;$('pr-create-draft').onclick=()=>createPayment(false)}
- renderRows();
+ renderRows(initialRows);
 }
 function createForm(){return `<div class="pr-create"><h3>➕ Новый платёж</h3><div class="pr-form"><div><label>СТАТЬЯ РАСХОДОВ</label><select id="pr-expense-type"><option value="">— выберите —</option>${expenseOptions('',false)}</select></div><div><label>ТИП ПЛАТЕЖА</label><select id="pr-cat"><option value="other">Прочий</option><option value="drivers">Водитель / перевозчик</option></select></div><div><label>ДАТА ДОКУМЕНТА</label><input id="pr-doc-date" type="date"></div><div><label>СРОК ОПЛАТЫ</label><input id="pr-due-date" type="date"></div><div class="pr-span2"><label>ПОЛУЧАТЕЛЬ / НАЗНАЧЕНИЕ</label><input id="pr-desc" placeholder="Например: ИП Шамшуро / ООО Гранд-Сервис"></div><div><label>СУММА, BYN</label><input id="pr-amount" type="number" min="0.01" step="0.01"></div><div class="pr-span2"><label>КОММЕНТАРИЙ ОМ</label><textarea id="pr-comment" placeholder="За что оплачиваем / номер счёта / пояснение"></textarea></div><div class="pr-span2"><label>СЧЁТ / ДОКУМЕНТЫ</label><input id="pr-files" type="file" multiple></div></div><div class="pr-actions"><button class="pr-btn" id="pr-create-draft">Сохранить черновик</button><button class="pr-btn primary" id="pr-create-submit">Отправить Паюшину</button></div></div>`}
 function safeExt(name){const m=String(name||'').toLowerCase().match(/\.([a-z0-9]{1,8})$/);return m?'.'+m[1]:''}
@@ -362,16 +379,20 @@ function markPaid(id){
   await open(true);
  };
 }
-async function renderRows(){
+async function renderRows(initialRows){
  const body=$('pr-body');
  if(!body)return;
  const request=++rowsRequest;
  const current=()=>request===rowsRequest&&body.isConnected&&actorKey()===actor;
- body.innerHTML='<div class="card">Загрузка списка…</div>';
+ const key=JSON.stringify([month,status,search,expenseType,actionOnly,actionOffset]);
+ const keep=body.dataset.loadedKey===key;
+ if(!keep)body.innerHTML='<div class="card">Загрузка списка…</div>';
+ else body.querySelector('[data-pr-rows-error]')?.remove();
  try{
-  const data=await loadRows();
+  const data=initialRows??await loadRows();
   if(!current())return;
-  const rows=Array.isArray(data?.rows)?data.rows:[];
+  if(!Array.isArray(data?.rows))throw Error('Сервер не подтвердил список платежей');
+  const rows=data.rows;body.dataset.loadedKey=key;loadFailed=false;
   if(actionOnly){
    const title=$('pr-rows-title');
    if(title)title.textContent='Требуют моего действия · '+n(data.total);
@@ -401,7 +422,7 @@ async function renderRows(){
    }
    body.append(pager);
   }
- }catch(e){if(current())body.innerHTML='<div class="card">Не удалось загрузить список: '+esc(e.message)+'</div>';}
+ }catch(e){if(current()){loadFailed=true;if(!keep)body.replaceChildren();const notice=document.createElement('div');notice.className='card';notice.dataset.prRowsError='1';notice.setAttribute('role','status');notice.textContent='Не удалось обновить список. '+String(e.message||e)+(keep?' Показаны последние загруженные данные. ':' ');const retry=document.createElement('button');retry.type='button';retry.className='pr-btn';retry.textContent='Повторить';retry.onclick=()=>void renderRows();notice.append(retry);body.prepend(notice);}}
 }
 function rowHtml(r){const cat=r.category==='drivers'?'🚚 Водитель / перевозчик':'🧾 Прочий платёж';const carry=r.is_carryover?`<div class="pr-carry">↪ не оплачен · перенос с ${esc(monthLabel(r.month))}</div>`:'';const files=Array.isArray(r.files)?r.files:[];const fileHtml=files.length?`<div class="pr-files">${files.map(f=>`<button class="pr-file" data-file="${esc(f.storage_path)}">📎 ${esc(f.original_name)}</button>`).join('')}</div>`:'<span class="pr-muted">нет документов</span>';let action='—';if(ctx?.can_approve&&r.status==='submitted')action=`<button class="pr-btn good" data-approve="${r.id}">✓ Согласовать</button> <button class="pr-btn bad" data-reject="${r.id}">✕ Отклонить</button>`;else if(ctx?.can_pay&&r.status==='approved')action=`<button class="pr-btn good" data-paid="${r.id}">✓ Оплачено</button>`;else if(ctx?.can_create&&r.status==='draft')action=`<button class="pr-btn primary" data-submit="${r.id}">Отправить Паюшину</button>`;let history=`<button type="button" class="pr-history-btn" data-history="${esc(r.id)}">🕘 История</button><div class="pr-muted" style="margin-top:5px">${esc(statusName(r.status))}</div>`;const label=r.expense_label||expenseLabel(r.expense_type);const comment=safe(r.creator_comment).trim();const duplicate=comment.toLowerCase()===safe(label).toLowerCase();return `<tr><td><span class="pr-status ${statusClass(r.status)}">${esc(statusName(r.status))}</span>${carry}${action&&action!=='—'?`<div class="pr-inline-action">${action}</div>`:''}</td><td>${dateRu(r.document_date)}<div class="pr-muted">${cat}</div><div class="pr-muted" style="margin-top:4px">Срок: ${dateRu(r.due_date)}</div></td><td><b>${esc(r.description)}</b><div style="margin-top:3px"><button class="pr-article-link" data-expense="${esc(r.expense_type||'other')}">${esc(label)}</button></div>${comment&&!duplicate?`<div class="pr-muted" style="margin-top:3px">${esc(comment)}</div>`:''}</td><td><b>${money(r.amount,r.currency)}</b>${transportEligible(r)?`<div><button type="button" class="pr-btn" data-transport-check="${esc(r.id)}">Сверить рейс</button></div>`:''}</td><td>${dateRu(r.due_date)}</td><td>${fileHtml}</td><td>${history}</td><td>${action}</td></tr>`}
 function showLoadingError(message){
@@ -416,7 +437,7 @@ function open(force=false){
  ensureDom();
  const scope=syncActor();
  if(!scope||!localMaybeAllowed()){
-  const nav=$('nav-payment-registry');if(nav)nav.style.display='none';
+  const nav=$('nav-payment-registry');if(nav)nav.style.display='none';const bn=$('bn-payment-registry');if(bn)bn.style.display='none';
   return Promise.resolve(false);
  }
  if(flight&&!force)return flight;
@@ -429,12 +450,20 @@ function open(force=false){
  if(root&&!root.firstElementChild)root.innerHTML='<div class="page-title">💳 Безналичные оплаты</div><div class="card" role="status">Загружаю реестр…</div>';
  const started=(async()=>{
   try{
-   const access=await getContext();if(!current())return false;
-   if(!access?.can_view){showLoadingError('Нет доступа к реестру оплат.');return false}
-   const data=actionOnly?(dash||{}):await loadDash();if(!current())return false;
-   dash=data;lastRefresh=Date.now();renderShell();return true;
+   let prepared;
+   if(actionOnly){const access=await getContext();if(!current())return false;prepared={context:access,dashboard:dash||{},status};}
+   else {
+    const params={p_month:month,p_status:ctx?status:null,p_search:search,p_expense_type:expenseType||null};
+    const initial=!ctx;
+    prepared=await loadBootstrap(params);if(!current())return false;
+    if(initial)status=String(prepared?.status||'');
+    if(params.p_search!==search||params.p_month!==month||params.p_expense_type!==(expenseType||null)||status!==String(prepared?.status||''))delete prepared.list;
+   }
+   if(!prepared?.context?.can_view){ctx=null;dash=null;root?.replaceChildren();const bn=$('bn-payment-registry');if(bn)bn.style.display='none';showLoadingError('Нет доступа к реестру оплат.');return false}
+   if(!prepared.dashboard||(!actionOnly&&prepared.list&&!Array.isArray(prepared.list.rows)))throw Error('Сервер не подтвердил данные реестра');
+   ctx=prepared.context;dash=prepared.dashboard;lastRefresh=Date.now();loadFailed=false;renderShell(prepared.list);return true;
   }catch(e){
-   if(current())showLoadingError('Не удалось обновить реестр. '+(e?.message||e));
+   if(current()){loadFailed=true;showLoadingError('Не удалось обновить реестр. '+(e?.message||e)+(dash?' Показаны последние загруженные данные.':''));}
    return false;
   }
  })();
@@ -442,13 +471,15 @@ function open(force=false){
  return started.finally(()=>{if(flight===started)flight=null});
 }
 function install(){
- ensureDom();if(!syncActor()||!localMaybeAllowed())return;
+ ensureDom();if(!syncActor()||!localMaybeAllowed()){if($('nav-payment-registry'))$('nav-payment-registry').style.display='none';return;}
  if($('page-payment-registry')?.classList.contains('active')){if(!dash)open();return}
- getContext().then(access=>{if(access&&$('nav-payment-registry'))$('nav-payment-registry').style.display=access.can_view?'flex':'none'}).catch(()=>{});
+ if(localRole()==='payment_executor')return;
+ getContext().then(access=>{if(access&&$('nav-payment-registry'))$('nav-payment-registry').style.display=access.can_view?'flex':'none';if(access&&!access.can_view&&$('bn-payment-registry'))$('bn-payment-registry').style.display='none'}).catch(()=>{});
 }
 function refreshOnReturn(){
- if(localRole()!=='payment_executor'||!$('page-payment-registry')?.classList.contains('active')||
-    $('pr-history-overlay')?.hidden===false||Date.now()-lastRefresh<15000)return;
+ if(!localMaybeAllowed()||!$('page-payment-registry')?.classList.contains('active')||
+    (ctx?.can_create&&$('pr-desc')?.value.trim())||
+    $('pr-history-overlay')?.hidden===false||(!loadFailed&&(localRole()!=='payment_executor'||Date.now()-lastRefresh<15000)))return;
  if(!monthChosen)month=currentMonth();
  open();
 }
@@ -456,6 +487,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 [500,1200,2500].forEach(ms=>setTimeout(install,ms));
 window.addEventListener('pageshow',refreshOnReturn);
 window.addEventListener('focus',refreshOnReturn);
+window.addEventListener('online',refreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshOnReturn()});
 function openActions(){
  ensureDom();syncActor();actionOnly=true;actionOffset=0;registryExpanded=true;expenseType='';search='';
