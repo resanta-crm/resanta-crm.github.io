@@ -11,8 +11,11 @@
   const friendly=s=>{const t=label(s),name=t===t.toUpperCase()?t.charAt(0)+t.slice(1).toLowerCase():t;return name.replace(/ресанта/giu,'Ресанта').replace(/латры/giu,'ЛАТРы');};
   const list=a=>Array.isArray(a)?a:[];
   const sum=(a,k)=>a.reduce((n,x)=>n+num(x[k]),0);
+  const hasSales=data=>{const s=data.sales||{};return !data.partial_scope&&!s.legacy_mismatch&&!num(s.ambiguous_rows)&&(!s.quality_reason||s.quality_reason==='verified')&&num(s.available_months)>0&&num(s.total_qty)>0;};
+  const hasRelationship=data=>hasSales(data)||num(data.activity?.visits)>0||num(data.activity?.promotions)>0;
+  const defaultGreeting=data=>'Желаем вам новых возможностей, роста продаж и процветания! '+(hasRelationship(data)?'Спасибо за доверие и партнёрство.':'Пусть новый год принесёт успех и новые достижения!');
   function proposals(data){
-    const groups=list(data.sales?.categories).filter(x=>x.name!=='Группа не указана'&&num(x.qty)>0);
+    const groups=list(hasSales(data)?data.sales?.categories:[]).filter(x=>x.name!=='Группа не указана'&&num(x.qty)>0);
     const ideas=[
       [/садов|садовая/i,'Заранее сформировать весенний ассортимент и пополнять ходовые модели в сезон.'],
       [/ручной инструмент/i,'Расширить линейку востребованного ручного инструмента и регулярно пополнять полку.'],
@@ -47,26 +50,26 @@
     return rows.map((row,i)=>({...row,percent:tenths[i]/10}));
   }
   function buildSlides(data,options={}){
-    const s=data.sales||{},a=data.activity||{},year=data.year,next=year+1;
+    const s=data.sales||{},a=data.activity||{},year=data.year,next=year+1,verified=hasSales(data);
     const months=list(s.months),matched=months.filter(m=>m.comparable),purchased=months.filter(m=>m.available&&num(m.qty)>0);
     const foot=`Закупки у Ресанта · по ${date(data.through)}`;
     const partial=data.partial_scope||num(s.ambiguous_rows)>0||num(s.available_months)<months.filter(x=>x.month<=data.through).length;
     const disclosure=partial?'По подтверждённым доступным данным.':'';
     const fact=(title,body)=>({title,body});
     const slides=[{kind:'cover',theme:'navy',eyebrow:'ВАШ ГОД С РЕСАНТА',title:String(year),subtitle:data.name,
-      text:'Спасибо за доверие и совместную работу!',foot:'Итоги нашего сотрудничества'}];
-    if(num(s.available_months)>0&&s.total_qty!=null){
+      text:hasRelationship(data)?'Спасибо за доверие и совместную работу!':'С наилучшими пожеланиями в новом году!',foot:verified?'Итоги нашего сотрудничества':'Новогоднее поздравление'}];
+    if(verified){
       slides.push({kind:'metric',theme:'navy',eyebrow:'ГОД В ЦИФРАХ',title:'Вместе больше возможностей',value:fmt(s.total_qty),unit:'ед. товара с учётом возвратов',
-        facts:[fact(fmt(s.purchase_months)+' мес.','с закупками'),fact(fmt(s.known_sku),'различных артикулов'),...(options.money?[fact(fmt(s.total_revenue)+' BYN','сумма закупок')]:[])],note:disclosure,foot});
-      if(matched.length){
-        const field=options.money?'revenue':'qty',previous=sum(matched,'prior_'+field),current=sum(matched,field);
-        if(previous>0||current>0){
+        facts:[fact(fmt(s.purchase_months)+' мес.','с закупками'),fact(fmt(s.known_sku),'подтверждённых артикулов'),...(options.money&&num(s.total_revenue)>0?[fact(fmt(s.total_revenue)+' BYN','сумма закупок')]:[])],note:disclosure,foot});
+      if(matched.length&&s.prior_verified!==false){
+        const field=options.money&&num(s.total_revenue)>0?'revenue':'qty',previous=sum(matched,'prior_'+field),current=sum(matched,field);
+        if(previous>0&&current>=0){
           const compared=matched.map(m=>SHORT[Number(m.month.slice(5,7))-1]);
           const contiguous=matched.every((m,i)=>Number(m.month.slice(5,7))===i+1);
           const period=contiguous?(matched.length===1?'Январь':`Январь – ${MONTHS[matched.length-1].toLowerCase()}`):compared.join(', ');
           const delta=previous>0?Math.round((current/previous-1)*100):null;
           slides.push({kind:'comparison',theme:'red',eyebrow:'ДИНАМИКА ЗАКУПОК',title:period,value:delta===null?'':`${delta>0?'+':''}${delta}%`,
-            unit:options.money?'BYN, с учётом возвратов':'ед. товара, с учётом возвратов',compare:[{name:String(year-1),qty:previous},{name:String(year),qty:current}],note:'Сравнение одинаковых завершённых месяцев.',foot});
+            unit:field==='revenue'?'BYN, с учётом возвратов':'ед. товара, с учётом возвратов',compare:[{name:String(year-1),qty:previous},{name:String(year),qty:current}],note:'Сравнение одинаковых завершённых месяцев.',foot});
         }
       }
       if(purchased.length){
@@ -82,9 +85,9 @@
       const products=list(s.products).filter(x=>x.product&&num(x.qty)>0).slice(0,3);
       if(products.length)slides.push({kind:'products',theme:'light',eyebrow:'ХИТЫ ГОДА',title:'Ваши лидеры закупок',products,
         note:'Рейтинг по количеству закупленных единиц с учётом возвратов.',foot});
-      if(s.new_known_sku!=null&&num(s.new_known_sku)>0){
+      if(s.prior_verified!==false&&!num(s.prior_sku_without_code)&&s.new_known_sku!=null&&num(s.new_known_sku)>0){
         slides.push({kind:'metric',theme:'light',eyebrow:'РАЗВИВАЕМ АССОРТИМЕНТ',title:'Новые позиции в истории закупок',value:fmt(s.new_known_sku),unit:`артикулов в ${year}, которых нет в данных ${year-1}`,
-          facts:[fact(fmt(s.known_sku),'артикулов в '+year)],note:num(s.prior_sku_without_code)>0?'Сравниваем только известные артикулы в выгрузках 1С.':'Сравнение по артикулам 1С за предыдущий год.',foot});
+          facts:[fact(fmt(s.known_sku),'артикулов в '+year)],note:'Сравнение подтверждённых артикулов в данных 1С за предыдущий год.',foot});
       }
     }
     if(num(a.visits)>0||num(a.promotions)>0){
@@ -96,10 +99,10 @@
         note:a.visits_from?'Учтены встречи с '+date(a.visits_from)+'.':'По истории нашего сотрудничества.',foot:'Спасибо за партнёрство'});
     }
     const proposal=list(options.plan).map(label).filter(Boolean);
-    const groupFacts=Object.fromEntries(list(s.categories).filter(g=>g.name!=='Группа не указана'&&num(g.qty)>0).map(g=>[friendly(g.name),num(g.qty)]));
+    const groupFacts=Object.fromEntries(list(verified?s.categories:[]).filter(g=>g.name!=='Группа не указана'&&num(g.qty)>0).map(g=>[friendly(g.name),num(g.qty)]));
     const pageCount=Math.ceil(proposal.length/3);
     for(let i=0;i<pageCount;i++)slides.push({kind:'plan',theme:'light',eyebrow:'ВОЗМОЖНОСТИ '+next+(pageCount>1?' · '+(i+1)+'/'+pageCount:''),title:pageCount>1?'Развитие товарных групп':'Вместе планируем новый год',items:proposal.slice(i*3,i*3+3),groupFacts,year,note:'Предложения для обсуждения с менеджером.',foot:'Предложения на '+next+' год'});
-    slides.push({kind:'wish',theme:'red',eyebrow:'С НАСТУПАЮЩИМ НОВЫМ ГОДОМ!',title:String(next),text:label(options.greeting)||'Желаем вам новых возможностей, роста продаж и процветания! Спасибо за доверие и партнёрство.',signature:label(options.signature)||'Команда Ресанта',photo:options.photo||null,foot:'До встречи в новом году!'});
+    slides.push({kind:'wish',theme:'red',eyebrow:'С НАСТУПАЮЩИМ НОВЫМ ГОДОМ!',title:String(next),text:label(options.greeting)||defaultGreeting(data),signature:label(options.signature)||'Команда Ресанта',photo:options.photo||null,foot:'До встречи в новом году!'});
     return slides;
   }
 
@@ -440,17 +443,21 @@
   }
   function field(parent,title,tag,value,limit){const label=el('label','cyr-field');label.append(el('span','',title));const input=el(tag);input.value=value;input.maxLength=limit;if(tag==='textarea')input.rows=2;label.append(input);parent.append(label);return input;}
   function show(s){
-    const data=s.data,sales=data.sales||{};s.body.replaceChildren();s.dialog.querySelector('h2').textContent=`Итоги ${data.year} года · ${data.name}`;
+    const data=s.data,sales=data.sales||{},verified=hasSales(data);s.body.replaceChildren();s.dialog.querySelector('h2').textContent=`Итоги ${data.year} года · ${data.name}`;
     const controls=el('section','cyr-controls'),preview=el('section','cyr-preview');s.body.append(controls,preview);
-    controls.append(el('div','cyr-kicker','ДАННЫЕ 1С И CRM'),el('p','cyr-source',num(sales.available_months)>0?`Закупки по ${date(data.through)} · доступных месяцев: ${sales.available_months??0} из 12`:'Доступной истории закупок за год пока нет'));
-    if(data.partial_scope||num(sales.ambiguous_rows)>0){controls.append(el('p','cyr-warning','В историю включены только подтверждённые доступные данные. Есть неполная привязка или ограничение доступа; проверьте перед отправкой.'));}
-    if(!num(sales.available_months)||sales.total_qty==null)controls.append(el('p','cyr-warning','Подтверждённых закупок за выбранный год нет в доступной истории. Можно подготовить персональное поздравление.'));
-    const money=el('label','cyr-check'),checkInput=el('input');checkInput.type='checkbox';money.append(checkInput,document.createTextNode(' Показывать суммы закупок в BYN'));controls.append(money);s.money=checkInput;
+    controls.append(el('div','cyr-kicker','ДАННЫЕ 1С И CRM'),el('p','cyr-source',verified?`Закупки по ${date(data.through)} · доступных месяцев: ${sales.available_months??0} из 12`:'Персональное поздравление'));
+    if(!verified){
+      const messages={ambiguous:'Закупки в 1С относятся к другой карточке или нескольким торговым точкам.',historical_mismatch:'История закупок требует сверки с отчётом 1С.',scope:'История юрлица доступна частично.',missing_month:'История закупок за год неполная.',nonpositive:'С учётом возвратов нет положительного итога закупок.',no_history:'Подтверждённых закупок за год в этой карточке пока нет.'};
+      controls.append(el('p','cyr-warning',(messages[sales.quality_reason]||'Подтверждённых данных о закупках недостаточно.')+' Можно отправить персональное поздравление с пожеланиями. Цифры закупок скрыты.'));
+    }else if(sales.prior_verified===false){
+      controls.append(el('p','cyr-source',`Закупки ${data.year} года подтверждены. Сопоставимых данных за ${data.year-1} год пока нет.`));
+    }
+    const money=el('label','cyr-check'),checkInput=el('input');checkInput.type='checkbox';money.hidden=!verified||num(sales.total_revenue)<=0;checkInput.disabled=money.hidden;money.append(checkInput,document.createTextNode(' Показывать суммы закупок в BYN'));if(!money.hidden)controls.append(money);s.money=checkInput;
     s.signature=field(controls,'Подпись','input',(data.manager?`${data.manager} · `:'')+'команда Ресанта',100);
-    s.greeting=field(controls,'Поздравление','textarea','Желаем вам новых возможностей, роста продаж и процветания! Спасибо за доверие и партнёрство.',210);
+    s.greeting=field(controls,'Поздравление','textarea',defaultGreeting(data),210);
     const photo=el('label','cyr-field');photo.append(el('span','','Фото менеджера (по желанию)'));
     const fileInput=el('input');fileInput.type='file';fileInput.accept='image/png,image/jpeg,image/webp';photo.append(fileInput);controls.append(photo);
-    controls.append(el('h3','','Возможности на '+(data.year+1)+' год'),el('p','cyr-source','Предложения по каждой товарной группе из истории закупок. Менеджер может отредактировать каждое. Пустое поле скрывает предложение.'));
+    controls.append(el('h3','','Возможности на '+(data.year+1)+' год'),el('p','cyr-source',verified?'Предложения по товарным группам из подтверждённых закупок. Можно отредактировать каждое.':'Общие предложения к сотрудничеству. Можно отредактировать каждое.'));
     s.plan=proposals(data).map((text,i)=>field(controls,text.includes(' — ')?text.split(' — ')[0]:`Предложение ${i+1}`,'textarea',text,220));
     s.chapters=el('div','cyr-chapters');controls.append(el('h3','','Слайды'),s.chapters);
     const top=el('div','cyr-top');top.append(el('strong','','Предпросмотр для клиента'));s.indexLabel=el('span');top.append(s.indexLabel);preview.append(top);
@@ -460,7 +467,7 @@
     s.status=el('p','cyr-status');s.status.setAttribute('role','status');preview.append(s.status);
     const actions=el('div','cyr-exports');s.download=el('a','cyr-primary','Скачать');s.download.hidden=true;s.download.addEventListener('click',e=>{if(!alive(s)||!s.file){e.preventDefault();return;}if(s.linkExpires&&Date.now()>=s.linkExpires){e.preventDefault();void secureDownload(s);}});
     s.share=button('Поделиться','cyr-secondary',async()=>{if(!alive(s)||!s.file)return;try{await navigator.share({files:[s.file],title:'Итоги '+data.year+' года с Ресанта'});}catch(e){if(e.name!=='AbortError'&&alive(s))s.status.textContent='Отправка недоступна. Скачайте файл и прикрепите в мессенджере.';}});s.share.hidden=true;s.secure=button('Ссылка для скачивания','cyr-secondary',()=>secureDownload(s));s.secure.hidden=true;actions.append(s.download,s.share,s.secure);preview.append(actions);
-    s.controls=[s.money,s.signature,s.greeting,fileInput,...s.plan];s.slides=[];s.index=0;
+    s.controls=[...(money.hidden?[]:[s.money]),s.signature,s.greeting,fileInput,...s.plan];s.slides=[];s.index=0;
     s.money.addEventListener('change',()=>build(s,'metric'));s.signature.addEventListener('input',()=>build(s,'wish'));s.greeting.addEventListener('input',()=>build(s,'wish'));
     s.plan.forEach(x=>x.addEventListener('input',()=>build(s,'plan',x.value)));
     fileInput.addEventListener('change',async()=>{const file=fileInput.files?.[0];if(!file){s.photo=null;build(s,'wish');return;}if(file.size>8*1024*1024){fileInput.value='';s.status.textContent='Выберите фото до 8 МБ.';return;}

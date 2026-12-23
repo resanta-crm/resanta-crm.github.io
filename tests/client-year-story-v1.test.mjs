@@ -52,3 +52,26 @@ test('reading time for plans and detail cards is retained in the shared export t
  assert.ok(slideSeconds(slides.find(s=>s.kind==='comparison'))>4);
  assert.ok(slideSeconds(slides.at(-1))>=6);
 });
+
+test('uncertain or return-only sales produce a valid neutral greeting without quantitative claims',()=>{
+ const unsafe={...data,sales:{...data.sales,quality_reason:'historical_mismatch',legacy_mismatch:true}};
+ const slides=buildSlides(unsafe,{money:true,plan:proposals(unsafe)});
+ assert.ok(slides.every(x=>!['metric','comparison','months','shares','products'].includes(x.kind)));
+ assert.ok(slides.filter(x=>x.kind==='plan').every(x=>Object.keys(x.groupFacts).length===0));
+ assert.ok(!JSON.stringify(slides).includes('12345'));
+ const prospect={...data,sales:{...data.sales,total_qty:null,quality_reason:'no_history'},activity:{}};
+ const general=buildSlides(prospect,{plan:proposals(prospect)});
+ assert.ok(!JSON.stringify(general).includes('Спасибо за доверие'));
+ assert.ok(!general.some(x=>x.kind==='metric'));
+ const returnOnly=buildSlides({...data,sales:{...data.sales,total_qty:-5,quality_reason:'nonpositive'}},options);
+ assert.ok(!returnOnly.some(x=>x.kind==='metric'));
+});
+
+test('current verified sales remain available when prior year or historical SKU codes require reconciliation',()=>{
+ const d={...data,sales:{...data.sales,quality_reason:'verified',prior_verified:false}};
+ const slides=buildSlides(d,options);
+ assert.ok(slides.some(x=>x.kind==='metric'));assert.ok(!slides.some(x=>x.kind==='comparison'));
+ assert.ok(!slides.some(x=>x.eyebrow==='РАЗВИВАЕМ АССОРТИМЕНТ'));
+ const missingPriorSku=buildSlides({...data,sales:{...data.sales,prior_verified:true,prior_sku_without_code:4}},options);
+ assert.ok(!missingPriorSku.some(x=>x.eyebrow==='РАЗВИВАЕМ АССОРТИМЕНТ'));
+});
