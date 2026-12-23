@@ -43,6 +43,9 @@
 .tla-workspace .tla-director-stat span { display: inline-flex; align-items: center; gap: 2px; color: var(--sub); font-size: 13px; }
 .tla-workspace .tla-daily-summary { display: grid; gap: 7px; background: var(--ab,#e6f1fb); border-left: 3px solid var(--a,#185fa5); padding: 12px 14px; border-radius: 6px; }
 .tla-workspace .tla-daily-summary h3 { font-size: 16px; }
+.tla-workspace .tla-daily-summary h4 { margin: 4px 0 0; font-size: 14px; }
+.tla-workspace .tla-daily-summary .tla-summary-lead { font-weight: 650; }
+.tla-workspace .tla-daily-summary .tla-summary-warning { padding: 8px 10px; border-radius: 6px; background: var(--amb,#fff1d6); color: var(--am,#785400); }
 .tla-workspace .tla-movement { font-weight: 650; }
 .tla-workspace .tla-movement-worsened,.tla-workspace .tla-movement-left { color: var(--r,#a32d2d); }
 .tla-workspace .tla-movement-improved,.tla-workspace .tla-movement-entered { color: var(--g,#196739); }

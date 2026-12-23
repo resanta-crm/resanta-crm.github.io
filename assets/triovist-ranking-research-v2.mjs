@@ -350,25 +350,29 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
     const probable=hypotheses.filter(row=>['probable','confirmed_experimental'].includes(row.status));
     const testing=hypotheses.filter(row=>row.status==='checking');
     const missing=hypotheses.filter(row=>row.status==='insufficient_data');
-    conclusions.append(node('h3','Что выяснил исследователь'),
-      status(probable.length?probable.map(row=>row.label||row.factor).join(', ')+' · есть подтверждения на наблюдениях или эксперименте, подробности в строках факторов.':
-        'Установленных закономерностей для подгруппы пока нет.'));
-    if(testing.length) conclusions.append(status('Проверяются · '+testing.map(row=>row.label||row.factor).join(', ')+'.'));
-    if(missing.length) conclusions.append(status('Ожидаются сопоставимые снимки для '+missing.length+' факторов.'));
+    conclusions.append(node('h3','Что известно о ранжировании'),
+      status(probable.length?'Найдена наблюдаемая связь: '+probable.map(row=>row.label||row.factor).join(', ')+
+        '. Это ещё не доказанная причина роста или падения конкретного товара.':
+        'Причина изменения позиций в этой подгруппе пока не установлена.'));
+    if(testing.length) conclusions.append(status('Проверяются ещё '+testing.length+' факторов.'));
+    if(missing.length) conclusions.append(status('Для '+missing.length+' факторов данных недостаточно. Причина по каждому фактору указана в списке ниже.'));
+    if(missing.some(row=>/реклам/i.test(String(row.label||row.factor))))
+      conclusions.append(status('Размещение рекламы: место в выдаче и промометка не доказывают оплату. Без проверенной истории рекламы влияние этого фактора установить нельзя.'));
     const python=data.model_python?.model ? data.model_python : data.python_model?.model ? data.python_model : null;
     if(python) {
       const m=python.model;
-      const heading=m.status==='model_qualified'?'Модель прошла историческую проверку':m.status==='baseline_preferred'?
-        'Сохранён базовый прогноз':m.status==='insufficient_data'?'Модель ожидает данных':'Результат модели проверяется';
-      conclusions.append(node('strong','Серверное моделирование · '+heading));
-      if(m.reason) conclusions.append(status(m.reason));
-      if(python.finished_at||python.source_at) conclusions.append(status('Расчёт '+moment(python.finished_at||python.source_at)));
+      const heading=m.status==='model_qualified'?'Прогнозная модель прошла проверку':m.status==='baseline_preferred'?
+        'Модель пока не предсказывает лучше предыдущего места товара':m.status==='insufficient_data'?
+        'Для проверки прогноза не хватает данных':'Проверка прогноза продолжается';
+      conclusions.append(node('strong',heading));
       const qualified=Object.entries(m.metrics?.targets||{}).filter(([,target])=>target?.qualified_for_forecasts===true);
       if(qualified.length) conclusions.append(status('Проверенные цели · '+qualified.map(([target])=>'ТОП-'+target).join(', ')));
       const details=node('details',null,'tla-director-disclosure');
       details.append(node('summary','Сведения о модели'),help('Метод проверки',notes.model));
+      if(m.reason) details.append(status(m.reason));
+      if(python.finished_at||python.source_at) details.append(status('Расчёт '+moment(python.finished_at||python.source_at)));
       const comparisons=Object.entries(m.metrics?.targets||{});
-      if(comparisons.length) details.append(table('Проверка модели',['Цель','Модель','Базовая ошибка','Ошибка модели'],comparisons.map(([target,value])=>[
+      if(comparisons.length) details.append(table('Проверка модели',['Цель','Модель','Ошибка простого прогноза','Ошибка модели'],comparisons.map(([target,value])=>[
         'ТОП-'+target,({persistence:'Базовая',logistic:'Логистическая регрессия',extra_trees:'Extra Trees'})[m.active_model?.targets?.[target]?.family]||m.active_model?.targets?.[target]?.family||'—',
         number(value?.baseline?.brier),number(value?.active?.brier),
       ])));
@@ -384,7 +388,7 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
       const title = row.label || row.factor || 'Гипотеза';
       detail.hidden = false;
       detail.replaceChildren(
-        header(title,hypothesisInfo(row),control('История', () => { void displayHistory(row,versions,token); })),
+        header(title,hypothesisInfo(row),...(embedded?[]:[control('История', () => { void displayHistory(row,versions,token); })])),
         help('Наблюдения',notes.evidence),
         evidence.length ? evidenceRows(evidence) : status('Нет сопоставимых наблюдений.'),
         versions,
@@ -394,23 +398,23 @@ export function openRankingResearch(mount,rpc,{embedded=false}={}) {
       const choice = control(row.label || row.factor || 'Гипотеза', () => select(row,choice),'tla-research-link');
       choice.setAttribute('aria-pressed','false');
       choices.push(choice);
-      const stats = [row.n != null && 'Наблюдения '+number(row.n),row.effect != null && 'Оценка '+number(row.effect),
-        '95% ДИ '+interval(row),'p '+prob(row.p_value),'q '+prob(row.q_value)].filter(Boolean).join('. ');
-      if (embedded) return [choice,chip(row.status),help(row.reason || 'Сведения об оценке',
-        [stats,hypothesisInfo(row)].filter(Boolean).join(' '))];
+      if (embedded) return [choice,chip(row.status),row.reason || 'Причина пока не указана.'];
       return [
         choice,chip(row.status),number(row.n),numeric(row.effect) ? number(row.effect) + (row.unit ? ' ' + row.unit : '') : DASH,
         interval(row),prob(row.p_value),prob(row.q_value),
       ];
     });
+    const factors=node('details',null,'tla-director-disclosure');
+    factors.append(node('summary','Проверяемые факторы и причины нехватки данных'),
+      rows.length ? table('Гипотезы',embedded?['Фактор','Статус','Почему нет вывода']:[
+        'Фактор','Статус',help('n',notes.n),help('Оценка',notes.effect),help('95% ДИ',notes.interval),
+        help('p',notes.p),help('q',notes.p),
+      ], rows) : status('Гипотез пока нет.'),detail);
     return [
       header(group.subgroup || 'Подгруппа',notes.groups,control('К подгруппам', () => navigate('groups'))),
       conclusions,
       ...[(()=>{const info=node('details',null,'tla-director-disclosure');info.append(node('summary','Данные и базовый прогноз'),summary,modelPanel);return info;})()],
-      rows.length ? table('Гипотезы',embedded?['Фактор','Статус','Вывод']:[
-        'Фактор','Статус',help('n',notes.n),help('Оценка',notes.effect),help('95% ДИ',notes.interval),
-        help('p',notes.p),help('q',notes.p),
-      ], rows) : status('Гипотез пока нет.'),detail,
+      factors,
     ];
   }
 
