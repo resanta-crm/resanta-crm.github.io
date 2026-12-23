@@ -8,7 +8,7 @@
   const fmt=n=>num(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const date=d=>/^\d{4}-\d{2}-\d{2}/.test(d||'')?d.slice(8,10)+'.'+d.slice(5,7)+'.'+d.slice(0,4):'—';
   const label=s=>String(s||'').trim();
-  const friendly=s=>{const t=label(s);return t===t.toUpperCase()?t.charAt(0)+t.slice(1).toLowerCase():t;};
+  const friendly=s=>{const t=label(s),name=t===t.toUpperCase()?t.charAt(0)+t.slice(1).toLowerCase():t;return name.replace(/ресанта/giu,'Ресанта').replace(/латры/giu,'ЛАТРы');};
   const list=a=>Array.isArray(a)?a:[];
   const sum=(a,k)=>a.reduce((n,x)=>n+num(x[k]),0);
   function proposals(data){
@@ -31,14 +31,20 @@
     if(groups.length)return groups.map(g=>`${friendly(g.name)} — ${ideas.find(([re])=>re.test(g.name))?.[1]||'Уточнить спрос, согласовать новые позиции и регулярное пополнение.'}`);
     return ['Обсудить актуальные потребности и ассортимент вашего магазина.','Подобрать востребованные товары с менеджером.','Согласовать календарь поставок и совместных акций.'];
   }
-  const unbranded=n=>/^(?:бренд не определён|без маркировки|товары без маркировки)$/i.test(String(n||''));
-  function shares(rows,limit){
-    const positive=list(rows).filter(x=>num(x.qty)>0).sort((a,b)=>num(b.qty)-num(a.qty));
+  const unbranded=n=>/^(?:бренд не определён|без маркировки|товары без маркировки|бренд не указан)$/i.test(String(n||''));
+  function shares(source,limit){
+    const positive=list(source).filter(x=>num(x.qty)>0).sort((a,b)=>num(b.qty)-num(a.qty));
     const total=sum(positive,'qty');
     if(!total)return [];
     const head=positive.slice(0,limit),tail=positive.slice(limit);
     if(tail.length)head.push({name:'Остальные',qty:sum(tail,'qty')});
-    return head.map(x=>({name:friendly(x.name),value:num(x.qty)/total}));
+    const rows=head.map(x=>({name:friendly(x.name),value:num(x.qty)/total}));
+    // Round at the same precision as the chart labels, with a total of 100%.
+    const tenths=rows.map(row=>Math.floor(row.value*1000));
+    const remainder=1000-tenths.reduce((n,x)=>n+x,0);
+    const order=rows.map((row,i)=>({i,rest:row.value*1000-tenths[i]})).sort((a,b)=>b.rest-a.rest||a.i-b.i);
+    for(const {i} of order.slice(0,remainder))tenths[i]++;
+    return rows.map((row,i)=>({...row,percent:tenths[i]/10}));
   }
   function buildSlides(data,options={}){
     const s=data.sales||{},a=data.activity||{},year=data.year,next=year+1;
@@ -51,7 +57,7 @@
       text:'Спасибо за доверие и совместную работу!',foot:'Итоги нашего сотрудничества'}];
     if(num(s.available_months)>0&&s.total_qty!=null){
       slides.push({kind:'metric',theme:'navy',eyebrow:'ГОД В ЦИФРАХ',title:'Вместе больше возможностей',value:fmt(s.total_qty),unit:'ед. товара с учётом возвратов',
-        facts:[fact(fmt(s.purchase_months)+' мес.','с закупками'),fact(fmt(s.known_sku)+' SKU','с известными артикулами'),...(options.money?[fact(fmt(s.total_revenue)+' BYN','сумма закупок')]:[])],note:disclosure,foot});
+        facts:[fact(fmt(s.purchase_months)+' мес.','с закупками'),fact(fmt(s.known_sku),'различных артикулов'),...(options.money?[fact(fmt(s.total_revenue)+' BYN','сумма закупок')]:[])],note:disclosure,foot});
       if(matched.length){
         const field=options.money?'revenue':'qty',previous=sum(matched,'prior_'+field),current=sum(matched,field);
         if(previous>0||current>0){
@@ -69,34 +75,45 @@
       }
       const categories=shares(s.categories,4);
       if(categories.length)slides.push({kind:'shares',theme:'light',eyebrow:'ВАШ АССОРТИМЕНТ',title:'Товарные группы года',rows:categories,
-        note:'Доля по количеству отгруженного товара до возвратов.',foot});
-      const brands=shares(s.brands,10).map(b=>unbranded(b.name)?{...b,name:'Товары без маркировки'}:b).sort((a,b)=>Number(unbranded(a.name))-Number(unbranded(b.name))||b.value-a.value),favorite=brands.find(b=>!unbranded(b.name)&&b.name!=='Остальные');
+        note:'Доли по количеству отгруженного товара до возвратов.',foot});
+      const brands=shares(s.brands,10).map(b=>unbranded(b.name)?{...b,name:'Бренд не указан'}:b).sort((a,b)=>Number(unbranded(a.name))-Number(unbranded(b.name))||b.value-a.value),favorite=brands.find(b=>!unbranded(b.name)&&b.name!=='Остальные');
       if(favorite)slides.push({kind:'shares',theme:'light',eyebrow:'БРЕНДЫ ГОДА',title:favorite.name,rows:brands,
-        note:'Доли от всех отгруженных единиц. Товары без подтверждённого бренда показаны отдельно.',foot});
+        note:'Доли от всех отгруженных единиц. Для части товаров бренд не указан в данных о закупках.',foot});
       const products=list(s.products).filter(x=>x.product&&num(x.qty)>0).slice(0,3);
-      if(products.length)slides.push({kind:'products',theme:'light',eyebrow:'ХИТЫ ГОДА',title:'Ваши популярные товары',products,
+      if(products.length)slides.push({kind:'products',theme:'light',eyebrow:'ХИТЫ ГОДА',title:'Ваши лидеры закупок',products,
         note:'Рейтинг по количеству закупленных единиц с учётом возвратов.',foot});
       if(s.new_known_sku!=null&&num(s.new_known_sku)>0){
         slides.push({kind:'metric',theme:'light',eyebrow:'РАЗВИВАЕМ АССОРТИМЕНТ',title:'Новые позиции в истории закупок',value:fmt(s.new_known_sku),unit:`артикулов в ${year}, которых нет в данных ${year-1}`,
-          facts:[fact(fmt(s.known_sku),'SKU в '+year)],note:num(s.prior_sku_without_code)>0?'Сравниваем только известные артикулы в выгрузках 1С.':'Сравнение по артикулам 1С за предыдущий год.',foot});
+          facts:[fact(fmt(s.known_sku),'артикулов в '+year)],note:num(s.prior_sku_without_code)>0?'Сравниваем только известные артикулы в выгрузках 1С.':'Сравнение по артикулам 1С за предыдущий год.',foot});
       }
     }
     if(num(a.visits)>0||num(a.promotions)>0){
       const facts=[];
-      if(num(a.visits)>0)facts.push(fact(fmt(a.visits),'встреч по отчётам CRM'));
-      if(num(a.visited_points)>0)facts.push(fact(fmt(a.visited_points),'ТТ с подтверждённой привязкой визита'));
+      if(num(a.visits)>0)facts.push(fact(fmt(a.visits),'встреч с вашим менеджером'));
+      if(num(a.visited_points)>0)facts.push(fact(fmt(a.visited_points),'торговые точки, где мы побывали'));
       if(num(a.promotions)>0)facts.push(fact(fmt(a.promotions),'завершённых совместных акций'));
       slides.push({kind:'activity',theme:'navy',eyebrow:'СОВМЕСТНАЯ РАБОТА',title:'Ваш менеджер рядом',facts,
-        note:a.visits_from?'Встречи по данным CRM с '+date(a.visits_from)+'.':'По подтверждённой истории CRM.',foot:'Спасибо за партнёрство'});
+        note:a.visits_from?'Учтены встречи с '+date(a.visits_from)+'.':'По истории нашего сотрудничества.',foot:'Спасибо за партнёрство'});
     }
     const proposal=list(options.plan).map(label).filter(Boolean);
     const groupFacts=Object.fromEntries(list(s.categories).filter(g=>g.name!=='Группа не указана'&&num(g.qty)>0).map(g=>[friendly(g.name),num(g.qty)]));
     const pageCount=Math.ceil(proposal.length/3);
-    for(let i=0;i<pageCount;i++)slides.push({kind:'plan',theme:'light',eyebrow:'ВОЗМОЖНОСТИ '+next+(pageCount>1?' · '+(i+1)+'/'+pageCount:''),title:pageCount>1?'Развитие товарных групп':'Вместе планируем новый год',items:proposal.slice(i*3,i*3+3),groupFacts,year,note:'Предложения для обсуждения с менеджером.',foot:'Ваши планы на '+next+' год'});
+    for(let i=0;i<pageCount;i++)slides.push({kind:'plan',theme:'light',eyebrow:'ВОЗМОЖНОСТИ '+next+(pageCount>1?' · '+(i+1)+'/'+pageCount:''),title:pageCount>1?'Развитие товарных групп':'Вместе планируем новый год',items:proposal.slice(i*3,i*3+3),groupFacts,year,note:'Предложения для обсуждения с менеджером.',foot:'Предложения на '+next+' год'});
     slides.push({kind:'wish',theme:'red',eyebrow:'С НАСТУПАЮЩИМ НОВЫМ ГОДОМ!',title:String(next),text:label(options.greeting)||'Желаем вам новых возможностей, роста продаж и процветания! Спасибо за доверие и партнёрство.',signature:label(options.signature)||'Команда Ресанта',photo:options.photo||null,foot:'До встречи в новом году!'});
     return slides;
   }
 
+  function slideSeconds(slide){
+    if(slide.kind==='plan')return Math.max(8,Math.min(14,Math.ceil(slide.items.join(' ').length/36)+2));
+    if(['shares','products','activity','wish'].includes(slide.kind))return 6;
+    if(slide.kind==='comparison')return 5;
+    return SECONDS;
+  }
+  function timeline(slides){
+    let total=0;
+    const segments=slides.map(slide=>{const start=total;total+=slideSeconds(slide);return {start,end:total};});
+    return {segments,total};
+  }
   const palettes={navy:{bg:'#102b50',ink:'#ffffff',accent:'#ff6975',secondary:'#c9ddf5',track:'#345475',bar:'#84bdff'},light:{bg:'#edf4fb',ink:'#17375b',accent:'#be273d',secondary:'#365a7d',track:'#d3e2f1',bar:'#2167a6'},red:{bg:'#9d1f38',ink:'#ffffff',accent:'#ffd9b2',secondary:'#ffe2e6',track:'#c04a5b',bar:'#fff0df'}};
   const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
   function write(ctx,text,x,y,{size=32,color='#fff',weight=500,max=600,line=1.28,lines=4}={}){
@@ -147,16 +164,9 @@
     }
     ctx.restore();
   }
-  function animatedValue(value,t){
-    if(t>=.999)return value;
-    const text=String(value),m=text.match(/^([+−-]?)([\d\s\u00a0\u202f]+(?:[,.]\d+)?)(.*)$/);
-    if(!m)return value;const v=Number(m[2].replace(/\s/g,'').replace(',','.'));if(!Number.isFinite(v))return value;
-    const rounded=m[2].includes(',')||m[2].includes('.')?Math.round(v*t*100)/100:Math.round(v*t);
-    return m[1]+fmt(rounded)+m[3];
-  }
-  function visualNumber(ctx,v,x,y,palette,maxSize=136,t=1){
+  function visualNumber(ctx,v,x,y,palette,maxSize=136){
     const size=String(v).length>8?Math.min(maxSize,76):String(v).length>6?Math.min(maxSize,98):maxSize;
-    return write(ctx,animatedValue(v,t),x,y,{size,color:palette.accent,weight:900,lines:1});
+    return write(ctx,v,x,y,{size,color:palette.accent,weight:900,lines:1});
   }
   function growthRide(ctx,compare,p,time,top){
     if(top>965)return;const x0=90,x1=622,bottom=1070,height=Math.min(175,bottom-top-8);if(height<70)return;
@@ -168,7 +178,7 @@
   }
   function draw(canvas,slide,position,total,progress=1,time=3.8){
     const ctx=canvas.getContext('2d');const p=palettes[slide.theme]||palettes.navy;
-    const fraction=clamp(progress,0,1);const ease=1-Math.pow(1-fraction,3);const countEase=1-Math.pow(1-clamp(time/1.65,0,1),3);const stagger=i=>1-Math.pow(1-clamp((time-i*.18)/1.15,0,1),3);
+    const fraction=clamp(progress,0,1);const ease=1-Math.pow(1-fraction,3);const stagger=i=>1-Math.pow(1-clamp((time-i*.18)/1.15,0,1),3);
     ctx.clearRect(0,0,W,H);const gradient=ctx.createLinearGradient(0,0,W,H);gradient.addColorStop(0,p.bg);gradient.addColorStop(1,slide.theme==='light'?'#dcebf7':slide.theme==='red'?'#611e42':'#081e3b');ctx.fillStyle=gradient;ctx.fillRect(0,0,W,H);festiveBackground(ctx,p,slide.theme,time,slide.kind==='wish');
     ctx.strokeStyle=p.track;ctx.lineWidth=2;[220,292,364].forEach(r=>{ctx.beginPath();ctx.arc(670,1180,r,0,Math.PI*2);ctx.stroke();});
     for(let i=0;i<total;i++)rect(ctx,48+i*624/total,42,624/total-5,5,2,i<=position?p.ink:p.track);
@@ -184,29 +194,33 @@
       const end=write(ctx,slide.text,48,y,{size:38,color:p.secondary,lines:5});
       if(end<940){santaSleigh(ctx,495-75*(1-clamp(time/2.2,0,1)),1050,1.45,time);gift(ctx,75,982,49,62,'#298b97','#f9d581');gift(ctx,130,1007,43,37,'#e34d65','#f9d581');}
     }else if(slide.kind==='metric'){
-      y=visualNumber(ctx,slide.value,48,y+6,p,136,countEase)+4;
+      y=visualNumber(ctx,slide.value,48,y+6,p,136)+4;
       y=write(ctx,slide.unit,48,y,{size:31,weight:600,color:p.ink,lines:3})+26;
       const facts=slide.facts||[];
-      facts.forEach((f,i)=>{const x=48+(i%2)*320,fy=y+Math.floor(i/2)*126;const bottom=write(ctx,animatedValue(f.title,stagger(i)),x,fy,{size:38,weight:850,color:p.ink,max:300,lines:2,line:1.04});write(ctx,f.body,x,bottom+4,{size:23,color:p.secondary,max:300,lines:2,line:1.1});});
+      facts.forEach((f,i)=>{const x=48+(i%2)*320,fy=y+Math.floor(i/2)*126;const bottom=write(ctx,f.title,x,fy,{size:38,weight:850,color:p.ink,max:300,lines:2,line:1.04});write(ctx,f.body,x,bottom+4,{size:23,color:p.secondary,max:300,lines:2,line:1.1});});
     }else if(slide.kind==='comparison'){
-      if(slide.value)y=visualNumber(ctx,slide.value,48,y,p,126,countEase)+12;
+      if(slide.value)y=visualNumber(ctx,slide.value,48,y,p,126)+12;
       y=write(ctx,slide.unit,48,y,{size:28,color:p.secondary,lines:2})+28;
       const max=Math.max(1,...slide.compare.map(x=>Math.abs(x.qty)));
-      for(const [i,item] of slide.compare.entries()){const f=stagger(i);y=write(ctx,`${item.name} · ${fmt(item.qty*f)}`,48,y,{size:35,weight:750,color:p.ink,lines:1})+10;rect(ctx,48,y,624,30,8,p.track);rect(ctx,48,y,Math.max(1,624*Math.abs(item.qty)/max*f),30,8,item.qty<0?'#ff8b8b':p.bar);y+=77;}
+      for(const [i,item] of slide.compare.entries()){const f=stagger(i);y=write(ctx,`${item.name} · ${fmt(item.qty)}`,48,y,{size:35,weight:750,color:p.ink,lines:1})+10;rect(ctx,48,y,624,30,8,p.track);if(f&&item.qty)rect(ctx,48,y,624*Math.abs(item.qty)/max*f,30,8,item.qty<0?'#ff8b8b':p.bar);y+=77;}
       growthRide(ctx,slide.compare,p,time,y+18);
     }else if(slide.kind==='months'){
-      y=visualNumber(ctx,slide.value,48,y,p,120,countEase)+5;y=write(ctx,slide.unit,48,y,{size:30,color:p.secondary,lines:2})+35;
-      const max=Math.max(1,...slide.months.map(m=>Math.abs(num(m.qty)))),chartH=280,barW=39,gap=13,baseline=y+chartH;
-      slide.months.forEach((m,i)=>{const x=48+i*(barW+gap),v=num(m.qty),bh=Math.max(2,Math.abs(v)/max*chartH*stagger(i*.5));
-        rect(ctx,x,baseline-bh,barW,bh,4,m.available?(v<0?'#ff7885':v===max?p.accent:p.bar):p.track);
-        write(ctx,SHORT[i],x-2,baseline+14,{size:16,weight:650,color:p.secondary,max:47,lines:1});
+      y=visualNumber(ctx,slide.value,48,y,p,120)+5;y=write(ctx,slide.unit,48,y,{size:30,color:p.secondary,lines:2})+35;
+      const chartH=280,barW=39,gap=13;
+      const available=slide.months.filter(m=>m.available).map(m=>num(m.qty)),hi=Math.max(0,...available),lo=Math.min(0,...available);
+      const scale=chartH/Math.max(1,hi-lo),baseline=y+hi*scale;
+      pathLine(ctx,[[48,baseline],[672,baseline]],p.track,2);
+      slide.months.forEach((m,i)=>{const month=Number(m.month.slice(5,7))-1,x=48+month*(barW+gap),v=num(m.qty),bh=Math.abs(v)*scale*stagger(i*.5);
+        if(m.available&&bh>0)rect(ctx,x,v<0?baseline:baseline-bh,barW,bh,4,v<0?'#ff7885':v===hi?p.accent:p.bar);
+        if(!m.available)write(ctx,'—',x+10,baseline-22,{size:18,color:p.secondary,lines:1});
+        write(ctx,SHORT[month],x-2,y+chartH+14,{size:16,weight:650,color:p.secondary,max:47,lines:1});
       });
     }else if(slide.kind==='shares'){
-      for(const [i,row] of slide.rows.entries()){const f=stagger(i),muted=unbranded(row.name);y=write(ctx,`${row.name} · ${Math.round(row.value*100*f)}%`,48,y,{size:30,weight:700,color:muted?p.secondary:p.ink,lines:2})+10;rect(ctx,48,y,624,22,6,p.track);rect(ctx,48,y,Math.max(1,624*row.value*f),22,6,muted?'#839cb6':i===0?p.accent:p.bar);y+=54;}
+      for(const [i,row] of slide.rows.entries()){const f=stagger(i),muted=unbranded(row.name);y=write(ctx,`${row.name} · ${fmt(row.percent)}%`,48,y,{size:30,weight:700,color:muted?p.secondary:p.ink,lines:2})+10;rect(ctx,48,y,624,22,6,p.track);if(f&&row.value)rect(ctx,48,y,624*row.value*f,22,6,muted?'#839cb6':i===0?p.accent:p.bar);y+=54;}
     }else if(slide.kind==='products'){
-      slide.products.forEach((product,i)=>{y=write(ctx,`${i+1}. ${product.product}`,48,y,{size:34,weight:750,color:p.ink,lines:3,line:1.1})+5;y=write(ctx,`${fmt(product.qty*stagger(i))} шт.`,48,y,{size:43,weight:850,color:p.accent,lines:1})+24;});
+      slide.products.forEach((product,i)=>{y=write(ctx,`${i+1}. ${product.product}`,48,y,{size:34,weight:750,color:p.ink,lines:3,line:1.1})+5;y=write(ctx,`${fmt(product.qty)} шт.`,48,y,{size:43,weight:850,color:p.accent,lines:1})+24;});
     }else if(slide.kind==='activity'){
-      for(const [i,f] of slide.facts.entries()){y=visualNumber(ctx,f.title,48,y,p,106,stagger(i))+3;y=write(ctx,f.body,48,y,{size:32,color:p.ink,lines:2})+38;}
+      for(const [i,f] of slide.facts.entries()){y=visualNumber(ctx,f.title,48,y,p,106)+3;y=write(ctx,f.body,48,y,{size:32,color:p.ink,lines:2})+38;}
     }else if(slide.kind==='plan'){
       slide.items.forEach((item,i)=>{const split=item.indexOf(' — '),name=split<0?'':item.slice(0,split),action=split<0?item:item.slice(split+3),qty=slide.groupFacts?.[name];const start=y,f=stagger(i);ctx.save();ctx.globalAlpha=Math.max(.12,f);ctx.translate(0,(1-f)*12);
         if(name)y=write(ctx,name,73,y,{size:33,weight:800,color:p.ink,max:597,lines:2,line:1.1})+6;
@@ -238,7 +252,7 @@
     const {GIFEncoder,quantize,applyPalette}=await import(new URL('vendor/gifenc-1.0.3.esm.js',base).href);
     const c=canvas(),small=canvas();small.width=360;small.height=640;
     const cx=small.getContext('2d',{willReadFrequently:true}),gif=GIFEncoder(),fps=10;
-    for(let i=0;i<SECONDS*fps;i++){
+    for(let i=0;i<slideSeconds(slide)*fps;i++){
       check();const t=i/fps;draw(c,slide,index,total,Math.min(1,t/.62),t);cx.drawImage(c,0,0,small.width,small.height);
       const rgba=cx.getImageData(0,0,small.width,small.height).data;
       const palette=quantize(rgba,192,{format:'rgb444'}),indexed=applyPalette(rgba,palette,'rgb444');
@@ -263,7 +277,7 @@
     const zip=await root.JSZip.loadAsync(raw);
     for(let i=1;i<=slides.length;i++){
       const name=`ppt/slides/slide${i}.xml`,xml=await zip.file(name).async('string');
-      const advance=i<slides.length?` advTm="${SECONDS*1000}"`:'';
+      const advance=i<slides.length?` advTm="${slideSeconds(slides[i-1])*1000}"`:'';
       const transition=`<p:transition spd="med" advClick="1"${advance}><p:fade/></p:transition>`;
       if(!xml.includes('</p:sld>'))throw Error('Не удалось добавить переход PowerPoint');
       zip.file(name,xml.replace('</p:sld>',transition+'</p:sld>'));
@@ -282,11 +296,11 @@
     const c=canvas();let failure=null;
     const encoder=new root.VideoEncoder({output:(chunk,meta)=>{try{muxer.addVideoChunk(chunk,meta);}catch(e){failure=e;}},error:e=>{failure=e;}});
     try{
-      encoder.configure(support.config);const rate=24,framesPerSlide=SECONDS*rate,total=slides.length*framesPerSlide;
+      encoder.configure(support.config);const rate=24,{segments,total:duration}=timeline(slides),total=duration*rate;let index=0;
       for(let f=0;f<total;f++){
         check();if(failure)throw failure;
         while(encoder.encodeQueueSize>8){await new Promise(r=>setTimeout(r,12));check();if(failure)throw failure;}
-        const index=Math.floor(f/framesPerSlide),inSlide=f%framesPerSlide;
+        while(f>=segments[index].end*rate)index++;const inSlide=f-segments[index].start*rate;
         draw(c,slides[index],index,slides.length,Math.min(1,inSlide/18),inSlide/rate);
         const frame=new root.VideoFrame(c,{timestamp:Math.round(f*1e6/rate),duration:Math.round((f+1)*1e6/rate)-Math.round(f*1e6/rate)});
         try{encoder.encode(frame,{keyFrame:inSlide===0});}finally{frame.close();}
@@ -304,12 +318,12 @@
     const encoder=await root.HME.createH264MP4Encoder();
     const original=canvas(),scaled=canvas();scaled.width=540;scaled.height=960;
     const context=scaled.getContext('2d',{willReadFrequently:true});
-    const rate=15,framesPerSlide=SECONDS*rate,total=slides.length*framesPerSlide;
+    const rate=15,{segments,total:duration}=timeline(slides),total=duration*rate;let index=0;
     try{
       check();encoder.width=scaled.width;encoder.height=scaled.height;encoder.frameRate=rate;
-      encoder.speed=8;encoder.kbps=1200;encoder.groupOfPictures=framesPerSlide;encoder.initialize();
+      encoder.speed=8;encoder.kbps=1200;encoder.groupOfPictures=SECONDS*rate;encoder.initialize();
       for(let f=0;f<total;f++){
-        check();const index=Math.floor(f/framesPerSlide),inSlide=f%framesPerSlide;
+        check();while(f>=segments[index].end*rate)index++;const inSlide=f-segments[index].start*rate;
         draw(original,slides[index],index,slides.length,Math.min(1,inSlide/11),inSlide/rate);
         context.drawImage(original,0,0,scaled.width,scaled.height);
         encoder.addFrameRgba(context.getImageData(0,0,scaled.width,scaled.height).data);
@@ -327,12 +341,12 @@
     let recorder;
     try{recorder=new root.MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2300000});
       await new Promise((resolve,reject)=>{
-        let raf,started=performance.now(),done=false;
+        let raf,started=performance.now(),done=false,index=0;const {segments,total}=timeline(slides);
         const stop=err=>{if(done)return;done=true;cancelAnimationFrame(raf);if(recorder.state!=='inactive')recorder.stop();if(err)reject(err);};
         recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};recorder.onerror=e=>stop(e.error||Error('Не удалось записать видео'));
         recorder.onstop=()=>resolve();
-        function tick(now){try{check();if(document.hidden)throw Error('Вернитесь в CRM и повторите выгрузку видео.');const elapsed=Math.max(0,(now-started)/1000),total=slides.length*SECONDS;if(elapsed>=total){stop();return;}
-          const i=Math.floor(elapsed/SECONDS);draw(c,slides[i],i,slides.length,Math.min(1,(elapsed%SECONDS)/.75),elapsed%SECONDS);progress(elapsed/total);raf=requestAnimationFrame(tick);
+        function tick(now){try{check();if(document.hidden)throw Error('Вернитесь в CRM и повторите выгрузку видео.');const elapsed=Math.max(0,(now-started)/1000);if(elapsed>=total){stop();return;}
+          while(elapsed>=segments[index].end)index++;const inSlide=elapsed-segments[index].start;draw(c,slides[index],index,slides.length,Math.min(1,inSlide/.75),inSlide);progress(elapsed/total);raf=requestAnimationFrame(tick);
         }catch(e){stop(e);}}
         recorder.start(800);raf=requestAnimationFrame(tick);
       });
@@ -344,7 +358,7 @@
     try{const mp4=await softwareMp4(slides,check,progress);if(mp4)return mp4;}catch(e){check();console.info('Software AVC unavailable; using local recorder',e?.name);}
     return recordedVideo(slides,check,progress);
   }
-  const api={buildSlides,proposals,draw,powerpoint,video,SECONDS};
+  const api={buildSlides,proposals,draw,powerpoint,video,SECONDS,slideSeconds,timeline};
   if(typeof module!=='undefined'&&module.exports){module.exports=api;return;}
   if(!root.document)return;
   let active=null;
@@ -364,7 +378,7 @@
     for(const [i,b] of [...s.chapters.children].entries())b.setAttribute('aria-pressed',String(i===s.index));
     if(!animated){draw(s.canvas,s.slides[s.index],s.index,s.slides.length);return;}
     const started=performance.now();
-    function frame(now){if(!alive(s))return;const elapsed=Math.max(0,(now-started)/1000),p=Math.min(1,elapsed/.62);draw(s.canvas,s.slides[s.index],s.index,s.slides.length,p,elapsed);if(elapsed<SECONDS)s.animation=requestAnimationFrame(frame);else s.animation=0;}
+    function frame(now){if(!alive(s))return;const elapsed=Math.max(0,(now-started)/1000),p=Math.min(1,elapsed/.62);draw(s.canvas,s.slides[s.index],s.index,s.slides.length,p,elapsed);if(elapsed<slideSeconds(s.slides[s.index]))s.animation=requestAnimationFrame(frame);else s.animation=0;}
     cancelAnimationFrame(s.animation);s.animation=requestAnimationFrame(frame);
   }
   function navigate(s,index){stop(s);s.index=index;repaint(s);}
@@ -372,7 +386,7 @@
     if(s.animation&&s.play.textContent.includes('Пауза')){stop(s);return;}
     stop(s);if(s.index===s.slides.length-1)s.index=0;
     s.play.textContent='Ⅱ Пауза';let started=performance.now();
-    function tick(now){if(!alive(s))return;const delta=(now-started)/1000;if(delta>=SECONDS){s.index++;if(s.index>=s.slides.length){s.index=s.slides.length-1;stop(s);repaint(s,false);return;}started=now;}
+    function tick(now){if(!alive(s))return;const delta=(now-started)/1000;if(delta>=slideSeconds(s.slides[s.index])){s.index++;if(s.index>=s.slides.length){s.index=s.slides.length-1;stop(s);repaint(s,false);return;}started=now;}
       s.indexLabel.textContent=`${s.index+1} / ${s.slides.length}`;s.prev.disabled=s.index===0;s.next.disabled=s.index===s.slides.length-1;
       for(const [i,b] of [...s.chapters.children].entries())b.setAttribute('aria-pressed',String(i===s.index));
       draw(s.canvas,s.slides[s.index],s.index,s.slides.length,Math.min(1,(now-started)/620),Math.max(0,(now-started)/1000));s.animation=requestAnimationFrame(tick);
@@ -404,7 +418,7 @@
       if(!String(data.signedUrl).startsWith('https://'))throw Error('Некорректная ссылка');
       s.download.href=data.signedUrl;s.download.removeAttribute('download');s.download.target='_blank';s.download.rel='noopener noreferrer';s.download.textContent=`Скачать ${file.name.split('.').pop().toUpperCase()}`;s.linkExpires=Date.now()+900000;s.download.hidden=false;
       s.secure.textContent='Обновить ссылку';s.secure.hidden=false;
-      s.status.textContent='Готово. Нажмите «Скачать». Android откроет файл в браузере; ссылка действует 15 минут.';s.download.scrollIntoView({block:'nearest'});
+      s.status.textContent='Готово. Нажмите «Скачать», затем откройте «Загрузки» на планшете. Сохранённый файл можно отправить клиенту в мессенджере. Ссылка действует 15 минут.';s.download.scrollIntoView({block:'nearest'});
     }catch(error){if(alive(s)&&s.file===file){s.status.textContent='Не удалось подготовить ссылку. Повторите скачивание — файл уже готов.';s.secure.textContent='Повторить скачивание';s.secure.hidden=false;}}
     finally{if(alive(s))s.secure.disabled=false;}
   }
@@ -442,7 +456,7 @@
     const top=el('div','cyr-top');top.append(el('strong','','Предпросмотр для клиента'));s.indexLabel=el('span');top.append(s.indexLabel);preview.append(top);
     s.canvas=canvas();s.canvas.className='cyr-canvas';s.canvas.setAttribute('role','img');s.canvas.setAttribute('aria-label','Персональная история года клиента');preview.append(s.canvas);
     const nav=el('div','cyr-nav');s.prev=button('← Назад','cyr-secondary',()=>navigate(s,s.index-1));s.play=button('▶ Смотреть','cyr-primary',()=>autoplay(s));s.next=button('Далее →','cyr-secondary',()=>navigate(s,s.index+1));nav.append(s.prev,s.play,s.next);preview.append(nav);
-    const exports=el('div','cyr-exports');s.exportButtons=[button('Подготовить PowerPoint','cyr-primary',()=>generate(s,'pptx')),button('Подготовить видео','cyr-secondary',()=>generate(s,'mp4'))];exports.append(...s.exportButtons);preview.append(exports);
+    const exports=el('div','cyr-exports');s.exportButtons=[button('Подготовить видео','cyr-primary',()=>generate(s,'mp4')),button('Подготовить PowerPoint','cyr-secondary',()=>generate(s,'pptx'))];exports.append(...s.exportButtons);preview.append(exports);
     s.status=el('p','cyr-status');s.status.setAttribute('role','status');preview.append(s.status);
     const actions=el('div','cyr-exports');s.download=el('a','cyr-primary','Скачать');s.download.hidden=true;s.download.addEventListener('click',e=>{if(!alive(s)||!s.file){e.preventDefault();return;}if(s.linkExpires&&Date.now()>=s.linkExpires){e.preventDefault();void secureDownload(s);}});
     s.share=button('Поделиться','cyr-secondary',async()=>{if(!alive(s)||!s.file)return;try{await navigator.share({files:[s.file],title:'Итоги '+data.year+' года с Ресанта'});}catch(e){if(e.name!=='AbortError'&&alive(s))s.status.textContent='Отправка недоступна. Скачайте файл и прикрепите в мессенджере.';}});s.share.hidden=true;s.secure=button('Ссылка для скачивания','cyr-secondary',()=>secureDownload(s));s.secure.hidden=true;actions.append(s.download,s.share,s.secure);preview.append(actions);
