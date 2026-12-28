@@ -171,10 +171,10 @@ def main():
     seen = set(rpc(mode='seen')['ids'])
     counts = dict(added=0, review=0, duplicate=0, errors=0)
     with imaplib.IMAP4_SSL('imap.gmail.com', ssl_context=ssl.create_default_context(), timeout=45) as box:
-        box.login(os.environ['IMAP_USER'].strip(), os.environ['IMAP_PASS'].strip())
+        box.login(os.environ['IMAP_USER'].strip(), ''.join(os.environ['IMAP_PASS'].split()))
         checked(box.select('INBOX', readonly=True))
         since = (date.today()-timedelta(days=60)).strftime('%d-%b-%Y')
-        ids = checked(box.uid('search', None, 'SINCE', since, 'FROM', '"'+config['sender']+'"'))[0].split()
+        ids = checked(box.uid('search', None, 'SINCE', since, 'X-GM-RAW', '"from:'+config['sender']+' has:attachment {filename:xls filename:xlsx}"'))[0].split()
         for uid in reversed(ids):
             # Fetch just the envelope until the sender and subject have been checked.
             meta = checked(box.uid('fetch', uid, '(X-GM-MSGID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT AUTHENTICATION-RESULTS)])'))[0]
