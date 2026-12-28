@@ -429,7 +429,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 .v2273214-technical{font-size:10px;color:var(--sub)}
 </style>
 
-<link rel="stylesheet" href="./assets/151-resanta-connect-v1.css?v=3&connectRelease=20261114-v2&connectUi=20261125-2">
+<link rel="stylesheet" href="./assets/151-resanta-connect-v1.css?v=3&connectRelease=20261114-v2&connectUi=20261125-2&chatUi=20261228">
 <link rel="stylesheet" href="./assets/154-resanta-connect-video-v1.css?v=2&connectRelease=20261114-v2">
 <link rel="stylesheet" href="./assets/155-resanta-connect-permissions-v1.css?v=1&connectUi=20261125">
 <link rel="stylesheet" href="./assets/territory/watch.css?v=1">
@@ -598,7 +598,8 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
       <div class="page" id="page-connect">
         <div class="c126">
           <div class="c126-top">
-            <h1 class="page-title" style="margin:0">ГК Ресанта</h1>
+            <h1 class="page-title" style="margin:0">Чаты</h1>
+            <button type="button" class="c360-icon" id="c360-help" title="Подсказки" aria-label="Подсказки">?</button>
             <button type="button" class="c126-btn" id="c126-refresh">↻ Обновить</button>
           </div>
           <div class="c126-status" id="c126-status" role="status">Выберите чат или создайте новый.</div>
@@ -606,15 +607,28 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
             <aside class="c126-left">
               <div class="c126-controls">
                 <button type="button" id="c126-new" class="c126-btn primary">+ Новый чат</button>
-                <input id="c126-filter" placeholder="Поиск чатов" aria-label="Поиск чатов" autocomplete="off">
+                <div class="c360-find">
+                  <input id="c126-filter" type="search" maxlength="96" placeholder="Найти чат или сотрудника" aria-label="Найти чат или сотрудника" autocomplete="off">
+                  <button type="button" id="c360-mode" aria-pressed="false" title="Переключить поиск между чатами и текстом сообщений">Чаты</button>
+                </div>
+                <div id="c360-tabs" role="group" aria-label="Показать чаты">
+                  <button type="button" data-tab="all" aria-pressed="true">Все</button>
+                  <button type="button" data-tab="direct" aria-pressed="false">Личные</button>
+                  <button type="button" data-tab="group" aria-pressed="false">Группы</button>
+                  <button type="button" data-tab="unread" aria-pressed="false">Непрочитанные</button>
+                </div>
               </div>
+              <div id="c360-results" hidden aria-live="polite"></div>
               <div id="c126-rooms" class="c126-rooms"></div>
             </aside>
             <div class="c126-chat">
-              <div class="c126-head"><div><strong id="c126-name">Выберите чат</strong><small id="c126-info">Только сотрудники CRM</small></div>
+              <div class="c126-head"><div><span id="c360-photo" hidden></span><strong id="c126-name">Выберите чат</strong><small id="c126-info">Только сотрудники CRM</small></div>
+                <button type="button" id="c360-more" class="c360-icon" aria-label="Действия чата" aria-expanded="false" hidden>•••</button>
                 <button type="button" id="c126-invite" class="c126-btn" hidden>+ Пригласить</button>
               </div>
+              <div id="c360-pin" hidden></div>
               <div id="c126-messages" class="c126-messages"><div class="c126-empty">Создайте первый чат с коллегой.</div></div>
+              <div id="c360-quote" hidden></div>
               <form id="c126-compose" class="c126-compose" hidden>
                 <input type="file" id="c127-file-input" hidden accept="image/jpeg,image/png,image/webp,.pdf,.txt,.doc,.docx,.xls,.xlsx" aria-label="Выбрать фото или документ">
                 <button type="button" id="c127-attach" class="c126-btn" title="Отправить фото или документ" aria-label="Прикрепить файл">📎</button>
@@ -625,6 +639,15 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
             </div>
           </div>
         </div>
+        <dialog id="c360-origin" class="c360-modal"><button type="button" class="c360-icon" id="c360-origin-close" aria-label="Закрыть">×</button><div id="c360-original"></div></dialog>
+        <dialog id="c360-guide" class="c360-modal">
+          <h2>Как пользоваться чатами</h2>
+          <p>Кнопка «Чаты» у строки поиска переключает поиск на текст сообщений. Выберите «Личные» или «Группы», чтобы сузить список.</p>
+          <p>Стрелка у сообщения позволяет ответить с цитатой. Нажмите на цитату, чтобы открыть оригинал. Флажок закрепляет сообщение для участников чата. В группе это может сделать владелец. Enter отправляет сообщение, Shift + Enter переносит строку.</p>
+          <p>«Отправлено» — сообщение сохранено. «Доставлено» — получатель загрузил его в чате. «Прочитано» — CRM получила отметку о чтении. В группе статус меняется по всем остальным участникам.</p>
+          <p>Вложение открывает выбор фото или документа. Уведомления и приглашения на телефоне находятся под «•••».</p>
+          <button type="button" class="c126-btn primary" id="c360-done">Понятно</button>
+        </dialog>
         <div id="c126-overlay" class="c126-overlay" hidden>
           <div class="c126-dialog" role="dialog" aria-modal="true" aria-labelledby="c126-dialog-title">
             <div class="c126-dialog-header"><strong id="c126-dialog-title">Новый чат</strong><button id="c126-close" class="c126-btn" type="button" aria-label="Закрыть">✕</button></div>
@@ -634,6 +657,8 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
               </select></label>
               <label id="c126-title-label">Название группы<input id="c126-title" maxlength="100" placeholder="Например, Склад Витебск"></label>
               <div style="font-size:12px;font-weight:600;margin-bottom:5px">Участники</div>
+              <input type="search" id="c360-staff" autocomplete="off" placeholder="Найти сотрудника" aria-label="Поиск сотрудников" maxlength="96">
+              <div id="c360-staff-empty" class="c126-empty" hidden>Сотрудники не найдены</div>
               <div class="c126-people" id="c126-people"></div>
               <p class="c126-dialog-error" id="c126-dialog-error" role="alert" hidden></p>
               <div class="c126-buttons"><button type="submit" id="c126-save" class="c126-btn primary">Создать</button>
@@ -1982,9 +2007,9 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/194-pdz360-lera-v1.js?v=20261110-1"></script>
 <link rel="stylesheet" href="./assets/stands-director-workflow-v2.css?v=20261217">
 <script defer src="./assets/stands-director-workflow-v2.js?v=20261217"></script>
-<script defer src="./assets/151-resanta-connect-v1.js?v=8&connectRelease=20261114-v2&connectUi=20261125-2&negotiationNotice=20261214&standWorkflow=20261217&contextAssignments=20261217"></script>
+<script defer src="./assets/151-resanta-connect-v1.js?v=8&connectRelease=20261114-v2&connectUi=20261125-2&negotiationNotice=20261214&standWorkflow=20261217&contextAssignments=20261217&chatUi=20261228"></script>
 <script defer src="./assets/152-resanta-connect-media-v1.js?v=3&connectRelease=20261114-v2&connectUi=20261204-excel1"></script>
-<script defer src="./assets/153-resanta-connect-notify-v1.js?v=3&connectRelease=20261114-v2&connectUi=20261125&negotiationNotice=20261214"></script>
+<script defer src="./assets/153-resanta-connect-notify-v1.js?v=3&connectRelease=20261114-v2&connectUi=20261125&negotiationNotice=20261214&chatUi=20261228"></script>
 <script defer src="./assets/154-resanta-connect-video-v1.js?v=7&connectRelease=20261114-v2&connectUi=20261125"></script>
 <script defer src="./assets/155-resanta-connect-permissions-v1.js?v=1&connectUi=20261125"></script>
 <script defer src="./assets/156-resanta-connect-android-push-v1.js?v=2&connectRelease=20261114-v2&videoFix=20261215"></script>

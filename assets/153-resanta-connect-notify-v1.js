@@ -27,12 +27,18 @@ function badge(id,hostId){
  const host=$(hostId);if(!host)return null;
  let item=$(id);
  if(!item){item=document.createElement('span');item.id=id;item.className='c128-badge';item.hidden=true;item.setAttribute('aria-label','Непрочитанные сообщения');host.append(item);}
+ if(!item.classList.contains('c128-badge'))item.classList.add('c128-badge');
  return item;
 }
 function paint(){
  const visible=total?String(total>99?'99+':total):'';
  for(const id of ['c128-nav-count','c128-bottom-count']){
-  const item=$(id);if(item){item.hidden=!visible;item.textContent=visible;}
+  const item=$(id);if(item){
+   const label='Непрочитанных сообщений — '+total;
+   item.hidden=!visible;
+   if(item.textContent!==visible)item.textContent=visible;
+   if(item.title!==label){item.title=label;item.setAttribute('aria-label',label);}
+  }
  }
  for(const button of document.querySelectorAll('#c126-rooms .c126-room[data-room-id]')){
   const count=counts.get(button.dataset.roomId)||0;
@@ -85,7 +91,9 @@ async function refresh(){
   for(const row of data){const n=Math.max(0,Number(row.unread_count)||0);if(n)next.set(row.room_id,n);}
   const newTotal=[...next.values()].reduce((a,b)=>a+b,0);
   const changed=data.filter(r=>seenFirst&&(Number(r.unread_count)||0)>(counts.get(r.room_id)||0));
+  const changedRooms=next.size!==counts.size||[...next].some(([id,n])=>counts.get(id)!==n);
   counts=next;total=newTotal;seenFirst=true;
+  if(changedRooms&&$('app')?.dataset?.activePage==='connect')window.dispatchEvent?.(new Event('crm-connect-unread-change'));
   paint();
   if(!realtimeReady){
    for(const row of changed){const latest=await database().from('connect_messages_v1').select('id,room_id,sender_id,body,created_at,call_id').eq('room_id',row.room_id).or('sender_id.is.null,sender_id.neq.'+id).order('created_at',{ascending:false}).limit(1);if(account===id&&!latest.error&&latest.data?.[0])onRealtimeMessage(latest.data[0]);}
