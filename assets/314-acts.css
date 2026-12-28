@@ -89,3 +89,23 @@
  #vt-recon .va-meters{gap:8px}
 }
 
+
+#vt-recon .va-stats button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--a)}
+#vt-recon .va-stats button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+#vt-recon #vt-work>small{display:block;margin:4px 0 14px;line-height:1.55}
+#vt-recon #va-manager{max-width:100%}
+
+#vt-recon .va-stats button[aria-pressed]:nth-child(4),#vt-recon .va-stage-3{background:var(--gb);color:var(--g)}
+#vt-recon .va-stage-0{background:var(--bg);color:var(--sub)}
+#vt-recon .va-stage-1{background:var(--ab);color:var(--at)}
+#vt-recon .va-stage-2{background:var(--rb);color:var(--r)}
+#vt-recon .va-item span[class^="va-stage-"]{padding:7px;border-radius:8px}
+#vt-recon #vt-work>p{margin:12px 0;color:var(--sub);font-size:13px}
+
+#vt-recon .va-stats button[aria-pressed]:first-child{background:var(--card);color:var(--text);border:1px solid var(--border)}
+#vt-recon .va-stats button[aria-pressed]:nth-child(3){background:var(--rb);color:var(--r)}
+#vt-recon .va-item span[class^="va-stage-"]{font-size:13px}
+@media (max-width:720px){
+ #vt-recon .va-stats button[aria-pressed]{min-width:0;padding:10px;font-size:13px}
+ #vt-recon .va-item span[class^="va-stage-"]{font-size:12px}
+}
