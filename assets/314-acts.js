@@ -7,7 +7,7 @@ const localDate = () => new Date(Date.now()+10800000).toISOString().slice(0,10);
 let today = localDate();
 const shift = (date,n) => new Date(Date.UTC(+date.slice(0,4),+date.slice(5,7)-1+n,1)).toISOString().slice(0,10);
 const money = v => (Number(v)/100).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2});
-const roles = {df:'ДФ',om:'ОМ',mpp:'МПП',lead:'Руководитель'};
+const roles = {df:'ДФ',om:'ОМ',mpp:'МПП',dfs:'ДФС'};
 const button = (cmd,label,id='',cls='') => '<button type="button" class="'+cls+'" data-do="'+cmd+'" data-id="'+h(id)+'">'+h(label)+'</button>';
 const options = (pairs,sel) => pairs.map(([key,label])=>'<option value="'+h(key)+'" '+(key===sel?'selected':'')+'>'+h(label)+'</option>').join('');
 const period = x => day(x.start)+' – '+day(x.end);
@@ -63,7 +63,7 @@ function expected(){
 }
 function prepare(){
   staff=new Map(data.staff.map(a=>[a.id,a]));
-  admin=['df','lead'].includes(data.role);
+  admin=['df','dfs'].includes(data.role);
   office=admin||data.role==='om';
   byGroup=new Map();
   docs=data.docs;
@@ -84,7 +84,7 @@ function prepare(){
   });
 }
 function fail(err){
-  const messages={ACT_READING:'Проверьте сумму по скану и направление задолженности.',ACT_AMOUNT:'Проверьте конечное сальдо и подтвердите сумму.',ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
+  const messages={ACT_REGISTRY_INVALID:'Проверьте дубли, реквизиты и суммы. Заново откройте реестр.',ACT_READING:'Проверьте сумму по скану и направление задолженности.',ACT_AMOUNT:'Проверьте конечное сальдо и подтвердите сумму.',ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
     ACT_ALREADY_CLOSED:'Документ уже закрыт или обновлён. Обновите список.',ACT_PLAN_FIXED:'План уже сформирован. Измените норму со следующего месяца.',
     ACT_PDF_PHOTO:'Нужен PDF, JPG или PNG.',ACT_DUPLICATE_SIGNED:'Файл уже использован для другого акта.',
     ACT_LIMIT:'Укажите будущий месяц и нормы от 0 до 1000.',ACT_CONFLICT:'УНП уже связан с другой карточкой.'};
@@ -151,7 +151,7 @@ function render(){
   if(admin&&data.queue.length)tabs.push('Проверить');
   const sync=data.sync;
   const stamp=sync?'Gmail · '+new Date(sync.checked).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'})+(sync.issues?' · Ошибок: '+sync.issues:''):'Gmail · ждём проверку';
-  wrap.innerHTML='<header><div><strong>Акты сверки</strong><small>'+h(data.branch)+' · '+h(stamp)+'</small></div>'+
+  wrap.innerHTML='<header><div><strong>Акты сверки</strong><small>'+h(data.branch)+' · '+h(roles[data.role])+' · '+h(stamp)+'</small></div>'+
     '<input aria-label="Месяц работы" type="month" value="'+month.slice(0,7)+'">'+button('refresh','Обновить')+
     button('help','?')+button('close','Закрыть')+'</header><p role="alert"></p><main></main>';
   const main=wrap.querySelector('main');
@@ -162,7 +162,7 @@ function render(){
 function work(){
   const target=wrap.querySelector('#vt-work');
   if(tab==='План'){target.innerHTML=plan();return}
-  if(tab==='ЦО'){target.innerHTML='<h3>Реестр за '+month.slice(0,7)+'</h3>'+button('registry','Собрать комплект ZIP','','primary')+'<section id="vt-pack"></section>';return}
+  if(tab==='ЦО'){w.ActRegistry.preview(target,month,rpc,button).catch(fail);return}
   if(tab==='Проверить'){target.innerHTML=queue();return}
   const covered=cards.filter(c=>c.covered).length, total=cards.length;
   const stats=[['Охват за квартал',covered+' / '+total,'Подписано'],['В плане',cards.filter(c=>c.employee).length,'План'],['Просрочено',cards.filter(c=>c.late).length,'Просрочено'],['Без рабочего акта',cards.filter(c=>!c.latest).length,'Нет акта']];
@@ -180,8 +180,9 @@ function applies(c){
   const q=filters.text.toLowerCase().trim();
   if(q && ![c.name,c.tax,c.code,c.client,c.manager,...c.all.map(x=>x.name)].join(' ').toLowerCase().includes(q))return false;
   const u=filters.employee;
-  if(u && !(c.employee===u || c.manager===names(u) || c.all.some(x=>x.employee===u)))return false;
+  if(u&&!((c.employee?c.employee===u:c.manager===names(u))||c.all.some(x=>x.employee===u)))return false;
   if(filters.day && c.deadline!==filters.day)return false;
+  if(tab==='Календарь'&&(!c.employee||(filters.employee&&c.employee!==filters.employee)))return false;
   if(tab==='Контроль'&&!(c.absent.length||c.employee||c.missing||c.real.some(x=>(!x.proof||x.difference!==0))))return false;
   const test={'Нет за период':!!c.absent.length,'План':!!c.employee,'Продажи':c.sales,'ПДЗ':c.overdue>0,'Наличные':c.cash,'Без наличных':!c.cash,
     'Давно без сверки':!c.last||c.last<shift(month,-3),'Квартал':c.missing};
@@ -191,13 +192,7 @@ function list(){
   const visible=cards.filter(applies);
   const el=wrap.querySelector('#va-list');
   let extra='';
-  if(tab==='Календарь'){
-    const dates=Array.from({length:new Date(Date.parse(shift(month,1))-86400000).getUTCDate()},(_,i)=>month.slice(0,8)+String(i+1).padStart(2,'0'));
-    extra='<div class="va-days">'+dates.map(dt=>{
-      const a=cards.filter(c=>c.deadline===dt);
-      return button('day',dt.slice(-2)+' · '+a.length,dt,dt===filters.day?'primary':a.some(c=>c.late)?'warn':'');
-    }).join('')+'</div>';
-  }
+  if(tab==='Календарь')extra=calendar();
   const lines=tab==='Документы'?visible.flatMap(c=>c.all.filter(x=>x.end>=month && x.end<shift(month,1) || x.received?.startsWith(month.slice(0,7))).map(x=>[c,x])):visible.map(c=>[c,null]);
   page=Math.max(0,Math.min(page,Math.ceil(lines.length/35)-1));
   el.innerHTML=extra+'<div class="va-line"><b>Найдено · '+lines.length+'</b>'+
@@ -207,12 +202,47 @@ function list(){
       '<span class="'+(c.late?'warn':c.covered?'ok':'')+'">'+(x?status(x):c.state+(c.all.some(a=>a.test)?' · Тест':''))+'</span></button>').join('');
 }
 function plan(){
-  return (month<data.opening?'<p>Первый план · '+day(data.opening)+'</p>':'')+data.staff.map(a=>{
-    const pct=a.target?Math.round(a.fact/a.target*100):0;
-    return '<section class="va-box"><div class="va-line"><b>'+roles[a.kind]+' · '+h(a.name)+'</b>'+button('person','Карточки',a.id)+'</div>'+
-    (a.target?'Факт '+a.fact+' / '+a.target+' · '+pct+' % · Назначено '+a.assigned+'<progress max="'+a.target+'" value="'+a.fact+'"></progress>':'Проведено лично · '+a.fact)+'</section>';
-  }).join('')+(admin?'<form id="va-norms"><h3>Нормативы с выбранного месяца</h3><div class="va-line">'+['df','om'].map(k=>'<label>'+roles[k]+' <input required name="'+k+'" type="number" min="0" max="1000" value="'+data.norms[k]+'"></label>').join('')+'<button class="primary">Сохранить</button></div></form>':'');
+  const personal=data.staff.filter(a=>a.kind!=='dfs')
+  const target=personal.reduce((s,p)=>s+(p.target||0),0)
+  const fact=personal.reduce((s,p)=>s+p.fact,0)
+  const assigned=cards.filter(c=>c.employee)
+  const covered=cards.filter(c=>c.covered).length
+  const team=personal.filter(a=>a.kind==='mpp')
+  const annual=month.slice(5,7)==='01'
+  const quota=data.norms.df+data.norms.om*data.staff.filter(a=>a.kind==='om').length
+  const people=employee=>'<button class="va-matchlink" type="button" data-do="person" data-id="'+employee.id+'">'+h(employee.name)+'</button>'
+  const row=a=>{
+    const pct=a.target?Math.round(a.fact/a.target*100):0
+    const late=assigned.filter(c=>c.employee===a.id&&c.late).length
+    return '<tr><td>'+people(a)+'</td><td>'+roles[a.kind]+'</td><td>'+a.assigned+'</td><td>'+a.fact+'</td><td>'+
+      (a.target?'<div class="va-dose"><progress aria-label="Выполнение плана" max="'+a.target+'" value="'+a.fact+'"></progress><b>'+pct+' %</b></div>':'—')+'</td><td class="'+(late?'va-hot':'')+'">'+late+'</td></tr>'
+  }
+  return (month<data.opening?'<p>Первый план · '+day(data.opening)+'</p>':'')+
+    '<div class="va-stats">'+[['Назначено',assigned.length],['Подписано лично',fact],['Осталось по плану',Math.max(0,target-fact)],['Просрочено',assigned.filter(c=>c.late).length]].map(([label,num])=>'<div class="va-box">'+label+'<strong>'+num+'</strong></div>').join('')+'</div>'+
+    '<h3>Выполнение за месяц</h3><div class="va-grid"><table><thead><tr><th>Сотрудник</th><th>Роль</th><th>План</th><th>Факт</th><th>Выполнение</th><th>Просрочено</th></tr></thead><tbody>'+
+    personal.sort((a,b)=>['df','om','mpp'].indexOf(a.kind)-['df','om','mpp'].indexOf(b.kind)||a.name.localeCompare(b.name)).map(row).join('')+'</tbody></table></div>'+
+    (office?'<p>Охват квартала · '+covered+' из '+cards.length+' · Осталось '+(cards.length-covered)+'<progress aria-label="Сверено" max="'+(cards.length||1)+'" value="'+covered+'"></progress></p>':'')+
+    (admin?'<form id="va-norms"><div class="va-line"><b>Нормативы на месяц</b>'+['df','om'].map(k=>'<label>'+roles[k]+' <input required name="'+k+'" type="number" min="0" max="1000" value="'+data.norms[k]+'"></label>').join('')+
+    '<button>Сохранить</button></div><small>Зафиксированный план доступен для просмотра. Измените нормы, выбрав будущий месяц.</small></form>':'')
 }
+function calendar(){
+  const days=new Date(Date.parse(shift(month,1))-86400000).getUTCDate()
+  const offset=(new Date(month).getUTCDay()+6)%7
+  const dates=Array.from({length:days},(_,i)=>month.slice(0,8)+String(i+1).padStart(2,'0'))
+  const range=cards.filter(c=>c.employee&&(!filters.employee||c.employee===filters.employee))
+  const overdue=range.filter(c=>c.late).length
+  const ready=range.filter(c=>c.covered).length
+  const summary='<div class="va-line va-meters"><b>По сроку · '+range.length+'</b><span class="va-pass">Завершено '+ready+'</span><span class="va-hot">Просрочено '+overdue+'</span><span>В работе '+(range.length-overdue-ready)+'</span></div>'
+  return summary+'<div class="va-month">'+['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(x=>'<small>'+x+'</small>').join('')+
+    '<i></i>'.repeat(offset)+dates.map(dt=>{
+      const a=range.filter(c=>c.deadline===dt)
+      const late=a.filter(c=>c.late).length
+      const ok=a.filter(c=>c.covered).length
+      return '<button type="button" class="'+(filters.day===dt?'primary':late?'va-past':a.length&&a.length===ok?'va-done':'')+'" data-do="day" data-id="'+dt+'">'+
+       '<b>'+dt.slice(8)+'</b><span>'+(a.length?ok+' из '+a.length:'')+'</span></button>'
+    }).join('')+'</div>'
+}
+
 
 function resultLine(x){
   if((!x.proof||x.difference!==0))return '';
@@ -224,7 +254,7 @@ function resultLine(x){
 }
 function status(x){return (x.test?'Тест · ':'')+(x.version>1?'Архив':x.proof&&x.difference!==0?'Расхождение':x.proof?'Подписано':x.contact?'На подписи':'Получен')}
 function detail(c){
-  return button('back','← Все клиенты')+'<h2>'+h(c.name)+'</h2><p>'+h(c.manager)+' · УНП '+h(c.tax||'—')+' · '+h(c.priority)+' · Последняя сверка '+day(c.last)+'</p>'+
+  return button('back','← Рабочие клиенты')+'<h2>'+h(c.name)+'</h2><p>'+h(c.manager)+' · УНП '+h(c.tax||'—')+' · '+h(c.priority)+' · Последняя сверка '+day(c.last)+'</p>'+
     (c.absent.length?'<p>Ожидается из 1С · '+c.absent.map(([a,b])=>day(a)+' – '+day(b)).join(', ')+'</p>':'')+
     (c.employee?'<p>План · '+h(names(c.employee))+' до '+day(c.deadline)+'</p>':'')+
     (data.role!=='om'?button('native','Клиент в CRM',c.id):'')+
@@ -237,7 +267,7 @@ function detail(c){
     '<div id="log-'+x.id+'"></div></section>').join('');
 }
 function queue(){
-  return data.queue.map((q,i)=>'<form class="va-box" data-check="'+i+'"><b>'+h(q.name)+' · '+h(q.tax)+'</b><p>'+period(q)+' · '+h(q.reason)+'</p>'+
+  return '<p>По одному названию акт автоматически не привязывается. Сверьте УНП и реквизиты с оригиналом и карточкой клиента.</p>'+data.queue.map((q,i)=>'<form class="va-box" data-check="'+i+'"><b>'+h(q.name)+' · '+h(q.tax)+'</b><p>'+period(q)+' · '+h(q.reason)+'</p>'+
     button('inspect','Скачать оригинал',q.sha)+' <input type="search" placeholder="Поиск по названию" data-find="'+i+'"><select name="client" aria-label="Карточка" required><option value="">Выберите карточку</option></select>'+
     '<p><label><input required name="confirmed" value="yes" type="checkbox"> Проверил УНП и реквизиты в оригинале</label></p><button>Привязать</button></form>').join('');
 }
@@ -265,7 +295,7 @@ async function file(id,signed=false,queueFile=false,previous=false){
   const bytes=bytes64(f.content);
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   if(hash!==f.sha)throw Error('Файл повреждён');
-  return {bytes,ext:f.ext};
+  return {bytes,ext:f.ext,sha:f.sha};
 }
 // ZIP STORE. Each input is verified separately before creating the central directory.
 function archive(entries){
@@ -296,23 +326,28 @@ function archive(entries){
   end.setUint32(12,size,true);end.setUint32(16,offset,true);
   return new Blob([...local,...central,end.buffer],{type:'application/zip'});
 }
-async function registry(){
+async function registry(excelOnly=false){
   const target=wrap.querySelector('#vt-pack');
-  const r=await rpc('registry',{month});
+  const r=w.ActRegistry.normalize(await rpc('registry',{month}),month);
   target.textContent=(r.closed?'Закрытый месяц':'Предварительный реестр')+' · Подписано: '+r.rows.length;
   if(!r.rows.length)return;
   const headers=['Филиал','Контрагент','УНП','С','По','МПП','Провёл лично','Канал','Контакт','Подписан','Получен','Подтверждён','Файл','SHA-256'];
+  const sheet=w.ActRegistry.workbook(r,month,archive);
+  if(!allowed()||!target.isConnected||!wrap.open)return;
+  if(excelOnly){save(sheet,'Реестр_'+month.slice(0,7)+'.xlsx');return}
   const csv=[headers], entries=[];
   const notice=d.createElement('p');target.append(notice);
   for(const x of r.rows){
     if(!target.isConnected||!wrap.open||!allowed())return;
     notice.textContent='Подготовка '+(entries.length+1)+' из '+r.rows.length;
     const f=await file(x.id,true);
-    const path=x.tax+'_'+x.end+'_'+x.id+'.'+f.ext;
+    const path=x.path;
+    if(f.ext!==x.type||f.sha!==x.sha)throw Error('ACT_REGISTRY_INVALID');
     entries.push([path,f.bytes]);
     csv.push([x.branch,x.name,x.tax,x.start,x.end,x.manager,x.employee,x.channel,x.contact,x.signed,x.received,x.confirmed,path,x.sha]);
   }
   const csvField=v=>'"'+String(v??'').replace(/^\s*[=+@-]/,m=>"'"+m).replace(/"/g,'""')+'"';
+  entries.push(['registry.xlsx',new Uint8Array(await sheet.arrayBuffer())]);
   entries.push(['registry.csv',new TextEncoder().encode('\ufeff'+csv.map(r=>r.map(csvField).join(';')).join('\r\n'))]);
   if(allowed()&&target.isConnected&&wrap.open){
     save(archive(entries),'Сверки_'+month.slice(0,7)+'.zip');notice.textContent='Комплект сформирован';
@@ -377,10 +412,10 @@ wrap.addEventListener('click',e=>{
   run(async()=>{
     switch(cmd){
       case 'refresh':return load(selected?.id);
-      case 'help':return w.alert('В январе ожидается годовой акт за прошлый год. В апреле — за первый квартал. В марте, июне, сентябре и декабре проверяются первые два месяца квартала. План строится раз в месяц. Сначала ПДЗ, затем долг по последнему акту, наличные и остальные клиенты. Охват учитывает юрлицо один раз за квартал. Тестовые акты исключены. Фильтр продаж использует доступные отчёты 1С. Реестр ЦО содержит подписанные акты по дате получения.');
+      case 'help':return w.alert('В январе ожидается годовой акт за прошлый год. В апреле — за первый квартал. В марте, июне, сентябре и декабре проверяются первые два месяца квартала. План строится раз в месяц. В плане — клиенты, у которых была хотя бы одна продажа за всё время. Сначала ПДЗ, затем долг по последнему акту, наличные и остальные клиенты. Охват учитывает юрлицо один раз за квартал. Тестовые акты исключены. Фильтр продаж использует доступные отчёты 1С. Реестр ЦО содержит подписанные акты по дате получения.');
       case 'tab':tab=id;page=0;filters.day='';render();break;
       case 'filter':filters.status=id;tab='Клиенты';page=0;work();break;
-      case 'person':filters.employee=id;tab='Клиенты';page=0;work();break;
+      case 'person':filters={text:'',employee:id,status:'',day:''};tab='Клиенты';page=0;work();break;
       case 'reset':reminders=null;filters={text:'',status:'',employee:'',day:''};page=0;work();break;
       case 'prev':page--;list();break;
       case 'next':page++;list();break;
@@ -388,6 +423,7 @@ wrap.addEventListener('click',e=>{
       case 'card':return load(id);
       case 'native':wrap.close();return w.openClient(id);
       case 'back':selected=null;render();break;
+      case 'excel':return registry(true);
       case 'registry':return registry();
       case 'prepare-share':{
         const x=docs.find(x=>x.id===id);
