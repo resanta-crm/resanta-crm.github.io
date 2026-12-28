@@ -1,0 +1,55 @@
+#vt-card,#vt-recon button {
+  background:var(--card,#fff); color:var(--at,#124674); border:1px solid var(--border,#d6dee6);
+  border-radius:8px; padding:9px 13px; font:inherit; font-weight:550; cursor:pointer;
+}
+#vt-card {margin:8px 18px;font-size:14px}
+#vt-recon {
+  width:min(1130px,96vw); max-width:100vw; height:90dvh; max-height:96dvh;
+  padding:0; margin:auto; border:1px solid var(--border); border-radius:16px;
+  background:var(--bg,#f6f8fb); color:var(--text); font:14px/1.45 inherit;
+  font-family:inherit;font-size:14px;line-height:1.45;
+  box-shadow:0 20px 70px #11284038; overflow:hidden;
+}
+#vt-recon::backdrop {background:#0d243365}
+#vt-recon[open]{display:flex;flex-direction:column}
+#vt-recon :is(header,nav,.va-line) {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#vt-recon header {padding:16px 21px;background:var(--card);border-bottom:1px solid var(--border)}
+#vt-recon header div:first-child {margin-right:auto}
+#vt-recon strong {font-size:21px;font-weight:650;display:block}
+#vt-recon small {font-size:12px;color:var(--sub);display:block;font-weight:400}
+#vt-recon main {overflow:auto;padding:20px;overscroll-behavior:contain}
+#vt-recon :is(nav,.va-line,p) {margin:0 0 12px}
+#vt-recon h2 {margin:16px 0 3px;line-height:1.25}
+#vt-recon h3 {font-size:16px;margin:12px 0}
+#vt-recon .primary {background:var(--a,#185fa5);color:white;border-color:transparent}
+#vt-recon button:hover,#vt-card:hover {border-color:var(--a);box-shadow:0 2px 6px #16457316}
+#vt-recon .warn,#vt-recon [role=alert]:not(:empty) {color:var(--r);background:var(--rb);padding:7px;border-radius:8px}
+#vt-recon [role=alert]:empty {display:none}
+#vt-recon .ok {color:var(--g);background:var(--gb);padding:7px;border-radius:8px}
+#vt-recon[aria-busy=true] {cursor:wait}
+#vt-recon[aria-busy=true] button:not([data-do=close]) {opacity:.65}
+#vt-recon .va-stats {display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+#vt-recon .va-stats button {text-align:left;padding:14px;background:var(--ab);border:0}
+#vt-recon .va-stats button:nth-child(3){background:var(--amb);color:var(--am)}
+#vt-recon .va-stats button:nth-child(4){background:var(--card);color:var(--text)}
+#vt-recon progress {display:block;width:100%;margin:12px 0 20px;height:7px;accent-color:var(--a)}
+#vt-recon .va-line input:not([type=checkbox]),#vt-recon select,#vt-recon input[type=month],#vt-recon input[type=search] {
+  background:var(--card);border:1px solid var(--border);color:inherit;
+  font:inherit;max-width:100%;min-width:0;border-radius:8px;padding:8px;
+}
+#vt-recon #va-search {flex:1 0 190px}
+#vt-recon .va-item {text-align:left;color:inherit;width:100%;display:grid;gap:10px;align-items:center;
+  grid-template-columns:2fr 1.3fr 1.2fr 1fr;margin:4px 0;font-weight:400;padding:13px}
+#vt-recon .va-box {border:1px solid var(--border);border-radius:12px;padding:16px;background:var(--card);margin-top:12px}
+#vt-recon .va-days {display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:12px 0}
+#vt-recon :is(span,label,div,section,form) {min-width:0;overflow-wrap:anywhere}
+@media(max-width:720px){
+  #vt-recon {width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
+  #vt-recon header,#vt-recon main {padding:10px}
+  #vt-recon header div:first-child {width:100%}
+  #vt-recon button {font-size:13px;padding:8px}
+  #vt-recon .va-item,#vt-recon .va-stats {grid-template-columns:1fr 1fr;gap:6px}
+  #vt-recon .va-days {grid-template-columns:repeat(4,1fr)}
+  #vt-recon .va-box {padding:10px}
+  #vt-recon .va-line>* {max-width:100%}
+}

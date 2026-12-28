@@ -42,7 +42,7 @@ if(typeof basePrefetch==='function')window.crmUltraPrefetchPageV22734=function()
 
 function lockMenus(){
   if(!isOM())return false;
-  const allowed=new Set(['nav-payment-registry','nav-markdown','nav-meeting-planner']);
+  const allowed=new Set(['nav-acts','nav-payment-registry','nav-markdown','nav-meeting-planner']);
   if(canOfficeWarehouse())allowed.add('nav-warehouse-control');
   if(window.RESANTA_CRM_SALES_PRICE?.priceOnly(profile()))allowed.add('nav-sales-price');
   document.querySelectorAll('.nav-item').forEach(el=>{el.style.display=allowed.has(el.id)?'flex':'none'});

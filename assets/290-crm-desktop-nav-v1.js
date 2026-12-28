@@ -7,7 +7,7 @@
  const groups=inbox?.groups||new Map([
   ['Главная',['dashboard','alerts','support']],
   ['Продажи',['vip','sales','falling','abc','triovist','managers','negotiations']],
-  ['Клиенты',['clients','lpr-birthdays','lpr','networks','client360']],
+  ['Клиенты',['clients','acts','lpr-birthdays','lpr','networks','client360']],
   ['Рабочий день',['connect','meeting-planner','tasks','visits','my-routes','route','workday','control','gps-control','routes-boss','my-run']],
   ['Товары',['markdown','warehouse-control','receiving','orders','inventory','picking','warehouse-vitebsk360']],
   ['Продвижение',['promotions','stands','vip-actions']],
