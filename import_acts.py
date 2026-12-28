@@ -174,12 +174,20 @@ def main():
         box.login(os.environ['IMAP_USER'].strip(), ''.join(os.environ['IMAP_PASS'].split()))
         checked(box.select('INBOX', readonly=True))
         since = (date.today()-timedelta(days=60)).strftime('%d-%b-%Y')
-        ids = checked(box.uid('search', None, 'SINCE', since, 'X-GM-RAW', '"from:'+config['sender']+' has:attachment {filename:xls filename:xlsx}"'))[0].split()
+        search = 'from:'+config['sender']+' subject:"Акты сверок для CRM" has:attachment'
+        box.literal = search.encode('utf-8')
+        ids = checked(box.uid('search', 'CHARSET', 'UTF-8', 'SINCE', since, 'X-GM-RAW'))[0].split()
+        print('Matching envelopes:', len(ids), flush=True)
         for uid in reversed(ids):
             # Fetch just the envelope until the sender and subject have been checked.
             meta = checked(box.uid('fetch', uid, '(X-GM-MSGID RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT AUTHENTICATION-RESULTS)])'))[0]
             key = format(int(re.search(rb'X-GM-MSGID (\d+)', meta[0])[1]), 'x')
-            if key in seen or not trusted(BytesParser(policy=email.policy.default).parsebytes(meta[1]), config['sender']):
+            if key in seen:
+                counts['duplicate'] += 1
+                continue
+            if not trusted(BytesParser(policy=email.policy.default).parsebytes(meta[1]), config['sender']):
+                counts.setdefault('ignored', 0)
+                counts['ignored'] += 1
                 continue
             if int(re.search(rb'RFC822.SIZE (\d+)', meta[0])[1]) > 36*1024*1024:
                 counts['errors'] += 1
