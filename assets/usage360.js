@@ -16,7 +16,7 @@
  if(!root)return
  let user='',allowed=false,ready=false,clockOffset=0,stamp=0,last=0,section=30,front=false,platform=0,signal=0
  let queue=[],pending=[],busy=false,activeReport=null,checking=0,retry=0,nextCheck=0,prevPage='',generation=0
- const epoch=()=>Math.floor((performance.timeOrigin+performance.now())/1000)
+ const epoch=()=>Math.floor(((performance.timeOrigin||Date.now()-performance.now())+performance.now())/1000)
  const now=()=>epoch()+clockOffset
  const actor=()=>{
    try{return currentUser?.id && currentUser.id===currentProfile?.id && currentProfile.role!=='auditor_pending' ? currentUser.id:''}catch{return ''}

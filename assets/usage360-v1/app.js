@@ -485,7 +485,7 @@ $('stop').onclick=exit
 $('refresh').onclick=()=>location.reload()
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('detail').open)exit()},true)
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-if(window.parent===window)hide()
+if(window.parent===window)document.body.textContent='Для просмотра войдите в CRM и откройте «Контроль → Активность CRM».'
 window.addEventListener('message',e=>{
  if(e.source!==window.parent||window===window.parent||e.origin!==location.origin||e.data!=='crm-usage-init'||!e.ports[0]||channel)return
  channel=e.ports[0]
