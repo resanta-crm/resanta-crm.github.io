@@ -1,0 +1,20 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>Контроль · Активность CRM</title>
+<link rel="stylesheet" href="./style.css">
+<header><strong>Ресанта</strong><span>Контроль　 /　 Личный отчёт</span><button id="refresh">Обновить</button><button id="stop">Закрыть ×</button></header>
+<div class="pair"><main>
+<div class="line pageTitle"><h1>Активность CRM</h1><div class="switch">
+<button id="clockTab" aria-pressed="true">Экранное время</button>
+<button id="weekTab" aria-pressed="false">Неделя</button>
+<button id="journalTab" aria-pressed="false">Журнал операций</button></div></div>
+<div id="times"><article>Проверка личного доступа…</article></div>
+<div id="weekly" hidden></div>
+<div id="archive" hidden>
+<div class="filters"><label>Период<select id="period"><option value="0">За весь период</option></select></label><label>Филиал<select id="branch"></select></label><label>Сотрудник<select id="employee"></select></label><button id="reset">Сбросить</button></div>
+<div id="out"></div></div>
+<footer>Беларусь　 /　 <span id="asof"></span>　 <button id="method">Методика</button></footer>
+</main></div>
+<dialog id="detail"><div class="line"><h2 id="caption"></h2><button id="close">Закрыть ×</button></div><div id="body"></div></dialog>
+<script type="module" src="./app.js"></script></html>
