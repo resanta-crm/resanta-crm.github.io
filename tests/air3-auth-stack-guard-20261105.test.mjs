@@ -62,7 +62,7 @@ test('No async Supabase API calls are awaited in direct auth callbacks',()=>{
  assert.match(core,/if\(crmExplicitSignOutV236258\|\|Date\.now\(\)>crmFreshSessionUntilV236258\)return null/);
 });
 test('Core script refreshes cache, Supabase library remains unchanged; no APK',()=>{
- assert.match(index,/<script defer src="https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@2"><\/script>/);
+ assert.match(index,/<script defer src="\.\/assets\/vendor\/supabase-js-2\.121\.0\.js"><\/script>/);
  assert.ok(index.includes('./assets/01-crm-core.js?v=20261106-gps360-geoonce1&fix=manager-feedback-gps360-safe1'));
  const script=index.match(/<script defer src="([^"]*01-crm-core\.js\?[^"]+)"><\/script>/)?.[1];
  const preload=index.match(/<link rel="preload" href="([^"]*01-crm-core\.js\?[^"]+)" as="script">/)?.[1];

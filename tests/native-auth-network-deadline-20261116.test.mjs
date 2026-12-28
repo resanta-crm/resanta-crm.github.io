@@ -22,7 +22,7 @@ function fixture(options={}){
 
 test('auth guard loads before SDK/core and never reads credentials, storage or auth APIs',()=>{
  const index=fs.readFileSync('index.html','utf8'),asset=index.indexOf('<script defer src="./assets/00-native-auth-deadline-v1.js?');
- assert.ok(asset>=0&&asset<index.indexOf('<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'));
+ assert.ok(asset>=0&&asset<index.indexOf('<script defer src="./assets/vendor/supabase-js-2.121.0.js'));
  assert.ok(asset<index.indexOf('<script defer src="./assets/01-crm-core.js?'));
  assert.doesNotMatch(source,/localStorage|sessionStorage|\.auth\.|access_token|refresh_token|Authorization|setInterval/);
  const h=fixture();assert.equal(h.calls.length,0);assert.equal(h.timers.length,0);
