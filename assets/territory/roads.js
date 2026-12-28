@@ -1,0 +1,185 @@
+/* Offline roads. Coordinates never leave the worker. Source and licence in assets/territory/NOTICE.txt */
+'use strict'
+const cache = new Map()
+const distance = (a,b) => Math.hypot((a[0]-b[0])*111195,(a[1]-b[1])*111195*Math.cos((a[0]+b[0])*Math.PI/360))
+const key = (x,y) => y*4000000+x
+const pos = id => [Math.floor(id/4000000)/1e5,id%4000000/1e5]
+
+async function tile(name){
+  if(cache.has(name))return cache.get(name)
+  const response=await fetch('./'+name+'.bin')
+  if(!response.ok)throw Error('Карта временно недоступна')
+  const bytes=new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+  cache.set(name,bytes)
+  return bytes
+}
+function unpack(bytes,graph){
+  let x=0,y=0,i=0
+  function delta(){
+    let n=0,shift=0,b
+    do{
+      if(i>=bytes.length||shift>28)throw Error('Ошибка карты')
+      b=bytes[i++];n|=(b&127)<<shift;shift+=7
+    }while(b&128)
+    return (n>>>1)^-(n&1)
+  }
+  while(i<bytes.length){
+    const tag=bytes[i++]
+    if(!tag){x+=delta();y+=delta();continue}
+    const u=x+delta(),v=y+delta(),a=key(x,y),b=key(u,v)
+    const metres=distance([y/1e5,x/1e5],[v/1e5,u/1e5]),speed=tag%55
+    if(!speed)throw Error('Некорректная скорость')
+    if(!graph.has(a))graph.set(a,[])
+    if(!graph.has(b))graph.set(b,[])
+    const seconds=metres*3.6/speed
+    if(tag>=55)graph.get(a).push(b,seconds,metres)
+    if(tag<110)graph.get(b).push(a,seconds,metres)
+    x=u;y=v
+  }
+}
+function snap(point,graph){
+  let best=null,access=350
+  for(const node of graph.keys()){
+    if(Math.abs(Math.floor(node/4000000)-point[0]*1e5)>320)continue
+    const d=distance(point,pos(node))
+    if(d<access){best=node;access=d}
+  }
+  if(!best)throw Error('Дорога дальше 350 м. Уточните въезд к точке.')
+  return {node:best,access}
+}
+function search(graph,from,targets){
+  const heap=[],cost=new Map([[from,0]]),path=new Map(),remaining=new Set(targets)
+  function add(id,t){
+    let i=heap.length
+    while(i&&heap[(i-1)>>1][1]>t){heap[i]=heap[(i-1)>>1];i=(i-1)>>1}
+    heap[i]=[id,t]
+  }
+  add(from,0)
+  while(heap.length&&remaining.size){
+    const [u,t]=heap[0],end=heap.pop()
+    if(heap.length){
+      let i=0
+      while(i*2+1<heap.length){
+        let j=i*2+1
+        if(j+1<heap.length&&heap[j+1][1]<heap[j][1])j++
+        if(end[1]<=heap[j][1])break
+        heap[i]=heap[j];i=j
+      }
+      heap[i]=end
+    }
+    if(t!==cost.get(u))continue
+    remaining.delete(u)
+    const edges=graph.get(u)
+    for(let i=0;i<edges.length;i+=3){
+      const v=edges[i],next=t+edges[i+1]
+      if(cost.has(v)&&cost.get(v)<=next)continue
+      cost.set(v,next);path.set(v,[u,edges[i+2]]);add(v,next)
+    }
+  }
+  return (a,b)=>{
+    if(!cost.has(b.node))return null
+    let id=b.node,metres=0,line=[pos(id)]
+    while(id!==from){
+      const [prev,len]=path.get(id)
+      metres+=len;id=prev;line.push(pos(id))
+    }
+    const walk=a.access+b.access
+    return {km:metres/1000,min:Math.ceil(cost.get(b.node)/60+walk/60)+(metres>20?4:0),line:line.reverse()}
+  }
+}
+let graph,box
+async function network(points){
+  const xs=points.map(p=>p[1]),ys=points.map(p=>p[0])
+  const area=[Math.floor(Math.min(...xs)-.32),Math.floor(Math.min(...ys)-.2),Math.floor(Math.max(...xs)+.32),Math.floor(Math.max(...ys)+.2)]
+  if(!graph||String(area)!==box){
+    graph=null;box=''
+    const grid=await fetch('./grid.json').then(r=>r.json())
+    const tiles=Object.keys(grid).filter(k=>{const [x,y]=k.split('-').map(Number);return x>=area[0]&&x<=area[2]&&y>=area[1]&&y<=area[3]})
+    if(!tiles.length||tiles.reduce((v,k)=>v+grid[k],0)>3400000)throw Error('Слишком большая область или нет карты. Проверьте координаты.')
+    const next=new Map()
+    for(const k of tiles)unpack(await tile(k),next)
+    graph=next;box=String(area)
+  }
+  const stops=points.map(p=>snap(p,graph))
+  return stops.map(a=>{
+    const route=search(graph,a.node,stops.map(b=>b.node))
+    return stops.map(b=>a===b?{km:0,min:0,line:[]}:route(a,b))
+  })
+}
+function evaluate(order,arcs,stops,c){
+  let t=c.start,km=0,drive=0,wait=0,late=0,penalty=0,prev=null
+  const legs=[],eta=[]
+  for(const i of order){
+    const p=stops[i]
+    if(prev!=null){
+      const a=arcs[prev][i]
+      if(!a)return null
+      const time=Math.ceil(a.min*(1+c.reserve/100))
+      drive+=time;km+=a.km;t+=time;legs.push(a)
+    }
+    wait+=Math.max(0,p.open-t);t=Math.max(t,p.open)
+    eta.push(t)
+    penalty+=p.priority*(t-c.start)
+    t+=p.stay;late+=Math.max(t-p.close,0)
+    prev=i
+  }
+  const over=Math.max(t-c.end,0)
+  return {order,km,drive,wait,finish:t,late,over,eta,legs,cost:[late+over,t,drive,km,penalty]}
+}
+function better(x,y){
+  if(!x)return false
+  if(!y)return true
+  const i=x.cost.findIndex((v,k)=>v!==y.cost[k])
+  return i>=0&&x.cost[i]<y.cost[i]
+}
+function solve(stops,arcs,config){
+  const sequence=stops.map((_,i)=>i),calc=list=>evaluate(list,arcs,stops,config)
+  const original=calc(sequence)
+  if(!original)throw Error('Нет связного пути по открытым дорогам. Сверьте адреса.')
+  let best=original
+  const free=sequence.filter(i=>i>0&&i<sequence.length-1&&!stops[i].fixed)
+  function check(list){const test=calc(list);if(better(test,best))best=test}
+  if(free.length<=7){
+    const list=sequence.slice()
+    function step(i,left){
+      if(!left.length){check(list.slice());return}
+      for(const k of left){list[free[i]]=k;step(i+1,left.filter(j=>k!==j))}
+    }
+    step(0,free)
+  }else{
+    // Bounded local search for long days. Keep fixed positions and every obligation.
+    for(let pass=0;pass<15;pass++){
+      const before=best
+      for(const a of free)for(const b of free){
+        if(a===b)continue
+        const part=free.map(i=>before.order[i]),trial=before.order.slice()
+        part.splice(free.indexOf(b),0,...part.splice(free.indexOf(a),1))
+        free.forEach((v,j)=>trial[v]=part[j])
+        check(trial)
+        if(a<b){
+          const rev=free.slice(free.indexOf(a),free.indexOf(b)+1)
+          rev.forEach((v,j)=>trial[v]=before.order[rev[rev.length-1-j]])
+          check(trial)
+        }
+      }
+      if(best===before)break
+    }
+  }
+  return {original,best,exact:free.length<=7}
+}
+function insert(stops,arcs,config,order){
+  let best=null
+  for(let i=1;i<order.length;i++){
+    const list=order.slice();list.splice(i,0,stops.length-1)
+    const test=evaluate(list,arcs,stops,config)
+    if(better(test,best))best=test
+  }
+  return best
+}
+if(typeof module!=='undefined')module.exports={solve,evaluate,insert,unpack,search,snap}
+else self.onmessage=async({data})=>{
+  try{
+    const {stops,config,order}=data,arcs=await network(stops.map(p=>p.xy))
+    self.postMessage(order?{extra:insert(stops,arcs,config,order)}:solve(stops,arcs,config))
+  }catch(e){self.postMessage({error:e.message})}
+}
