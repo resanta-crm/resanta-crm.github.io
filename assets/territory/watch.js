@@ -1,3 +1,4 @@
+;(function routeTerritory(){
 /* Одна сессия раздела, без localStorage, телеметрии и внешних геокодеров. */
 'use strict'
 const esc=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[k])
@@ -682,3 +683,5 @@ function install(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true})
 else install()
 })()
+})()
+
