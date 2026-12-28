@@ -53,3 +53,12 @@
   #vt-recon .va-box {padding:10px}
   #vt-recon .va-line>* {max-width:100%}
 }
+#vt-recon .va-check {margin:14px 0;padding:14px 0;border-block:1px solid var(--border)}
+#vt-recon .va-image {max-height:42vh;overflow:auto;overscroll-behavior:contain}
+#vt-recon .va-image canvas {display:block;width:100%;height:auto;background:white;margin-bottom:12px}
+#vt-recon .va-check output {display:block;font-weight:600;padding:10px 0}
+#vt-recon .va-dispute,#vt-recon .va-check .warn {color:var(--r,#943620)}
+#vt-recon .va-match {color:var(--g,#166534)}
+#vt-recon .va-check [hidden] {display:none!important}
+#vt-recon .va-check label {cursor:pointer}
+#vt-recon [data-proof] input[type=file] {max-width:100%}

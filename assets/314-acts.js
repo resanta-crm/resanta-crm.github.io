@@ -75,16 +75,16 @@ function prepare(){
     const all=byGroup.get(c.group)||[];
     const real=all.filter(x=>!x.test && x.version===1);
     const latest=real[0];
-    const missing=real.some(x=>isDue(x)&&!x.proof);
+    const missing=real.some(x=>isDue(x)&&(!x.proof||x.difference!==0));
     const late=!c.covered && c.deadline && c.deadline<today;
-    const state=c.covered?'Подписано':late?'Просрочено':!latest?'Нет акта':latest.proof?'Есть подписанный':latest.contact?'На подписи':'Получен';
+    const state=real.some(x=>x.proof&&x.difference!==0)?'Расхождение':c.covered?'Подписано':late?'Просрочено':!latest?'Нет акта':latest.proof?'Есть подписанный':latest.contact?'На подписи':'Получен';
     const wanted=expected();
     const absent=wanted.filter(([start,end])=>!real.some(x=>x.start===start && x.end===end));
     return {...c,all,real,latest,missing,late,state,absent};
   });
 }
 function fail(err){
-  const messages={ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
+  const messages={ACT_READING:'Проверьте сумму по скану и направление задолженности.',ACT_AMOUNT:'Проверьте конечное сальдо и подтвердите сумму.',ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
     ACT_ALREADY_CLOSED:'Документ уже закрыт или обновлён. Обновите список.',ACT_PLAN_FIXED:'План уже сформирован. Измените норму со следующего месяца.',
     ACT_PDF_PHOTO:'Нужен PDF, JPG или PNG.',ACT_DUPLICATE_SIGNED:'Файл уже использован для другого акта.',
     ACT_LIMIT:'Укажите будущий месяц и нормы от 0 до 1000.',ACT_CONFLICT:'УНП уже связан с другой карточкой.'};
@@ -166,7 +166,7 @@ function work(){
   if(tab==='Проверить'){target.innerHTML=queue();return}
   const covered=cards.filter(c=>c.covered).length, total=cards.length;
   const stats=[['Охват за квартал',covered+' / '+total,'Подписано'],['В плане',cards.filter(c=>c.employee).length,'План'],['Просрочено',cards.filter(c=>c.late).length,'Просрочено'],['Без рабочего акта',cards.filter(c=>!c.latest).length,'Нет акта']];
-  const statuses=['Нет за период','План','Подписано','Просрочено','Нет акта','На подписи','Получен','Есть подписанный','Продажи','ПДЗ','Наличные','Без наличных','Давно без сверки','Квартал'];
+  const statuses=['Расхождение','Нет за период','План','Подписано','Просрочено','Нет акта','На подписи','Получен','Есть подписанный','Продажи','ПДЗ','Наличные','Без наличных','Давно без сверки','Квартал'];
   target.innerHTML=(tab==='Контроль'?'<div class="va-line"><b>Ожидаем из 1С · '+expected().map(([a,b])=>day(a)+' – '+day(b)).join(', ')+'</b>'+button('filter','Нет за период · '+cards.filter(c=>c.absent.length).length,'Нет за период')+'</div>':'')+'<section class="va-stats">'+stats.map(([label,val,key])=>'<button data-do="filter" data-id="'+key+'">'+label+'<strong>'+val+'</strong></button>').join('')+'</section>'+
   '<progress aria-label="Охват" max="'+(total||1)+'" value="'+covered+'"></progress>'+
   '<div class="va-line"><input id="va-search" type="search" placeholder="Клиент, код или УНП" value="'+h(filters.text)+'">'+
@@ -182,7 +182,7 @@ function applies(c){
   const u=filters.employee;
   if(u && !(c.employee===u || c.manager===names(u) || c.all.some(x=>x.employee===u)))return false;
   if(filters.day && c.deadline!==filters.day)return false;
-  if(tab==='Контроль'&&!(c.absent.length||c.employee||c.missing||c.real.some(x=>!x.proof)))return false;
+  if(tab==='Контроль'&&!(c.absent.length||c.employee||c.missing||c.real.some(x=>(!x.proof||x.difference!==0))))return false;
   const test={'Нет за период':!!c.absent.length,'План':!!c.employee,'Продажи':c.sales,'ПДЗ':c.overdue>0,'Наличные':c.cash,'Без наличных':!c.cash,
     'Давно без сверки':!c.last||c.last<shift(month,-3),'Квартал':c.missing};
   return !filters.status || (test[filters.status]??(filters.status===c.state));
@@ -213,7 +213,16 @@ function plan(){
     (a.target?'Факт '+a.fact+' / '+a.target+' · '+pct+' % · Назначено '+a.assigned+'<progress max="'+a.target+'" value="'+a.fact+'"></progress>':'Проведено лично · '+a.fact)+'</section>';
   }).join('')+(admin?'<form id="va-norms"><h3>Нормативы с выбранного месяца</h3><div class="va-line">'+['df','om'].map(k=>'<label>'+roles[k]+' <input required name="'+k+'" type="number" min="0" max="1000" value="'+data.norms[k]+'"></label>').join('')+'<button class="primary">Сохранить</button></div></form>':'');
 }
-function status(x){return (x.test?'Тест · ':'')+(x.version>1?'Архив':x.proof?'Подписано':x.contact?'На подписи':'Получен')}
+
+function resultLine(x){
+  if((!x.proof||x.difference!==0))return '';
+  const label=x.difference===0?'Совпадает':x.difference==null?'Проверить':'Расхождение';
+  const info=x.recognition==='ocr'?'Распознано и проверено':x.recognition==='corrected'?'Исправлено вручную':'Проверено вручную';
+  const rows=(x.previous||[]).map(old=>button('previous','Предыдущий скан · '+day(old.received)+' · '+w.crmActScan.money(old.difference),old.sha)).join('');
+  return '<p class="'+(x.difference===0?'va-match':'va-dispute')+'"><b>'+label+'</b> · По данным клиента '+w.crmActScan.money(x.amount)+' · Разница '+w.crmActScan.money(x.difference)+'</p>'+
+    '<small>'+info+(x.page?' · стр. '+x.page:'')+(x.read!=null?' · На скане прочитано '+w.crmActScan.money(x.read):'')+'</small>'+rows;
+}
+function status(x){return (x.test?'Тест · ':'')+(x.version>1?'Архив':x.proof&&x.difference!==0?'Расхождение':x.proof?'Подписано':x.contact?'На подписи':'Получен')}
 function detail(c){
   return button('back','← Все клиенты')+'<h2>'+h(c.name)+'</h2><p>'+h(c.manager)+' · УНП '+h(c.tax||'—')+' · '+h(c.priority)+' · Последняя сверка '+day(c.last)+'</p>'+
     (c.absent.length?'<p>Ожидается из 1С · '+c.absent.map(([a,b])=>day(a)+' – '+day(b)).join(', ')+'</p>':'')+
@@ -221,10 +230,10 @@ function detail(c){
     (data.role!=='om'?button('native','Клиент в CRM',c.id):'')+
     (!c.all.length?'<p>Акт из 1С ещё не поступил.</p>':'')+c.all.map(x=>'<section class="va-box"><div class="va-line"><b>'+period(x)+'</b><b class="'+(x.proof?'ok':'')+'">'+status(x)+'</b>Версия '+(1+x.versions-x.version)+' из '+x.versions+'</div>'+
     '<small>'+h(x.name)+' · УНП '+h(x.tax)+' · Загружен '+day(x.loaded)+'</small><p>Дебет '+money(x.debit)+' · Кредит '+money(x.credit)+' · Сальдо '+money(x.balance)+' BYN</p>'+
-    '<div class="va-line">'+button('file','Акт 1С · '+String(x.original).toUpperCase(),x.id)+button('history','Контакты',x.id)+
-    (x.proof?button('signed','Скачать подписанный',x.id,'primary'):x.version===1?button('record','Связь и подпись',x.id,'primary'):'')+'</div>'+
+    '<div class="va-line">'+button('file','Акт 1С · '+String(x.original).toUpperCase(),x.id)+(navigator.share&&navigator.canShare?button('prepare-share','Поделиться',x.id):'')+button('history','Контакты',x.id)+
+    (x.proof?button('signed','Скачать подписанный',x.id,'primary')+(x.difference!==0&&x.version===1?button('record','Приложить исправленный',x.id):''):x.version===1?button('record','Связь и подпись',x.id,'primary'):'')+'</div>'+
     (x.contact?'<p>Связался '+h(x.performer)+' · '+day(x.contact)+' · '+h(x.channel)+'</p>':'')+
-    (x.proof?'<p>Провёл лично · '+h(x.who)+' · Подписан '+day(x.signed)+' · Получен '+day(x.received)+'</p>':'')+
+    resultLine(x)+(x.proof?'<p>Провёл лично · '+h(x.who)+' · Подписан '+day(x.signed)+' · Получен '+day(x.received)+'</p>':'')+
     '<div id="log-'+x.id+'"></div></section>').join('');
 }
 function queue(){
@@ -240,8 +249,10 @@ function contactForm(id){
     '<div class="va-line"><label>Подписан <input required name="signed" type="date" max="'+today+'" min="'+(x.test?x.start:x.end)+'"></label>'+
     '<label>Получен <input required name="received" type="date" max="'+today+'" min="'+today.slice(0,8)+'01"></label>'+
     '<input required name="scan" aria-label="Скан до 4 МБ" type="file" accept=".pdf,.png,.jpg,.jpeg"></div>'+
+    w.crmActScan.fields(x)+
     '<p><label><input required type="checkbox" name="personal" value="yes"> Я лично провёл сверку и проверил подпись · '+h(data.name)+'</label></p>'+
-    '<button name="mode" value="sign" class="primary">Загрузить скан до 4 МБ</button></form>';
+    '<button name="mode" value="sign" class="primary">Сохранить подписанный акт</button></form>';
+  w.crmActScan.mount(wrap.querySelector('[data-proof="'+id+'"]'),x);
 }
 const bytes64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 function save(content,filename){
@@ -249,8 +260,8 @@ function save(content,filename){
   const a=d.createElement('a');a.href=url;a.download=filename;a.click();
   setTimeout(()=>URL.revokeObjectURL(url),45000);
 }
-async function file(id,signed=false,queueFile=false){
-  const f=await (queueFile?rpc('queue-file',{sha:id}):rpc('get',{id,type:signed?'signed':'original'}));
+async function file(id,signed=false,queueFile=false,previous=false){
+  const f=await (previous?rpc('get',{id:docs.find(x=>x.previous?.some(y=>y.sha===id)).id,type:'previous',sha:id}):queueFile?rpc('queue-file',{sha:id}):rpc('get',{id,type:signed?'signed':'original'}));
   const bytes=bytes64(f.content);
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
   if(hash!==f.sha)throw Error('Файл повреждён');
@@ -326,8 +337,10 @@ async function submit(form,mode){
     const id=form.dataset.proof;
     if(mode==='contact')await rpc('contact',{id,contact:values.contact,channel:values.channel});
     else if(mode==='sign'){
-      const {scan,...other}=values;
-      await rpc('sign',{id,...other,data:await reading(scan)});
+      const {scan,sheet,total,direction,...other}=values;
+      const check=w.crmActScan.payload(form);
+      const replaces=docs.find(x=>x.id===id).proof;
+      await rpc('sign',{id,...other,...check,replaces,data:await reading(scan)});
     }else return;
   }
   await load(selected?.id);
@@ -376,8 +389,19 @@ wrap.addEventListener('click',e=>{
       case 'native':wrap.close();return w.openClient(id);
       case 'back':selected=null;render();break;
       case 'registry':return registry();
-      case 'file':case 'signed':case 'inspect':{
-        const f=await file(id,cmd==='signed',cmd==='inspect');
+      case 'prepare-share':{
+        const x=docs.find(x=>x.id===id);
+        const f=await file(id);
+        const item=new File([f.bytes],'Акт_'+x.tax+'_'+x.end+'.'+f.ext,{type:f.ext==='xls'?'application/vnd.ms-excel':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+        if(!allowed())return;
+        if(!navigator.canShare({files:[item]})){save(item,item.name);return}
+        const b=wrap.querySelector('[data-do="prepare-share"][data-id="'+id+'"]');if(!b)return;
+        b.removeAttribute('data-do');b.textContent='Выбрать приложение';
+        b.onclick=()=>{if(allowed())navigator.share({files:[item],title:'Акт сверки',text:'Просьба подписать акт за '+period(x)+' и прислать скан или фотографию.'}).catch(e=>{if(e.name!=='AbortError')save(item,item.name)})};
+        break;
+      }
+      case 'previous':case 'file':case 'signed':case 'inspect':{
+        const f=await file(id,cmd==='signed',cmd==='inspect',cmd==='previous');
         if(allowed())save(new Blob([f.bytes]),'Акт_'+id+'.'+f.ext);
         break;
       }

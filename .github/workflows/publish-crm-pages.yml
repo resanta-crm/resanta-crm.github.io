@@ -97,6 +97,12 @@ jobs:
 
           # Публично выкладываем только код/иконки.
           # data/ больше НИКОГДА не копируется целиком: там могут быть рабочие выгрузки.
+          # Only verified OCR/PDF binaries and licences. No customer files.
+          if ! python3 build_reconciliation_ocr.py; then
+            rm -rf _site/assets/recon-local
+            echo "::warning::Local act OCR unavailable. Manual amount confirmation is available."
+          fi
+
           for dir in assets icons; do
             if [ -d "$dir" ]; then
               cp -R "$dir" "_site/$dir"
