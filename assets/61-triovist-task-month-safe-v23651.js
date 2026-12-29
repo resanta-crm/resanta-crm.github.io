@@ -79,6 +79,12 @@ function injectCss(){if(document.getElementById('tri-month-safe51-css'))return;c
 #tri-month-safe-v23651 .tm51-sku-check{display:inline-flex;align-items:center;gap:5px;color:var(--am);font-size:12px;font-weight:700}
 #tri-month-safe-v23651 .tm51-sku-check .tm51-tip{inset:auto 10px 5px auto;width:min(390px,calc(100% - 20px));transform:translateY(100%)}
 #tri-month-safe-v23651 .tm51-sku-check .tm51-help button{width:23px;height:23px}
+#tri-month-safe-v23651 .tm51-review{min-width:0;overflow-wrap:anywhere}
+#tri-month-safe-v23651 .tm51-review summary>span:nth-child(2),
+#tri-month-safe-v23651 .tm51-review details[open]>summary>span:first-child{display:none}
+#tri-month-safe-v23651 .tm51-review details[open]>summary>span:nth-child(2){display:inline}
+#tri-month-safe-v23651 .tm51-review details details{margin-left:10px}
+#tri-month-safe-v23651 .tm51-review .tm51-listing-chip{display:block;max-width:100%;box-sizing:border-box}
 #tri-month-safe-v23651 .tm51-listing-examples>summary{padding:6px 0;cursor:pointer;font-weight:600}
 #tri-month-safe-v23651 .tm51-listing-goal-group{margin-top:10px}
 #tri-month-safe-v23651 .tm51-listing-goal-group>strong{display:block;margin-bottom:4px}
@@ -161,36 +167,6 @@ function listingRank(x){const rank=Number(x?.position);if(x?.position_verified!=
 function listingOutside(x){return x?.baseline_evidence?.outside_top60===true;}
 function listingEvidenceLabel(x){const rank=Number(x?.rank);return Number.isInteger(rank)&&rank>0?'№'+rank:x?.outside_top60===true?'вне ТОП-60':null;}
 function listingDateLabel(value){const date=new Date(value);return value&&!Number.isNaN(+date)?date.toLocaleDateString('ru-RU',{timeZone:'Europe/Minsk'}):'—';}
-function listingRankHtml(x,id,current,kind){
- const sku=x.sku||'—',position=listingRank(x);
- const url=/^https?:\/\/(?:www\.)?21vek\.by\//i.test(String(x.product_url||''))?String(x.product_url):'';
- const skuLabel=url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(sku)}</a>`:esc(sku);
- const start=position?'№'+position:listingOutside(x)?'вне ТОП-60':null;
- const now=listingEvidenceLabel(current);
- if(current?.closing){
-  const parts=[`старт: ${start||'нет замера'}`];
-  if(current.monthEndAt)parts.push(`${listingDateLabel(current.monthEndAt)}: ${listingEvidenceLabel(current.monthEnd)||'нет свежего замера'}`);
-  parts.push(`закрытие ${listingDateLabel(current.resultAt)}: ${now||'нет свежего замера'}`);
-  return `<span class="tm51-listing-chip tm51-top30-${kind}">${skuLabel} · ${esc(parts.join(' → '))}</span>`;
- }
- if(kind==='work'||kind==='ok'){
-  const parts=[start,now&&now!==start?now:null].filter(Boolean);
-  if(current&&!now&&start)parts.push('нет свежего замера');
-  const title=!start&&now?'На момент постановки нет подтверждённого замера. Показана актуальная позиция.':'';
-  return `<span class="tm51-listing-chip tm51-top30-${kind}"${title?' title="'+esc(title)+'"':''}>${skuLabel} · ${esc(parts.join(' → ')||'нет свежего замера')}${kind==='work'?' → <b>ТОП-30</b>':''}</span>`;
- }
- const context=x.listing_state==='not_in_fresh_registry'?'В последнем реестре 21vek этой позиции не было.'
-  :x.listing_state==='out_of_stock'?'В сохранённом реестре карточка отмечена как отсутствующая в наличии.'
-  :x.registered&&x.card_in_stock===true?'В сохранённом реестре 21vek товар указан в наличии.':'';
- const query=x.keyword?' по запросу «'+x.keyword+'»':'';
- const history=x.position_last_exact>0?'Ранее зафиксировано место №'+x.position_last_exact+
-  (x.position_last_seen?' от '+dateLabel(x.position_last_seen):'')+'.':'';
- const reason=x.listing_state==='out_of_stock'?'Нет в наличии при постановке':x.listing_state==='not_in_fresh_registry'?'Не было в реестре при постановке':'Место не подтверждено';
- return `<span class="tm51-sku-check tm51-top30-unknown">${skuLabel} · ${position?'при постановке №'+position+' · ':''}${esc(reason)}${cardHelp(id,'Как проработать SKU '+sku,[
-  context,'Позиция'+query+' в выдаче 21vek требует уточнения. Достижение ТОП-30 не подтверждено.',
-  history,'Уточните наличие и позицию карточки, затем проработайте выход в ТОП-30.'
- ])}</span>`;
-}
 const listingKeyword=value=>String(value||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
 function listingSnapshotLabel(row,depth){
  if(!row)return 'Нет данных в снимке парсера';
@@ -225,18 +201,18 @@ function listingCheckHtml(result){
  if(!result)return '';
  if(result.loading)return 'Читаю последний сохранённый снимок парсера…';
  if(result.error)return 'Не удалось получить позиции. Повторите обновление.';
- return '<b>Последний сохранённый снимок парсера</b><ul>'+result.rows.map(({sku,keyword,row,depth,ambiguous,unavailable})=>{
+ return '<details open class="tm51-listing-examples"><summary>Текущие позиции · отдельно от итога</summary><ul>'+result.rows.map(({sku,keyword,row,depth,ambiguous,unavailable})=>{
   const label=unavailable?'Сверка недоступна':ambiguous?'Есть несколько совпадений':listingSnapshotLabel(row,depth);
   const date=row?.current_observed_at?dateLabel(row.current_observed_at):'';
   const query=row?.keyword||keyword;
   return '<li><b>'+esc(sku)+'</b> · '+esc(label)+(date?' · '+esc(date):'')+(query?' · «'+esc(query)+'»':'')+'</li>';
- }).join('')+'</ul>';
+ }).join('')+'</ul></details>';
 }
 async function verifyListingSnapshot(button){
  const id=button.dataset.tm51ListingCheck,pack=lastPack,checks=pack?.listingChecks;
  const task=pack?.dash?.tasks?.find(row=>String(row.id)===id);
  if(!task||!checks||checks.get(id)?.loading)return;
- if(!listingTaskClosed(task)){button.disabled=true;try{await render(true)}finally{button.disabled=false}return;}
+ if(!listingTaskClosed(task)&&!task.listing_top30_progress?.month_end){button.disabled=true;try{await render(true)}finally{button.disabled=false}return;}
  const manager=String(task.manager_email||'').toLowerCase();
  if(!MANAGERS.includes(manager)||(!isLeader()&&manager!==email()))return;
  const samples=new Map(),examples=listingSamples(task);
@@ -270,40 +246,68 @@ async function verifyListingSnapshot(button){
   update({rows:[...samples.keys()].map(sku=>bySku.get(sku))});
  }catch(_){update({error:true})}
 }
+function listingShareHtml(s){
+ if(!s?.category)return '<div class="tm51-note">Доля 21vek · уточнить категорию и ответственного</div>';
+ const format=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+ const delta=n=>(n>0?'+':'')+format(n)+' п.п.';
+ const goal=s.target_pp==null?'цель не утверждена':'цель '+delta(s.target_pp);
+ const source=s.base!=null?'прошлый квартал '+format(s.base)+'%':s.reference!=null?
+  'ориентир '+format(s.reference)+'% ('+esc(s.source||'отчёт 21vek')+')':'нет базы сравнения';
+ const fact=s.actual==null?'ожидаем отчёт за квартал':'факт '+format(s.actual)+'%';
+ const growth=s.growth_pp==null?'': ' · рост '+delta(s.growth_pp)+(s.goal_met==null?'':s.goal_met?' · цель достигнута':' · ниже цели');
+ return `<div class="tm51-note"><b>Доля 21vek · ${esc(s.category)}</b> · ${source} · ${goal} · ${fact}${growth}</div>`;
+}
 function brainListingHtml(t){
- const ctx=taskCtx(t),examples=listingSamples(t),id='tm51-listing-'+t.id;
- const progress=t.listing_top30_progress,live=new Map((progress?.rows||[]).map(row=>[row.sku,row]));
- const closed=listingTaskClosed(t);
- const hasResult=closed&&Boolean(ctx.listing_result_at);
+ const ctx=taskCtx(t),id='tm51-listing-'+t.id;
+ if(['cancelled','not_relevant'].includes(t.status))return '<section class="tm51-brain-step">Листинг · задача исключена из оценки</section>';
+ const progress=t.listing_top30_progress,closed=listingTaskClosed(t);
+ const historic=progress?.month_end??Boolean(ctx.listing_month_end_at);
+ const live=new Map((progress?.rows||[]).map(row=>[row.sku,row]));
+ const targets=ctx.listing_goal_top30?.target_skus;
+ const goal=Array.isArray(targets)?new Set(targets.map(x=>x.sku)):null;
  const result=lastPack?.listingChecks?.get(String(t.id));
- const work=[],reached=[],good=[],unknown=[];
- for(const row of examples){
-  const current=hasResult?{...ctx.listing_result_evidence?.[row.sku],closing:true,resultAt:ctx.listing_result_at,
-   monthEndAt:ctx.listing_month_end_at,monthEnd:ctx.listing_month_end_evidence?.[row.sku]}:live.get(row.sku);
-  const rank=Number(current?.rank)>0?Number(current.rank):null,baseline=listingRank(row);
-  const assigned=baseline>30||listingOutside(row);
-  if(rank&&rank<=30&&assigned)reached.push({row,current});
-  else if(rank>30||current?.outside_top60||((current?.target||assigned)&&!(rank&&rank<=30)))work.push({row,current});
-  else if((rank&&rank<=30)||(!current&&baseline&&baseline<=30))good.push({row,current});
-  else unknown.push({row,current});
+ const groups={work:[],reached:[],pending:[],dropped:[],kept:[],other:[],unknown:[]};
+ const reasons={no_keyword:'нет поискового запроса',no_registry:'нет в реестре',before_task:'замер до постановки',
+  stale:'замер старше 72 ч',unconfirmed:'позиция не подтверждена',no_snapshot:'нет снимка по запросу'};
+ for(const row of listingSamples(t)){
+  const sku=row.sku;
+  const current=progress?live.get(sku):historic?ctx.listing_month_end_evidence?.[sku]:null;
+  const rank=listingRank(row),start=rank?'№'+rank:listingOutside(row)?'вне ТОП-60':null;
+  const assigned=goal?goal.has(sku):rank>30||listingOutside(row);
+  const position=listingEvidenceLabel(current),inside=Number(current?.rank)>0&&Number(current.rank)<=30;
+  const kind=assigned?(!position?'pending':inside?'reached':'work'):
+   !start?'unknown':!position?'other':inside?'kept':'dropped';
+  const date=current?.observed_at?' · '+listingDateLabel(current.observed_at):'';
+  const reason=reasons[current?.reason]||'нет подтверждённого замера';
+  const url=/^https?:\/\/(?:www\.)?21vek\.by\//i.test(String(row.product_url||''))?row.product_url:'';
+  const link=url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(sku)}</a>`:esc(sku);
+  const closing=closed&&ctx.listing_result_at?' · при закрытии '+listingDateLabel(ctx.listing_result_at)+' '+(listingEvidenceLabel(ctx.listing_result_evidence?.[sku])||'нет замера'):'';
+  const info=row.keyword?' · «'+row.keyword+'»':'';
+  const style=kind==='reached'?'ok':kind==='work'?'work':'neutral';
+  groups[kind].push(`<div class="tm51-listing-chip tm51-top30-${style}">${link} · ${esc(start||'нет старта')} → ${esc(position||reason)}${esc(date+closing+info)}</div>`);
  }
- const chips=(items,kind)=>items.map(({row,current},i)=>listingRankHtml(row,id+'-'+kind+'-'+i,current,kind)).join('');
- const workTitle=hasResult?'При закрытии цель не достигнута или не подтверждена':closed?'Требовали выхода в ТОП-30':'В работу · вывести в ТОП-30';
- const help=cardHelp(id,'Цель по листингу',[
-  'Целевой результат — место с 1-го по 30-е в выдаче 21vek. Красным выделены SKU за пределами ТОП-30 или с неподтверждённым достижением цели.',
-  'Для неизвестных позиций выясните наличие и место карточки. Свежий снимок — до 72 часов. Денежная цель подтверждается отдельно.',
-  closed?'Показаны сохранённые замеры на момент постановки, конец месяца и закрытие задачи.':'Менеджер прорабатывает выделенные SKU и отправляет результат руководителю.'
+ const {work,reached,pending,dropped,kept,other,unknown}=groups;
+ const total=work.length+reached.length+pending.length;
+ const asOf=progress?.as_of||ctx.listing_month_end_at;
+ const title=historic?'На конец месяца':'Сейчас';
+ const score=total?`<b>В ТОП-30 вышли ${reached.length} из ${total}</b> · за пределами ТОП-30 ${work.length}${pending.length?' · требуют замера '+pending.length:''}`:'Нет подтверждённых целей для выхода в ТОП-30';
+ const block=(items,label)=>items.length?`<details class="tm51-listing-examples"><summary>${label} · ${items.length}</summary><div class="tm51-listing-mini">${items.join('')}</div></details>`:'';
+ const help=cardHelp(id,'Как считается результат',[
+  'В плане только артикулы, которым при постановке поручили выйти в ТОП-30. Падения и пропуски показаны отдельно.',
+  'Учитываем завершённые проверки за последние 72 часа на дату среза по тому же запросу и менеджеру. Пропуск требует проверки.',
+  'Доля по выручке наших брендов в категории 21vek считается один раз за квартал. Рост сравниваем с предыдущим кварталом в процентных пунктах. Продажи проверяются отдельно.'
  ]);
- return `<section class="tm51-brain-step">
-  <div class="tm51-step-head"><b>2. Задача по листингу · выйти в ТОП-30</b>${help}</div>
-  <div>Вывести выделенные артикулы в первые 30 позиций выдачи 21vek.${closed?'':' Проработать цену, наличие и карточку товара.'}</div>
-  ${examples.length?`<div class="tm51-listing-snapshot"><span class="tm51-note">Позиции при постановке задачи${t.created_at?' · '+listingDateLabel(t.created_at):''}${hasResult?(ctx.listing_month_end_at?' · конец месяца '+listingDateLabel(ctx.listing_month_end_at):'')+' · закрытие '+listingDateLabel(ctx.listing_result_at):progress?' · актуальные позиции из парсера':''}</span>
-   <div class="tm51-actions"><button type="button" data-tm51-listing-check="${esc(t.id)}"${result?.loading?' disabled':''}>${closed?'Показать текущий листинг':'Обновить позиции'}</button></div>
-  </div><div id="tm51-snapshot-${esc(t.id)}" class="tm51-snapshot-result" role="status">${listingCheckHtml(result)}</div>
-  ${work.length?`<div class="tm51-listing-goal-group"><strong style="color:#9b211b">${workTitle} · ${work.length} SKU</strong><div class="tm51-listing-mini">${chips(work,'work')}</div></div>`:'<div class="tm51-note">Нет подтверждённых SKU вне ТОП-30.</div>'}
-  ${reached.length?`<div class="tm51-listing-goal-group"><strong style="color:#166534">Цель достигнута${hasResult?' при закрытии':''} · ${reached.length} SKU</strong><div class="tm51-listing-mini">${chips(reached,'ok')}</div></div>`:''}
-  ${unknown.length?`<details class="tm51-listing-examples"><summary class="tm51-top30-unknown">${hasResult?'Нет свежего замера при закрытии':'Позиция не подтверждена'} · ${unknown.length} SKU</summary><div class="tm51-listing-mini">${chips(unknown,'unknown')}</div></details>`:''}
-  ${good.length?`<details class="tm51-listing-examples"><summary>В ТОП-30${hasResult?' при закрытии':closed||!progress?' при постановке':''} · ${good.length} SKU</summary><div class="tm51-listing-mini">${chips(good,'ok')}</div></details>`:''}`:'<div class="tm51-note">В исходной задаче нет сохранённых позиций.</div>'}
+ return `<section class="tm51-brain-step tm51-review">
+  <div class="tm51-step-head"><b>2. Листинг 21vek · ТОП-30</b>${help}</div>
+  <div>${title}${asOf?' · '+listingDateLabel(asOf):''} · ${score}</div>
+  ${listingShareHtml(t.listing_market_share)}
+  <details class="tm51-listing-examples"><summary><span>Показать артикулы</span><span>Свернуть артикулы</span>${dropped.length?' · выпали из ТОП-30 '+dropped.length:''}${unknown.length?' · без старта '+unknown.length:''}</summary>
+   <div class="tm51-note">Старт ${listingDateLabel(t.created_at)} → ${historic?'конец месяца':'последняя проверка'}${closed&&ctx.listing_result_at?' · закрытие показано отдельно':''}</div>
+   ${block(work,'Вне ТОП-30 по плану')}${block(pending,'Требуют проверки · без оценки')}${block(reached,'Вышли в ТОП-30')}
+   ${block(dropped,'Выпали после постановки · вне плана')}${block(kept,'Сохранили ТОП-30')}${block(other,'Вне плана · нет замера')}${block(unknown,'Нет стартового замера · вне плана')}
+  </details>
+  <div class="tm51-actions"><button type="button" data-tm51-listing-check="${esc(t.id)}"${result?.loading?' disabled':''}>${closed||historic?'Сравнить с текущими позициями':'Обновить позиции'}</button></div>
+  <div id="tm51-snapshot-${esc(t.id)}" class="tm51-snapshot-result" role="status">${listingCheckHtml(result)}</div>
  </section>`;
 }
 function brainResultHtml(t){

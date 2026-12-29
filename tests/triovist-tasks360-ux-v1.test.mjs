@@ -13,11 +13,11 @@ const index=read('index.html');
 const parser=read('assets/80-triovist-21vek-control-v236107.js');
 const competitors=read('assets/106-triovist-competitors-v236218.js');
 const monthlyWindow={};
-vm.runInNewContext(tasks.replace(/\}\)\(\);\s*$/, 'window.fixture={taskBucket,taskButtons,brainListingHtml,listingSnapshotLabel,readListingGroup};})();'),{
+vm.runInNewContext(tasks.replace(/\}\)\(\);\s*$/, 'window.fixture={taskBucket,taskButtons,brainListingHtml,listingCheckHtml,listingSnapshotLabel,readListingGroup};})();'),{
  window:monthlyWindow,
  document:{addEventListener(){},querySelector(){return null}}
 });
-const {taskBucket,taskButtons,brainListingHtml,listingSnapshotLabel,readListingGroup}=monthlyWindow.fixture;
+const {taskBucket,taskButtons,brainListingHtml,listingCheckHtml,listingSnapshotLabel,readListingGroup}=monthlyWindow.fixture;
 
 function fixture(role='boss'){
  const all=[];
@@ -161,56 +161,44 @@ test('directors can close an approved unaccepted task for either manager',()=>{
   delete monthlyWindow.currentProfile;
  }
 });
-test('unknown rank keeps the SKU, search query and evidence accessible without inventing a rank',()=>{
- const html=brainListingHtml({id:'sample',commercial_context:{listing_samples:[
-  {sku:'74/3/100',position:null,keyword:'пневмогайковерт',registered:true,card_in_stock:true},
-  {sku:'72/24/1',position:18}
- ]}});
- assert.match(html,/74\/3\/100 · Место не подтверждено/);
- assert.match(html,/role="tooltip"/);
- assert.match(html,/товар указан в наличии/);
- assert.match(html,/«пневмогайковерт».*Достижение ТОП-30 не подтверждено/);
- assert.match(html,/72\/24\/1 · №18/);
- assert.match(html,/Позиции при постановке задачи/);
- assert.match(html,/Обновить позиции/);
-});
-test('top-30 worklist highlights initial and newly dropped SKU and preserves historical task positions',()=>{
- const task={id:'planer',commercial_context:{listing_samples:[
-  {sku:'72/5/1',position:16},{sku:'72/5/2',position:28},{sku:'72/5/3',position:46}],
-  listing_supplemental_samples:[{sku:'72/5/4',position:50}]},listing_top30_progress:{rows:[
-  {sku:'72/5/1',rank:11,target:false},{sku:'72/5/2',rank:41,target:true},
-  {sku:'72/5/3',rank:39,target:true},{sku:'72/5/4',rank:20,target:true}]}};
+test('listing keeps the original plan separate from drops and missing measurements',()=>{
+ const task={id:'a',commercial_context:{listing_samples:[
+  {sku:'01',position:22},{sku:'02',position:35},{sku:'03',position:null,keyword:'<запрос>'},
+  {sku:'04',position:55}],listing_supplemental_samples:[{sku:'05',position:41},{sku:'01',position:31}],
+  listing_goal_top30:{target_skus:[{sku:'02'},{sku:'04'},{sku:'05'}]}},
+  listing_top30_progress:{rows:[{sku:'01',rank:42,target:true},{sku:'02',rank:30},
+  {sku:'03',rank:17},{sku:'04',rank:31},{sku:'05',reason:'stale',observed_at:'2026-12-01'}]}};
  const html=brainListingHtml(task);
- assert.match(html,/Задача по листингу · выйти в ТОП-30/);
- assert.match(html,/В работу · вывести в ТОП-30 · 2 SKU/);
- assert.match(html,/tm51-top30-work">72\/5\/2 · №28 → №41 → <b>ТОП-30/);
- assert.match(html,/tm51-top30-work">72\/5\/3 · №46 → №39 → <b>ТОП-30/);
- assert.match(html,/tm51-top30-ok">72\/5\/4 · №50 → №20/);
- const historic=brainListingHtml({...task,listing_top30_progress:null,director_closed_at:'2026-12-01'});
- assert.match(historic,/Требовали выхода в ТОП-30 · 2 SKU/);
- assert.match(historic,/tm51-top30-work">72\/5\/4 · №50 → <b>ТОП-30/);
- assert.doesNotMatch(historic,/№41|№39/);
+ assert.match(html,/В ТОП-30 вышли 1 из 3.*за пределами ТОП-30 1.*требуют замера 1/);
+ assert.match(html,/Выпали после постановки · вне плана · 1/);
+ assert.match(html,/01 · №22 → №42/);
+ assert.match(html,/05 · №41 → замер старше 72 ч · 01.12.2026/);
+ assert.match(html,/03 · нет старта → №17 · «&lt;запрос&gt;»/);
+ assert.doesNotMatch(html,/<details open|<запрос>/);
+ assert.match(listingCheckHtml({rows:[]}),/<details open.*<summary>Текущие позиции.*<\/details>/);
+ assert.doesNotMatch(brainListingHtml({...task,status:'cancelled'}),/вышли|№42/);
 });
-test('historical parser boundary is shown without an invented numeric rank and closed tasks show results',()=>{
- const task={id:'saw',commercial_context:{listing_samples:[
-  {sku:'72/11/1',position:null,position_verified:false},
-  {sku:'72/11/4',position:null,position_verified:false},
-  {sku:'72/11/5',position:14}],
-  listing_baseline_evidence:{'72/11/1':{outside_top60:true},'72/11/4':{outside_top60:true}}},
-  listing_top30_progress:{rows:[{sku:'72/11/1',rank:null,outside_top60:true,target:true},
-  {sku:'72/11/4',rank:28,target:true},{sku:'72/11/5',rank:54,target:true}]}};
+test('month end is independent of later closure and current listing, including a confirmed TOP-60 boundary',()=>{
+ const task={id:'saw',director_closed_at:'2026-12-01',commercial_context:{
+  listing_samples:[{sku:'72/11/1',position:null,position_verified:false},{sku:'72/11/2',position:37}],
+  listing_baseline_evidence:{'72/11/1':{outside_top60:true}},
+  listing_result_at:'2026-12-01T11:00:00Z',listing_result_evidence:{'72/11/1':{rank:24}},
+  listing_month_end_at:'2026-11-30T20:59:59Z',listing_month_end_evidence:{'72/11/1':{outside_top60:true}}}};
  const html=brainListingHtml(task);
- assert.match(html,/72\/11\/1 · вне ТОП-60 → <b>ТОП-30/);
- assert.match(html,/72\/11\/4 · вне ТОП-60 → №28/);
- assert.doesNotMatch(html,/место неизвестно|вне ТОП-60 → вне ТОП-60/);
- const historic=brainListingHtml({...task,director_closed_at:'2026-12-01T11:00:00Z',listing_top30_progress:null,
-  commercial_context:{...task.commercial_context,listing_result_at:'2026-12-01T11:00:00Z',
-   listing_month_end_at:'2026-11-30T20:59:59Z',listing_month_end_evidence:{'72/11/1':{outside_top60:true}},
-   listing_result_evidence:{'72/11/1':{rank:24},'72/11/4':{outside_top60:true}}}});
- assert.match(historic,/Цель достигнута при закрытии · 1 SKU/);
- assert.match(historic,/72\/11\/1 · старт: вне ТОП-60 → 30\.11\.2026: вне ТОП-60 → закрытие 01\.12\.2026: №24/);
- assert.match(historic,/72\/11\/4 · старт: вне ТОП-60 → 30\.11\.2026: нет свежего замера → закрытие 01\.12\.2026: вне ТОП-60/);
- assert.match(historic,/72\/11\/5 · старт: №14 → 30\.11\.2026: нет свежего замера → закрытие 01\.12\.2026: нет свежего замера/);
+ assert.match(html,/На конец месяца · 30.11.2026.*вышли 0 из 2.*требуют замера 1/);
+ assert.match(html,/72\/11\/1 · вне ТОП-60 → вне ТОП-60 · при закрытии 01.12.2026 №24/);
+ const restored=brainListingHtml({...task,listing_top30_progress:{month_end:true,rows:[
+  {sku:'72/11/1',outside_top60:true},{sku:'72/11/2',rank:29}]}});
+ assert.match(restored,/вышли 1 из 2/);
+ assert.match(restored,/Сравнить с текущими позициями/);
+});
+test('share requires comparable quarters, never assumes zero for a missing report',()=>{
+ const share={category:'Электроинструмент',reference:7.05,target_pp:20,source:'9 месяцев 2026'};
+ const render=extra=>brainListingHtml({id:'share',listing_market_share:{...share,...extra}});
+ assert.match(render({}),/ориентир 7,05%.*цель \+20 п.п..*ожидаем отчёт/);
+ assert.doesNotMatch(render({actual:20}),/рост [+-]?\d|ниже цели/);
+ assert.match(render({base:7,actual:27,growth_pp:20,goal_met:true}),/рост \+20 п.п. · цель достигнута/);
+ assert.match(render({base:7,actual:0,growth_pp:-7,goal_met:false}),/факт 0% · рост -7 п.п. · ниже цели/);
 });
 test('saved parser check scopes lookup to manager, SKU and keyword and keeps unconfirmed responses distinct',async()=>{
  const manager='aleksandrenko_av@resanta.ru',keyword='дисковая пила',calls=[];
