@@ -61,10 +61,10 @@
       (await wait(()=>document.querySelector('[data-testid="base-dropdown-ui"]'),'Тип изделия')).click();
       (await wait(()=>exact(c.type,document.querySelector('[data-testid="dropdown-popup-ui"]')||document),'Тип '+c.type)).click();
     }
-    if(![...document.querySelectorAll('button,[role="button"],[data-testid="base-dropdown-ui"]')]
+    await wait(()=>[...document.querySelectorAll('button,[role="button"],[data-testid="base-dropdown-ui"]')]
       .some(el=>el.textContent?.trim()===c.type &&
-        (el.getAttribute('data-testid')==='base-dropdown-ui'||/filled-green/.test(el.className))))
-      throw Error('Тип «'+c.type+'» не подтвердился');
+        (el.getAttribute('data-testid')==='base-dropdown-ui'||/filled-green/.test(el.className))),
+    'Подтверждение типа «'+c.type+'»');
   }
   function description(item){
     const lines=String(item.description||'').replace(/\r/g,'').split('\n').map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
@@ -78,10 +78,16 @@
   status.style.cssText='position:fixed;z-index:2147483647;bottom:16px;left:16px;max-width:460px;background:#fff;padding:14px;border:1px solid #bbb;border-radius:8px;color:#17212b';
   status.textContent='Заполняю объявление из CRM…';document.body.append(status);
   try{
+    await sleep(900);
+    const newAd=exact('Создать новое');
+    if(document.body.innerText.includes('У вас есть черновик')&&newAd){
+      newAd.click();
+      await wait(()=>!document.body.innerText.includes('Хотите продолжить?'),'Новое объявление');
+    }
     const category=categoryFor(payload);
     if(!category)throw Error('Для этого изделия категория Kufar ещё не проверена. Фото и описание не переданы.');
     await chooseCategory(category);
-    await sleep(300);
+    await sleep(1000);
     if(document.body.innerText.includes('Достигнут лимит бесплатных объявлений'))
       throw Error('Kufar требует платный пакет для этой категории. Фото и описание не переданы; оплата не выбиралась.');
     set(await wait(()=>document.querySelector('#subject'),'Название'),payload.title.slice(0,50));
@@ -91,9 +97,16 @@
     (await wait(()=>exact('Б/у'),'Состояние «Б/у»')).click();
     (await wait(()=>exact('Без торга'),'Цена без торга')).click();
     (await wait(()=>[...document.querySelectorAll('label')].find(x=>x.textContent.includes('Только сообщения')),'Только сообщения')).click();
-    const installments=document.querySelector('[role="switch"][aria-checked="true"]');
-    if(installments&&installments.closest('div')?.parentElement?.textContent?.includes('Куфар Рассрочка'))installments.click();
-    await wait(()=>!document.querySelector('[role="switch"][aria-checked="true"]'),'Отключение рассрочки');
+    const installmentSwitch=()=>[...document.querySelectorAll('[role="switch"]')].find(el=>{
+      for(let p=el.parentElement,i=0;p&&i<4;p=p.parentElement,i++){
+        const label=p.textContent?.trim()||'';
+        if(label.includes('Добавить Куфар Рассрочку')&&label.length<1200)return true;
+      }
+      return false;
+    });
+    const installments=await wait(installmentSwitch,'Переключатель рассрочки');
+    if(installments.getAttribute('aria-checked')==='true')installments.click();
+    await wait(()=>installmentSwitch()?.getAttribute('aria-checked')==='false','Отключение рассрочки');
     (await wait(()=>exact('Без увеличения просмотров'),'Бесплатное продвижение')).click();
     try{await wait(()=>!document.body.innerText.includes('К оплате:'),'Отключение платного продвижения');}
     catch{throw Error('Kufar всё ещё показывает оплату. Фото не переданы, платные услуги не подтверждены.');}
