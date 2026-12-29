@@ -25,7 +25,7 @@ const d={
  stops:[{workday_id:'w1',date:'2026-11-05',manager:'Руднев',seq:2,minutes:52,type:'unidentified',review_action:null}],
  generated_at:'2026-11-05T17:30:00Z'
 };
-function fixture({role='boss',email=u,visible=true}={}){
+function fixture({role='boss',email=u,visible=true,dayKey,dayRead}={}){
  let overview=null;const handlers={},calls=[],tags=new Map();
  const panel={
   style:{display:visible?'block':'none'},firstChild:null,
@@ -34,7 +34,7 @@ function fixture({role='boss',email=u,visible=true}={}){
   insertBefore(node){overview=node;},
  };
  const page={classList:{contains:k=>k==='active'}};
- const date={value:'2026-11-05'},start={value:'2026-10-30'},manager={value:'all'};
+ const date={value:dayKey||'2026-11-05'},start={value:dayKey||'2026-10-30'},manager={value:'all'};
  const reviewInputs={
   'g360-review-action':{value:'technical_verified'},
   'g360-review-comment':{value:'Проверил: подтверждённый техперерыв у маршрута.'},
@@ -51,25 +51,52 @@ function fixture({role='boss',email=u,visible=true}={}){
     setAttribute(){},querySelector(){return null;}};},
   addEventListener(k,fn){(handlers[k]??=[]).push(fn)},
  };
- const w={currentProfile:{role,email},confirm:()=>true,RESANTA_GPS_DIRECTOR_REPORT_V236427:{
+ const w={currentProfile:{role,email,id:'director-fixture'},confirm:()=>true,RESANTA_GPS_DIRECTOR_REPORT_V236427:{
   async loadDetails(){},downloadExcel(){}},db:{
   rpc:async(name,args)=>{calls.push({name,args});
+   if(name==='crm_gps_director_day_rows_v1')return dayRead(args.p_day);
    if(name==='gps_director360_evidence_v20261109')return{data:d,error:null};
    if(name==='gps_director360_decisions_v20261109')return{data:{states:{}},error:null};
    if(name==='gps_director360_stop_decide_v20261105')return{data:{ok:true,action:'technical_verified'},error:null};
    throw new Error('Unexpected RPC '+name)}
  }};
- vm.runInNewContext(src,{document:doc,window:w,console,Date,Intl,Math,Number,Set,Map,
-   setTimeout(fn){fn()}},{filename:'181-gps-director360-v1.js'});
+ vm.runInNewContext(src,{document:doc,window:w,console,Date,Intl,Math,Number,Set,Map,AbortController,
+   clearTimeout(){},setTimeout(fn,ms){if(ms<10000)fn()}},{filename:'181-gps-director360-v1.js'});
  function click(selector,dataset){
   const target={dataset:dataset||{},closest(q){return q==='#gps360-director-v1'?overview:
    q===selector?target:null}};
   for(const f of handlers.click||[])f({target});
  }
- return{api:w.RESANTA_GPS_DIRECTOR360_V1,doc,calls,w,click,
+ const chooseDay=value=>handlers.change.forEach(fn=>fn({target:{value,matches:s=>s==='[data-g360-day]'}}));
+ return{api:w.RESANTA_GPS_DIRECTOR360_V1,doc,calls,w,click,chooseDay,
   html:()=>overview?.innerHTML||'',hasPanel:()=>!!overview};
 }
 const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();await new Promise(resolve=>setImmediate(resolve))};
+const sampleDay=day=>({data:{uid:'director-fixture',day,as_of:day+'T11:00:00Z',rows:[
+ {manager:'Первый',sessions:[{id:'sample-session',start:day+'T05:30:00Z'}],started:day+'T05:30:00Z',arrival:day+'T06:08:00Z',
+  last_fix:day+'T09:00:00Z',planned:4,covered:2,long_stop:true},
+ {manager:'Второй',sessions:[],planned:2,covered:0}
+]}});
+test('one day uses one scoped read and shows Minsk observations, coverage and exact map links, including a plan without GPS',async()=>{
+ const f=fixture({dayKey:'2026-10-29',dayRead:sampleDay});await f.api.open();
+ assert.deepEqual(f.calls.map(x=>x.name),['crm_gps_director_day_rows_v1']);
+ const html=f.html();
+ assert.equal((html.match(/<tr data-day-row/g)||[]).length,2);
+ for(const part of ['08:30','09:08','12:00','2 из 4','0 из 2','Разобрать стоянку свыше 30 мин','Нет GPS-сеанса','workday=sample-session',
+  '#day=2026-10-29&amp;worker='+encodeURIComponent('Второй')])assert.ok(html.includes(part),part);
+});
+test('switching date clears old rows, ignores a late reply and offers a retry after failure',async()=>{
+ let resolveOld;
+ const f=fixture({dayKey:'2026-10-28',dayRead:day=>day==='2026-10-28'?new Promise(r=>resolveOld=r):day==='2026-10-30'?{error:{}}:sampleDay(day)});
+ const old=f.api.open();f.chooseDay('2026-10-29');await flush();resolveOld(sampleDay('2026-10-28'));await old;
+ assert.match(f.html(),/#day=2026-10-29/);assert.doesNotMatch(f.html(),/#day=2026-10-28/);
+ f.chooseDay('2026-10-30');await flush();
+ assert.match(f.html(),/Не удалось загрузить/);assert.doesNotMatch(f.html(),/<tr data-day-row/);
+});
+test('day response is discarded on an identity mismatch',async()=>{
+ const f=fixture({dayKey:'2026-10-29',dayRead:day=>({data:{...sampleDay(day).data,uid:'other'}})});
+ await f.api.open();assert.doesNotMatch(f.html(),/<tr data-day-row/);
+});
 test('GPS 360 parses; route screen remains fallback and cache-busted in index',()=>{
  assert.doesNotThrow(()=>new vm.Script(src));
  const old=read('assets/124-gps-director-report-v236427.js');

@@ -236,13 +236,14 @@ function render(){
  if(!S.month)S.month=selectedMonth();
  const el=root();if(!el)return;
  const s=snapshot(),now=monthName(S.month),selected=S.manager;
+ const previousHistory=el.querySelector('[data-rd-monthly]');
  const managers=scopeManagers(),options='<option value="all">Все менеджеры</option>'+managers.map(m=>'<option value="'+h(m)+'"'+(m===selected?' selected':'')+'>'+h(m)+'</option>').join('');
  const status=!s.scoped.length?'Нет проекта':s.pending?'Требует проверки':'Утверждено';
  const activeCount=s.active.length;
  el.innerHTML=
  '<div class="rd-top"><div><h3>Маршрут на месяц</h3>'+(S.editor?'<button data-action="close-editor">← К календарю</button>':'')+'</div>'+
  '<div class="rd-filters"><details class="rd-manager-picker"><summary aria-label="Выбрать менеджера">'+h(selected==='all'?'Все менеджеры':selected)+'</summary><div class="rd-picker-menu"><input type="search" data-manager-search placeholder="Найти по фамилии" aria-label="Поиск менеджера"><select size="5" class="rd-select" aria-label="Менеджер" data-change="manager">'+options+'</select></div></details><label>Месяц <input class="rd-select" type="month" data-change="month" value="'+h(S.month)+'"></label></div></div>'+
- '<div data-rd-fact-coverage></div>'+
+ '<details data-rd-monthly><summary>Покрытие ТТ по месяцам · с августа 2026</summary><div data-rd-month-list></div></details><div data-rd-fact-coverage></div>'+
  '<div class="rd-grid">'+
  metric('','Покрытие клиентов · план',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · в маршруте / на прозвоне',false,'missing')+
  metric('','Пустые дни',String(s.empty),'Будни без визитов и офиса',false,'empty')+
@@ -265,6 +266,16 @@ function render(){
  '</div></details></div>'+
  '<section class="rd-panel"><div class="rd-actions"><button type="button" data-action="absences">Отсутствия и замещения</button></div></section>';
  p.classList.add('rd360');p.classList.toggle('rd360-editor',S.editor);p.classList.toggle('rd360-audit',S.audit);
+ const newHistory=el.querySelector('[data-rd-monthly]');
+ if(newHistory){
+  if(previousHistory?.dataset.scope===selected+'|'+S.month.slice(0,4)){newHistory.replaceWith(previousHistory);}
+  else{
+   newHistory.dataset.scope=selected+'|'+S.month.slice(0,4);
+   const year=S.month.slice(0,4);
+   const show=()=>{if(newHistory.open)w.crmMonthlyRouteCoverage?.attach(newHistory.querySelector('[data-rd-month-list]'),selected,year);};
+   newHistory.addEventListener('toggle',show);if(previousHistory?.open)newHistory.open=true;
+  }
+ }
  w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-rd-fact-coverage]'),{from:s.r.from,to:s.r.to,manager:selected},{onData:fact=>{
   if(S.manager!==selected||S.month!==s.r.from.slice(0,7))return;
   for(const button of el.querySelectorAll('.rd-day[data-date]')){

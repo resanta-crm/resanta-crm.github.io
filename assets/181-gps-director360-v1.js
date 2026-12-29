@@ -4,6 +4,9 @@
 if(w.RESANTA_GPS_DIRECTOR360_V1)return;
 const VERSION='2026.11.09-gps360-filter-speed-v4',ID='gps360-director-v1',CSS='gps360-director-style-v1';
 const MANAGERS=['Ачинович','Руднев','Шкуран'];
+let mode,selectedDay,dayResult=null,dayRequest=null,dayError='',nextRefresh;
+const minskClock=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Minsk'});
+const at=value=>value?minskClock.format(new Date(value)):'—';
 let filters=null,data=null,busy=false,detailMode='closed',detailManager='all',visitScope='new',stopScope='open',caseStates={},editingStop='',notice='',lastKey='',reloadPending=false,refreshTimer=0;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>(Number(v)||0).toLocaleString('ru-RU',{maximumFractionDigits:1});
@@ -62,6 +65,8 @@ function css(){
  '#gps360-director-v1 th,#gps360-director-v1 td{text-align:left;padding:10px 8px;border-bottom:1px solid #e7edf5}',
  '#gps360-director-v1 th{font-size:11px;color:#73839a}',
  '#gps360-director-v1 .g-scroll{overflow-x:auto}#gps360-director-v1 .g-scroll table{min-width:575px}',
+ '#gps360-director-v1 .g-day-table{font-variant-numeric:tabular-nums}#gps360-director-v1 .g-day-table tr[data-day-row]{cursor:pointer}#gps360-director-v1 .g-day-table tr[data-day-row]:hover,#gps360-director-v1 .g-day-table tr:focus-within{background:var(--bg,#f4f7fb)}',
+ '#gps360-director-v1 .g-day-table a{color:var(--a,#185fa5);font-weight:750}#gps360-director-v1 .g-day-table small{display:block;color:var(--sub,#53657a);margin-top:4px}#gps360-director-v1 .g-day-table td:last-child{max-width:250px;line-height:1.55}',
  '#gps360-director-v1 .g-warn{padding:10px 12px;background:var(--card,#fff)aee;border:1px solid #edce99;border-radius:9px;color:#825922;font-size:11px;line-height:1.5;margin-bottom:12px}',
  '#gps360-director-v1 .g-detail{background:#f9fcff;border:1px solid #c9dced;border-radius:9px;padding:12px;margin-top:10px}',
  '#gps360-director-v1 .g-detail[hidden]{display:none}',
@@ -80,6 +85,9 @@ function mount(){
  if(!allowed())return null;const p=panel();if(!p)return null;
  let el=root();if(el)return el;
  css();filters=filters||base();
+ selectedDay=selectedDay||today();
+ mode=mode||(filters.from===filters.to||filters.to===today()?'day':'period');
+ if(filters.from===filters.to)selectedDay=filters.to;
  const nav=p.querySelector('.gps-director-jump');if(nav)nav.style.display='none';
  const legacy=d.createElement('div');legacy.id='gps360-legacy-v1';legacy.style.display='none';
  if(nav){while(nav.nextSibling)legacy.appendChild(nav.nextSibling)}
@@ -151,8 +159,82 @@ function stopDetails(payload){
    '<button type="button" class="g-primary" data-g360-save="'+esc(id)+'">Сохранить решение</button></div>':'')+'</div>';
  }).join(''):'<p class="g-muted">В выбранном статусе стоянок нет.</p>');
 }
+function viewSwitch(){
+ return '<div class="g-nav" role="group" aria-label="Вид сводки">'+[['day','День'],['period','Период'],['months','По месяцам']].map(([key,title])=>
+  '<button type="button" data-g360-mode="'+key+'" aria-pressed="'+(mode===key)+'">'+title+'</button>').join('')+'</div>';
+}
+function dayChecks(row,dayKey,asOf){
+ const notes=[],current=dayKey===today(),live=current&&row.active;
+ if(!row.sessions.length){
+  if(row.planned>0||row.covered>0)notes.push('Нет GPS-сеанса');
+ }else if(!row.last_fix){
+  notes.push(live&&Date.parse(asOf)-Date.parse(row.started)<=300000?'Ожидаем первую GPS-отметку':'Нет GPS-отметок');
+ }else if(live&&Date.parse(asOf)-Date.parse(row.last_fix)>300000)notes.push('Проверить передачу GPS');
+ if(row.check_visits)notes.push('Сверить GPS визитов');
+ if(row.covered>0&&!row.arrival)notes.push('Уточнить время первой ТТ');
+ if(row.long_stop)notes.push('Разобрать стоянку свыше 30 мин');
+ if(!live&&(!current||row.sessions.length)&&row.planned>row.covered)notes.push('Сверить оставшиеся ТТ · '+(row.planned-row.covered));
+ if(row.sessions.length>1)notes.push('Несколько GPS-сеансов');
+ if(notes.length)return notes;
+ return [!row.sessions.length&&!row.planned?'Нет данных о маршруте':live?'День продолжается':'Нет отмеченных вопросов'];
+}
+function mapHref(date,manager,session){
+ const base='./assets/gps-viewer-v2360.html?v=day10';
+ return session?base+'&amp;workday='+encodeURIComponent(session.id):base+'#day='+encodeURIComponent(date)+'&amp;worker='+encodeURIComponent(manager);
+}
+function dayRows(result){
+ return result.rows.map(row=>{
+  const sessions=row.sessions,href=mapHref(result.day,row.manager,sessions[0]);
+  const segments=sessions.length>1?'<small>Сеансы · '+sessions.map(s=>'<a href="'+mapHref(result.day,row.manager,s)+'" target="_blank" rel="noopener noreferrer">'+at(s.start)+'</a>').join(' · ')+'</small>':'';
+  return '<tr data-day-row><td><a data-day-map-link href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="'+
+   esc('Открыть карту · '+row.manager+' · '+result.day)+'">'+esc(row.manager)+'</a>'+segments+'</td><td>'+at(row.started)+'</td><td>'+
+   at(row.arrival)+'</td><td>'+(row.planned==null?'Нет данных':row.planned?num(row.covered)+' из '+num(row.planned):'Нет плана')+'</td><td>'+
+   at(row.last_fix)+'</td><td>'+dayChecks(row,result.day,result.as_of).map(esc).join('<br>')+'</td></tr>';
+ }).join('');
+}
+function renderDay(el){
+ const result=dayResult&&dayResult.uid===profile()?.id&&dayResult.day===selectedDay?dayResult:null;
+ el.innerHTML='<div class="g-header"><h2>Сводка руководителя</h2><div class="g-controls"><label>Дата<input data-g360-day type="date" value="'+esc(selectedDay)+'" max="'+today()+'"></label>'+
+  '<button type="button" data-g360-load '+(dayRequest?'disabled':'')+'>'+(dayRequest?'Обновляем…':'Обновить')+'</button></div></div>'+viewSwitch()+
+  (dayError?'<p role="alert" class="g-warn">'+esc(dayError)+'</p>':'')+
+  (!result?(dayError?'':'<p role="status">Загружаем сводку за день…</p>'):
+   '<section class="g-box"><h3>Менеджеры за '+day(result.day)+'</h3><div class="g-scroll"><table class="g-day-table"><thead><tr>'+
+   ['Менеджер','Начало GPS-сеанса','У первой плановой ТТ','Посещено из плана','Последняя GPS','Что проверить'].map(h=>'<th scope="col">'+h+'</th>').join('')+
+   '</tr></thead><tbody>'+dayRows(result)+'</tbody></table></div><p class="g-muted">'+
+   (result.rows.length?'Время по Минску. Прочерк означает, что время не подтверждено.':'Нет доступных менеджеров.')+' Обновлено в '+at(result.as_of)+'.</p></section>');
+}
+async function loadDay(force){
+ const date=selectedDay,actor=profile()?.id;
+ if(!actor)return false;
+ if(dayRequest?.day===date&&dayRequest.actor===actor)return;
+ dayRequest?.controller.abort();clearTimeout(nextRefresh);
+ const fresh=dayResult?.day===date&&dayResult.uid===actor&&Date.now()-dayResult.loadedAt<60000;
+ if(!force&&fresh&&!dayError){dayRequest=null;render();scheduleDayRefresh();return true;}
+ const request={day:date,actor,controller:new AbortController()};
+ dayRequest=request;dayError='';render();
+ const timeout=setTimeout(()=>request.controller.abort(),15000);
+ try{
+  let call=dbx().rpc('crm_gps_director_day_rows_v1',{p_day:date});
+  if(typeof call.abortSignal==='function')call=call.abortSignal(request.controller.signal);
+  const {data:result,error}=await call;
+  if(error||result?.uid!==actor||result?.day!==date||!Array.isArray(result.rows))throw Error('response');
+  if(dayRequest===request&&profile()?.id===actor&&allowed())dayResult={...result,loadedAt:Date.now()};
+ }catch{if(dayRequest===request){dayResult=null;dayError='Не удалось загрузить сводку. Нажмите «Обновить».';}}
+ finally{clearTimeout(timeout);if(dayRequest===request){dayRequest=null;if(mode==='day'&&allowed()){render();scheduleDayRefresh();}}}
+}
+function scheduleDayRefresh(){
+ clearTimeout(nextRefresh);
+ if(mode==='day'&&selectedDay===today())nextRefresh=setTimeout(()=>{
+  if(mode==='day'&&isActive()&&!d.hidden)loadDay(true);
+ },60000);
+}
 function render(){
  const el=mount();if(!el)return false;const dayReview=el.querySelector('[data-g360-day-review]');const f=filters,k=data?.kpi||{};const diagnosticsOpen=el.querySelector('[data-g360-diagnostics]')?.open===true;
+ if(mode==='day'){renderDay(el);return true;}
+ if(mode==='months'){
+  if(!el.querySelector('[data-g360-monthly]'))el.innerHTML='<h2>Сводка руководителя</h2>'+viewSwitch()+'<div data-g360-monthly></div>';
+  w.crmMonthlyRouteCoverage.attach(el.querySelector('[data-g360-monthly]'));return true;
+ }
  const managers=data?.managers||[];
  const options='<option value="all">Все менеджеры</option>'+MANAGERS.map(x=>
   '<option value="'+esc(x)+'" '+(f.manager===x?'selected':'')+'>'+esc(x)+'</option>').join('');
@@ -162,7 +244,7 @@ function render(){
  '<label>Менеджер<select data-g360-filter="manager">'+options+'</select></label>'+
  '<button type="button" class="g-primary" data-g360-load '+(busy?'disabled':'')+'>'+(busy?'Загружаю…':'Показать')+'</button>'+
  '<button type="button" data-g360-export>Excel</button></div></div>'+
- '<div class="g-nav"><button type="button" data-g360-details="visits">Спорные ТТ</button>'+
+ viewSwitch()+'<div class="g-nav"><button type="button" data-g360-details="visits">Спорные ТТ</button>'+
  '<button type="button" data-g360-details="stops">История стоянок и решений</button>'+
  (data&&w.RESANTA_GPS_DAY_REVIEW_V1?'<button type="button" data-g360-show-days="all">Рабочие дни</button>'+
   '<button type="button" data-g360-show-days="early">Ранние завершения</button>':'')+'</div>';
@@ -200,6 +282,8 @@ function render(){
 }
 async function load(force=false){
  if(!allowed()||!mount()||!isActive())return false;
+ if(mode==='day')return loadDay(force);
+ if(mode==='months')return render();
  if(busy){reloadPending=true;return false;}
  const f={...filters},key=f.from+'|'+f.to+'|'+f.manager;
  if(!force&&data&&lastKey===key){render();return true}
@@ -260,6 +344,16 @@ async function saveStop(id){
 d.addEventListener('click',e=>{
  if(!allowed()||!e.target.closest?.('#'+ID))return;
  const t=e.target;
+ const choice=t.closest('[data-g360-mode]');
+ if(choice){
+  const next=choice.dataset.g360Mode;
+  if(next!==mode&&['day','period','months'].includes(next)){
+   mode=next;dayRequest?.controller.abort();dayRequest=null;clearTimeout(nextRefresh);render();open(false);
+  }
+  return;
+ }
+ const row=t.closest('[data-day-row]');
+ if(row&&!t.closest('a')){row.querySelector('[data-day-map-link]')?.click();return;}
  if(t.closest('[data-g360-load]')){clearTimeout(refreshTimer);load(true);return}
  if(t.closest('[data-g360-export]')){sync();w.RESANTA_GPS_DIRECTOR_REPORT_V236427?.downloadExcel?.();return}
  const man=t.closest('[data-g360-manager]');if(man){showDetails('visits',man.dataset.g360Manager);return}
@@ -284,6 +378,12 @@ d.addEventListener('click',e=>{
  }
 },true);
 d.addEventListener('change',e=>{
+ if(e.target.matches?.('[data-g360-day]')&&allowed()&&mode==='day'){
+  const date=e.target.value;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&date<=today()){selectedDay=date;open(true);}
+  else render();
+  return;
+ }
  const t=e.target.closest?.('[data-g360-filter]');
  if(!t||!filters||!allowed())return;
  const field=t.dataset.g360Filter;
@@ -295,6 +395,7 @@ d.addEventListener('change',e=>{
  refreshTimer=setTimeout(()=>{if(isActive())load(false)},160);
 },true);
 function install(){if(!allowed())return;mount();if(isActive())open(false)}
+d.addEventListener('visibilitychange',()=>{if(mode==='day'&&!d.hidden&&isActive())open(false)});
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',install,{once:true});else install();
 d.addEventListener('click',e=>{if(e.target.closest?.('#gps-tab-director-v236427,#bn-gps-control'))setTimeout(install,170)},true);
 d.addEventListener('resanta-gps-decision-updated',()=>{if(allowed()&&isActive()){lastKey='';load(true)}},true);

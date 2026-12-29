@@ -1,0 +1,15 @@
+.mc { color:var(--text,#1d3046); background:var(--card,#fff); padding:14px; border:1px solid var(--border,#d9e3ed); border-radius:12px; }
+.mc :is(h3,h4) { margin:0; }
+.mc-controls { display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-block:8px; }
+.mc :is(button,input,select) { font:inherit; border:1px solid var(--border,#d9e3ed); border-radius:6px; padding:6px 9px; color:inherit; background:var(--card,#fff); }
+.mc button,.mc a { color:var(--a,#185fa5); cursor:pointer; }
+.mc-scroll,.mc-list { overflow:auto; }
+.mc-list { max-height:380px; }
+.mc table { width:100%; min-width:540px; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+.mc :is(th,td) { text-align:left; padding:8px 7px; border-bottom:1px solid var(--border,#d9e3ed); }
+.mc th { color:var(--sub,#53657a); }
+.mc small,.mc .rfc-sub { display:block; font-size:12px; line-height:1.45; color:var(--sub,#53657a); }
+.mc-detail { margin-top:16px; }
+.mc-detail h4,.mc button[data-mc-month] { text-transform:capitalize; }
+details[data-rd-monthly] { margin:10px 0; }
+details[data-rd-monthly]>summary { cursor:pointer; font-weight:700; color:var(--a,#185fa5); padding:9px 0; }
