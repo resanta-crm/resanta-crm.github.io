@@ -38,11 +38,15 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
     if (!['published','update','withdraw'].includes(item.stage) || !/^[1-9]\d{0,19}$/.test(item.listing_id || '')) return '';
     return '<a class="kufar-live-link" href="https://www.kufar.by/item/'+item.listing_id+'" target="_blank" rel="noopener noreferrer">Открыть объявление на Kufar</a>';
   }
+  function createLink(item) {
+    if(item.stage!=='ready' || !canExport(item))return '';
+    return '<a class="md-btn kufar-create" href="https://www.kufar.by/ain/create" target="_blank" rel="noopener noreferrer">Вывести на Kufar <small>Открыть форму подачи</small></a>';
+  }
   function help(extra='') {
     const title='Размещение на Kufar';
     const content='<p>CRM автоматически подбирает экземпляры с фото. Для предпросмотра нужны утверждённая цена и описание состояния.</p>'+
       '<p>Профиль Евгения — личный. Автоподача товаров филиала выключена. Kufar принимает объявления компании через коммерческий профиль. <a href="https://helpcenter.kufar.by/knowledge_base/item/275461" target="_blank" rel="noopener noreferrer">Правила Kufar</a></p>'+
-      '<p>Кнопка «Вывести на Kufar» скачивает комплект с обложкой, фото и описанием. Для связи с Евгением выбран чат. Ссылка ведёт на конкретное опубликованное объявление.</p>'+extra;
+      '<p>«Вывести на Kufar» открывает новую форму площадки. Цену, описание, фотографии и способ связи нужно указать в форме. У размещённого изделия ссылка открывает его объявление.</p>'+extra;
     if (typeof window.crmWorkspaceHelp==='function') return window.crmWorkspaceHelp(title,content,{floating:true});
     return '<details class="crm-workspace-help"><summary aria-label="'+title+'">✦</summary><div class="crm-workspace-help-body">'+content+'</div></details>';
   }
@@ -92,13 +96,13 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
     const preview=!item.issue ? '<details class="kufar-preview"'+(showPreview?' open':'')+'><summary>Предпросмотр объявления</summary>'+
       '<p><b>'+esc(item.title)+'</b> · '+esc(price(item))+'</p><p class="kufar-description">'+esc(item.description)+'</p><p>Гарантия · '+esc(warranty)+'</p><div class="kufar-pictures">'+coverSlot+pictures+'</div>'+
       (visiblePhotos.length<item.photo_count?'<p role="status">Загружено фото '+visiblePhotos.length+' из '+item.photo_count+'. '+button('Повторить загрузку','photos')+'</p>':'')+
-      button('Скопировать описание','copy')+'<span data-copied role="status"></span></details>' : '';
+      (canExport(item)?button('Скачать комплект','export'):'')+button('Скопировать описание','copy')+'<span data-copied role="status"></span></details>' : '';
     const liveLink=listingLink(item);
     const removal=result.owner && liveLink ? '<p>Когда площадка снимет объявление, можно отметить это в CRM.</p>'+button('Отметить снятие','removed') : '';
     root.innerHTML='<section class="md-box kufar-pane"><div class="crm-workspace-heading"><h4>Kufar</h4>'+help(removal)+'</div>'+
       '<strong>'+esc(labels[item.stage])+'</strong>'+(item.issue?'<p>'+esc(item.issue)+'</p>':'')+
       (liveLink?'<p>'+liveLink+'</p>':'<p class="kufar-note">Публичная ссылка появится после подтверждения объявления.</p>')+
-      (canExport(item)?button('Вывести на Kufar · скачать комплект','export'):'')+preview+'<p class="kufar-error" role="alert"></p></section>';
+      createLink(item)+preview+'<p class="kufar-error" role="alert"></p></section>';
     let pending;
     const prepare=()=>pending ||= materials(item.id,item,data).catch(e=>{pending=null;throw e;});
     const details=root.querySelector('.kufar-preview');
@@ -167,16 +171,9 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
           const link=listingLink(i);
           return '<div class="kufar-row"><button type="button" class="kufar-item" data-item="'+esc(i.id)+'"><span><strong>'+esc(i.title)+'</strong><small>'+
             esc(i.article)+' · '+esc(i.instance_code)+' · Фото '+i.photo_count+' · '+esc(labels[i.stage])+'</small></span><b>'+esc(price(i))+
-            '</b></button>'+(canExport(i)?'<button type="button" class="md-btn kufar-export" data-export="'+esc(i.id)+'">Вывести на Kufar <small>Скачать комплект</small></button><span class="kufar-progress" role="status"></span>':'')+(link?'<div>'+link+'</div>':'')+'</div>';
+            '</b></button>'+createLink(i)+(link?'<div>'+link+'</div>':'')+'</div>';
         }).join(''):'По этому запросу изделий нет.';
         list.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{dlg.close();openItem(b.dataset.item,{kufarPreview:true});});
-        for(const b of list.querySelectorAll('[data-export]')) b.onclick=async()=>{
-          const status=b.nextElementSibling;
-          b.disabled=true;status.textContent='Готовлю комплект…';
-          try{await download(await materials(b.dataset.export));status.textContent='Комплект передан на скачивание';}
-          catch(e){status.textContent=errorText(e);}
-          finally{b.disabled=false;}
-        };
         pages.hidden=result.total<=pageSize;
         prev.disabled=offset===0;next.disabled=offset+pageSize>=result.total;
         pages.querySelector('[data-page]').textContent=(offset+1)+'–'+(offset+result.items.length)+' из '+result.total;
