@@ -31,11 +31,13 @@ test('feed lookup is authenticated, valid empty exports withdraw inventory, erro
     assert.equal(url,origin+'/rest/v1/rpc/markdown_kufar_export_v1');
     assert.equal(options.headers.Authorization,'Bearer test-service-value');
     assert.deepEqual(JSON.parse(options.body),{p_key:feedId});
-    return response({phone:'+375290000000',items:[]});
+    return response({items:[]});
   });
   const result = await run(new Request(feedUrl));
   assert.equal(result.status,200);
-  assert.match(await result.text(),/<records><\/records>/);
+  const xml = await result.text();
+  assert.match(xml,/<records><\/records>/);
+  assert.doesNotMatch(xml,/<phone>|<record>/);
   assert.equal(await (await run(new Request(feedUrl,{method:'HEAD'}))).text(),'');
   assert.equal((await handler(async()=>response(null))(new Request(feedUrl))).status,404);
   assert.equal((await handler(async()=>new Response('',{status:500}))(new Request(feedUrl))).status,503);

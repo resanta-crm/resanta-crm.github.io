@@ -1,15 +1,20 @@
-// UI for the Vitebsk markdown pilot. All permissions and export rules are checked on the server.
-export function kufarUi({rpc, openItem, money, esc, serviceUrl}) {
-  const states = {
-    draft:'Черновик', awaiting_tariff:'В очереди · ждёт согласования тарифа',
-    queued:'Передано в выгрузку · ждём отчёта Kufar', published:'Опубликовано на Kufar',
-    rejected:'Kufar отклонил объявление', blocked:'Требует внимания'
+// An inventory row represents one physical unit with customer-facing photographs.
+export function kufarUi({rpc, openItem, money, esc}) {
+  const labels = {
+    ready:'Готово к подаче', incomplete:'Дополнить карточку', published:'Опубликовано',
+    update:'Обновить на Kufar', withdraw:'Снять с Kufar'
   };
-  const load = () => rpc('markdown_kufar_pilot_v1');
-  const message = error => error?.message || String(error);
-  const localDate = value => String(value).split('-').reverse().join('.');
-  function btn(label, action, primary = false) {
-    return '<button type="button" class="md-btn' + (primary ? ' primary' : '') + '" data-k="' + action + '">' + label + '</button>';
+  const pageSize = 30;
+  const load = (args = {}) => rpc('markdown_kufar_inventory_v2',args);
+  const errorText = e => e?.message || String(e);
+  const price = item => item.price == null ? 'Цена на согласовании' : money(item.price);
+  const linkFor = item => 'https://www.kufar.by/item/' + encodeURIComponent(item.listing_id);
+  const instructions = '<p>Товар филиала · контакт Евгений · только сообщения в чате Kufar.</p>';
+  const marketHelp = '<details><summary>Как подать объявление</summary><p>Для товаров филиала нужен профиль компании. В форме Kufar выберите «Только сообщения» и «Без увеличения просмотров». Если площадка покажет стоимость размещения, согласуйте её с Александром до подачи.</p>' +
+    '<p>Стандартная автовыгрузка Kufar включает телефон продавца в описание. Для этого раздела она отключена.</p>' +
+    '<a href="https://helpcenter.kufar.by/knowledge_base/item/275461" target="_blank" rel="noopener noreferrer">Правила Kufar</a></details>';
+  function button(label, action) {
+    return '<button type="button" class="md-btn" data-k="' + action + '">' + label + '</button>';
   }
   function bind(root, action, fn) {
     const b = root.querySelector('[data-k="' + action + '"]');
@@ -17,119 +22,117 @@ export function kufarUi({rpc, openItem, money, esc, serviceUrl}) {
     b.onclick = async () => {
       b.disabled = true;
       const error = root.querySelector('[role="alert"]');
-      if (error) error.textContent = '';
+      if (error) error.textContent='';
       try { await fn(); }
-      catch (e) { if (error) error.textContent = message(e); }
-      finally { b.disabled = false; }
+      catch(e) { if (error?.isConnected) error.textContent = errorText(e); }
+      finally { b.disabled=false; }
     };
   }
-  function chooseStatus() {
-    return '<option value="published">Опубликовано</option><option value="rejected">Отклонено</option>';
-  }
-  const alertBox = '<p role="alert" class="kufar-error"></p>';
-
-  async function mount(root, data) {
+  async function mount(root,data) {
     if (!root?.isConnected) return;
-    let pilot;
-    try { pilot = await load(); }
-    catch (e) {
+    let result;
+    try { result=await load({p_item:data.item.id}); }
+    catch(e) {
       if (!root.isConnected) return;
-      root.innerHTML = '<div class="md-box"><b>Kufar</b><p role="alert"></p>' + btn('Повторить', 'retry') + '</div>';
-      root.querySelector('[role="alert"]').textContent = message(e);
-      bind(root,'retry',() => mount(root,data));
+      root.innerHTML='<section class="md-box"><b>Kufar</b><p role="alert"></p>'+button('Повторить','retry')+'</section>';
+      root.querySelector('[role="alert"]').textContent=errorText(e);
+      bind(root,'retry',()=>mount(root,data));
       return;
     }
     if (!root.isConnected) return;
-    const item = pilot.items.find(row => row.id === data.item.id);
-    data.kufar = item;
-    if (!item) { root.replaceChildren(); return; }
-    const changed = item.issue === 'Проверьте состояние по обновлённому описанию';
-    const photoMap = new Map((data.previewPhotos || []).map(p => [p.id, p]));
-    const pictures = item.photos.map(id => photoMap.get(id)).filter(p => p?.signed_url)
-      .map(p => '<img loading="lazy" src="' + esc(p.signed_url) + '" alt="' +
-        esc(({overall:'Общий вид', defect:'Дефект', box:'Упаковка'})[p.photo_type]) + '">').join('');
-    root.innerHTML = '<section class="md-box kufar-pane"><h4>Kufar · Витебск</h4><strong>' +
-      esc(states[item.state]) + '</strong>' + (item.issue ? '<p>' + esc(item.issue) + '</p>' : '') +
-      '<details><summary>Предпросмотр объявления</summary><p><b>' + esc(item.title) + '</b> · ' +
-      money(item.price) + '</p><p>' + (item.condition === 2 ? 'Новое' : 'Б/у') + '</p><p class="kufar-description">' +
-      esc(item.description) + '</p><div class="kufar-pictures">' + pictures + '</div></details>' +
-      (changed ? '<label>Уточните состояние<select name="condition"><option value="">Выбрать</option><option value="1">Б/у</option><option value="2">Новое</option></select></label>' : '') +
-      (item.state === 'published' ? '<p><a target="_blank" rel="noopener noreferrer" href="' + esc(item.report) + '">Открыть на Kufar</a></p>' : '') +
-      (item.state === 'rejected' ? '<p>' + esc(item.report) + '</p>' : '') +
-      '<div class="md-actions">' + ((!item.queued || changed || item.state === 'rejected') && (!item.issue || changed) ? btn('Отправить на Kufar','send',true) : '') +
-      (item.queued ? btn('Убрать из выгрузки','withdraw') : '') + '</div>' +
-      (pilot.owner && pilot.enabled && item.queued && !item.issue ? '<details><summary>Зафиксировать ответ Kufar</summary><label>Результат по отчёту партнёрского кабинета<select name="state">' + chooseStatus() +
-        '</select></label><label>Ссылка на объявление или причина отклонения<input name="note" maxlength="500"></label>' + btn('Сохранить результат','report') + '</details>' : '') + alertBox + '</section>';
-    async function queue(send) {
-      const field = root.querySelector('[name="condition"]');
-      if (send && field && !field.value) throw Error('Выберите состояние по описанию экземпляра');
-      await rpc('markdown_kufar_queue_v1',{p_item:item.id,p_send:send,p_revision:item.revision,p_condition:send && field ? Number(field.value) : null});
-      await mount(root,data);
-    }
-    bind(root,'send',() => queue(true));
-    bind(root,'withdraw',() => queue(false));
-    bind(root,'report',async () => {
-      await rpc('markdown_kufar_report_v1',{p_item:item.id,p_revision:item.revision,
-        p_state:root.querySelector('[name="state"]').value,p_note:root.querySelector('[name="note"]').value.trim()});
+    const item=result.items[0];
+    data.kufar=item;
+    if (!item) { root.replaceChildren();return; }
+    const images = new Map((data.previewPhotos||[]).map(p=>[p.id,p]));
+    const photoLabels={overall:'Общий вид',defect:'Дефект',box:'Упаковка'};
+    const visiblePhotos=item.photos.map(id=>images.get(id)).filter(p=>p?.signed_url);
+    const pictures=visiblePhotos.map((photo,index)=>{
+      const label=photoLabels[photo.photo_type]||'Фото экземпляра';
+      const download=new URL(photo.signed_url,document.baseURI);
+      const ext=/[.]png$/i.test(photo.storage_path||'')?'png':'jpg';
+      download.searchParams.set('download',item.instance_code+'-'+(index+1)+'.'+ext);
+      return '<figure><a href="'+esc(photo.signed_url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="'+esc(photo.signed_url)+
+        '" alt="'+esc(label)+'"></a><figcaption><a href="'+esc(download.href)+'" aria-label="Скачать фото · '+esc(label)+'">Скачать</a></figcaption></figure>';
+    }).join('');
+    const materialsReady=!item.issue && visiblePhotos.length>0;
+    const photoRetry=!item.issue && visiblePhotos.length<item.photo_count ?
+      '<p>Доступно фото · '+visiblePhotos.length+' из '+item.photo_count+' '+button('Загрузить ещё раз','photos')+'</p>' : '';
+    const preview=materialsReady ?
+      '<details><summary>Материалы объявления · фото '+visiblePhotos.length+'</summary><p><b>'+esc(item.title)+'</b> · '+
+      price(item)+'</p><p class="kufar-description">'+esc(item.description)+'</p><div class="kufar-pictures">'+pictures+
+      '</div>'+button('Скопировать описание','copy')+'<span data-copied role="status"></span></details>' : '';
+    const liveLink=item.listing_id ? '<p><a target="_blank" rel="noopener noreferrer" href="'+esc(linkFor(item))+'">Открыть объявление на Kufar</a></p>' : '';
+    const record = result.owner && materialsReady && item.stage!=='published' ?
+      '<details><summary>Зафиксировать публикацию</summary><form data-record><label>Ссылка на действующее объявление компании<input type="url" required name="url" placeholder="https://www.kufar.by/item/…" value="'+(item.listing_id?esc(linkFor(item)):'')+'"></label>'+
+      '<label class="kufar-check"><input type="checkbox" required>В объявлении выбран способ связи «Только сообщения»</label>'+
+      '<button class="md-btn" type="submit">Сохранить ссылку</button></form></details>' : '';
+    root.innerHTML='<section class="md-box kufar-pane"><h4>Kufar</h4><strong>'+esc(labels[item.stage])+'</strong>'+
+      (item.issue?'<p>'+esc(item.issue)+'</p>':'')+instructions+liveLink+photoRetry+preview+
+      (materialsReady && item.stage==='ready'?'<p><a href="https://www.kufar.by/ain/create" target="_blank" rel="noopener noreferrer">Открыть форму Kufar в профиле компании</a></p>'+marketHelp:'')+record+
+      (result.owner && item.listing_id ? '<details><summary>Снятие объявления</summary><p>Зафиксируйте снятие после того, как объявление исчезнет с площадки.</p>'+button('Подтвердить снятие','removed')+'</details>':'')+
+      '<p class="kufar-error" role="alert"></p></section>';
+    bind(root,'photos',()=>openItem(item.id));
+    bind(root,'copy',async()=>{
+      await navigator.clipboard.writeText(item.description||'');
+      root.querySelector('[data-copied]').textContent=' Скопировано';
+    });
+    const form=root.querySelector('[data-record]');
+    if(form) form.onsubmit=async ev=>{
+      ev.preventDefault();const submit=form.querySelector('button');submit.disabled=true;
+      try {
+        await rpc('markdown_kufar_record_v2',{p_item:item.id,p_revision:item.revision,p_url:form.elements.url.value.trim()});
+        await mount(root,data);
+      } catch(e) {root.querySelector('[role="alert"]').textContent=errorText(e);}
+      finally {submit.disabled=false;}
+    };
+    bind(root,'removed', async()=>{
+      await rpc('markdown_kufar_record_v2',{p_item:item.id,p_revision:item.revision,p_url:item.listing_id,p_removed:true});
       await mount(root,data);
     });
   }
 
   async function hub() {
-    let dialog = document.querySelector('#markdown-kufar-dialog');
-    if (!dialog) {
-      dialog = document.createElement('dialog');
-      dialog.id = 'markdown-kufar-dialog';
-      document.body.append(dialog);
-      dialog.addEventListener('close', () => dialog.replaceChildren());
+    let dlg=document.querySelector('#markdown-kufar-dialog');
+    if(!dlg){dlg=document.createElement('dialog');dlg.id='markdown-kufar-dialog';document.body.append(dlg);}
+    if(dlg.open) return;
+    dlg.innerHTML='<div class="kufar-head"><h2>Уценка на Kufar</h2>'+button('Закрыть','close')+'</div>'+instructions+
+      '<p>Экземпляры с фото попадают сюда автоматически. Для подачи нужны утверждённая цена и описание состояния.</p>'+
+      '<form class="kufar-filters"><label>Найти изделие<input type="search" name="query" placeholder="Название, артикул или код"></label>'+
+      '<label>Состояние<select name="filter"><option value="all">Все</option>'+Object.entries(labels).map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+
+      '</select></label><button class="md-btn" type="submit">Показать</button></form><p data-totals aria-live="polite"></p>'+
+      '<div class="kufar-list"></div><div class="kufar-pages">'+button('Назад','prev')+' <span data-page></span> '+button('Дальше','next')+'</div>'+
+      marketHelp+'<p class="kufar-error" role="alert"></p>';
+    dlg.showModal();
+    const form=dlg.querySelector('form'),list=dlg.querySelector('.kufar-list'),error=dlg.querySelector('[role="alert"]');
+    const pages=dlg.querySelector('.kufar-pages'),prev=pages.querySelector('[data-k="prev"]'),next=pages.querySelector('[data-k="next"]');
+    let offset=0,search='',filter='all',generation=0;
+    async function refresh() {
+      const current=++generation;
+      list.textContent='Загрузка…';error.textContent='';pages.hidden=true;
+      try{
+        const result=await load({p_search:search,p_filter:filter,p_offset:offset,p_limit:pageSize});
+        if(current!==generation || !list.isConnected || !dlg.open)return;
+        if(!result.items.length && offset>0){offset=Math.max(0,Math.floor(Math.max(result.total-1,0)/pageSize)*pageSize);return refresh();}
+        const n=result.counts;
+        dlg.querySelector('[data-totals]').textContent='Готовы к подаче · '+(n.ready||0)+'　На Kufar · '+(Number(n.published||0)+Number(n.update||0)+Number(n.withdraw||0))+
+          (n.incomplete?'　Дополнить · '+n.incomplete:'')+(n.update?'　Обновить · '+n.update:'')+(n.withdraw?'　Снять · '+n.withdraw:'');
+        list.innerHTML=result.items.length?result.items.map(i=>'<button type="button" class="kufar-row" data-item="'+esc(i.id)+'"><span><strong>'+
+          esc(i.title)+'</strong><small>'+esc(i.article)+' · '+esc(i.instance_code)+' · Фото '+i.photo_count+' · '+esc(labels[i.stage])+
+          '</small></span><b>'+price(i)+'</b></button>').join(''):'По этому запросу изделий нет.';
+        list.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{dlg.close();openItem(b.dataset.item);});
+        pages.hidden=result.total<=pageSize;
+        prev.disabled=offset===0;next.disabled=offset+pageSize>=result.total;
+        pages.querySelector('[data-page]').textContent=(offset+1)+'–'+(offset+result.items.length)+' из '+result.total;
+      }catch(e){if(current===generation&&list.isConnected){list.textContent='';error.textContent=errorText(e);}}
     }
-    if (!dialog.open) dialog.showModal();
-    dialog.innerHTML = '<div class="kufar-head"><h2>Пилот Kufar · Витебск</h2>' + btn('Закрыть','close') +
-      '</div><div class="kufar-list" aria-live="polite">Загрузка…</div>' + alertBox;
-    bind(dialog,'close',() => dialog.close());
-    const list = dialog.querySelector('.kufar-list');
-    let pilot;
-    try { pilot = await load(); }
-    catch (e) {
-      if (!list.isConnected) return;
-      list.textContent = message(e) + ' ';
-      list.insertAdjacentHTML('beforeend',btn('Повторить','retry'));
-      bind(dialog,'retry',hub);
-      return;
-    }
-    if (!list.isConnected) return;
-    list.innerHTML = '<p>' + (pilot.enabled ? 'Тариф согласован · ' + money(pilot.amount) + ' до ' + esc(localDate(pilot.until)) :
-      'Автовыгрузка ждёт согласования стоимости тарифа.') + '</p>' +
-      pilot.items.map(i => '<button class="kufar-row" type="button" data-item="' + esc(i.id) + '"><span><strong>' +
-        esc(i.title) + '</strong><small>' + esc(i.instance_code) + ' · ' + esc(states[i.state]) + '</small></span><b>' +
-        money(i.price) + '</b></button>').join('');
-    list.querySelectorAll('[data-item]').forEach(b => b.onclick = () => { dialog.close(); openItem(b.dataset.item); });
-    if (!pilot.owner) return;
-    if (pilot.feed_key && pilot.enabled) {
-      const url = new URL('/functions/v1/markdown-kufar/feed/' + pilot.feed_key + '.xml',serviceUrl()).href;
-      list.insertAdjacentHTML('beforeend','<details><summary>Ссылка для партнёрского кабинета Kufar</summary><label>Добавьте эту ссылку в настройках импорта Kufar<input readonly value="' +
-        esc(url) + '"></label></details>');
-    }
-    list.insertAdjacentHTML('beforeend','<details><summary>Согласовать стоимость тарифа</summary><form class="kufar-terms">' +
-      '<label>Тариф по предложению Kufar<input name="offer" maxlength="250" required></label>' +
-      '<label>Полная стоимость за период, BYN<input type="number" step="0.01" min="0" name="amount" required></label>' +
-      '<label>Согласовать по дату включительно<input type="date" name="until" required></label>' +
-      '<label>Телефон компании для объявлений<input type="tel" placeholder="+375…" name="phone" required></label>' +
-      '<button class="md-btn" type="submit">Согласовать условия</button></form></details>');
-    const form = list.querySelector('form');
-    form.onsubmit = async ev => {
-      ev.preventDefault();
-      const f = new FormData(form), total = Number(f.get('amount')), until = f.get('until'), offer = f.get('offer').trim();
-      if (!offer || !Number.isFinite(total) || !until) return;
-      if (!confirm('Согласовать «' + offer + '» за ' + money(total) + ' до ' + localDate(until) + ' и открыть выгрузку для Kufar?')) return;
-      const submit = form.querySelector('button');
-      submit.disabled = true;
-      try {
-        await rpc('markdown_kufar_approve_terms_v1',{p_offer:offer,p_total:total,p_until:until,p_phone:f.get('phone').trim()});
-        await hub();
-      } catch (e) { dialog.querySelector('[role="alert"]').textContent = message(e); }
-      finally { submit.disabled = false; }
-    };
+    function apply(){search=form.elements.query.value.trim();filter=form.elements.filter.value;offset=0;return refresh();}
+    form.onsubmit=e=>{e.preventDefault();apply();};form.elements.filter.onchange=apply;
+    prev.onclick=()=>{offset=Math.max(0,offset-pageSize);refresh();};next.onclick=()=>{offset+=pageSize;refresh();};
+    bind(dlg,'close',()=>dlg.close());
+    const onFocus=()=>{if(dlg.open)refresh();};
+    window.addEventListener('focus',onFocus);
+    dlg.onclose=()=>{++generation;window.removeEventListener('focus',onFocus);dlg.replaceChildren();};
+    await refresh();
   }
   return {hub,mount};
 }
