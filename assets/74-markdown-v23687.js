@@ -63,8 +63,8 @@ function canUseKufar() {
 }
 let kufarModule;
 function getKufar() {
- if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-verified-links',document.baseURI).href)
-  .then(m=>m.kufarUi({rpc,openItem,money,esc}))
+ if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-cover-kit',document.baseURI).href)
+  .then(m=>m.kufarUi({rpc,openItem,money,esc,signed}))
   .catch(e=>{kufarModule=null;throw e});
  return kufarModule;
 }
@@ -100,6 +100,8 @@ function injectStyle(){
  .kufar-pages{display:flex;gap:10px;justify-content:center;align-items:center;margin:10px 0}.kufar-pages[hidden]{display:none}
  .kufar-pictures figure{margin:0}.kufar-pictures figcaption{font-size:11px}
  .kufar-pictures{display:flex;gap:6px;flex-wrap:wrap}.kufar-pictures img{width:80px;height:80px;object-fit:contain}
+ #markdown-kufar-dialog .kufar-export{background:#155ca0;color:#fff;margin:0 12px 10px;font-weight:650}.kufar-row .kufar-export small{color:white;font-weight:400}.kufar-progress{display:inline-block;font-size:12px;padding:0 10px 6px}.kufar-progress:empty{display:none}
+ .kufar-pictures .kufar-cover{flex:1 0 100%}.kufar-pictures .kufar-cover img{width:min(280px,100%);height:auto}.kufar-cover [role=status]{font-size:12px}
  .kufar-description{white-space:pre-line}.kufar-error{color:#982f20}.kufar-error:empty{display:none}
  #page-markdown .md-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px}
  #page-markdown .md-stats{display:flex;gap:7px;overflow-x:auto;padding-bottom:3px;margin-bottom:10px}

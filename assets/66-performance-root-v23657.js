@@ -66,7 +66,7 @@ function inject(path,marker,guard){
     if(path==='assets/38-payment-registry-v23623.js')s.src+='&transportOM=20261217&registryRecovery=20261222';
     if(path==='assets/42-payment-registry-nav-root-v23627.js')s.src+='&registryRecovery=20261222';
     if(path==='assets/36-warehouse-control-v23620.js')s.src+='&overlimit=20261217c';
-    if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201&kufarInventory=20261229-verified-links':'&workspace=20261201-2';
+    if(merchandiseAssets.has(path))s.src+=path.startsWith('assets/74-')?'&workspace=20261201&kufarInventory=20261229-cover-kit':'&workspace=20261201-2';
     if(/^assets\/(?:19-triovist-stock-upload|36-warehouse-control|37-warehouse-weekly|39-office-manager|48-warehouse-freshness|51-warehouse-compact|76-payment-executor)/.test(path))s.src+='&warehouseDemand=20261203-2';
     if(/^assets\/(?:36-warehouse-control|38-payment-registry|39-office-manager|61-triovist-task-month|74-markdown|75-service-manager|76-payment-executor|94-warehouse-receiving|95-warehouse-orders)\b/.test(path))s.src+='&actionCounts=20261214';
     s.async=false;
