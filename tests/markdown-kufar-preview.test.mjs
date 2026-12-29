@@ -26,10 +26,9 @@ test('a prepared unit has a local preview using its own photo and approved price
   assert.deepEqual(requests,[['markdown_kufar_inventory_v2',{p_item:unit.id}],['markdown_kufar_cover_specs_v1',{p_item:unit.id}]]);
   assert.ok(root.querySelector('.kufar-pictures > :first-child[data-cover]'));
   assert.ok(root.querySelector('[data-k=export]'));
-  const link=root.querySelector('a.kufar-create');
-  assert.equal(link.getAttribute('href'),'https://www.kufar.by/ain/create');
-  assert.equal(link.getAttribute('target'),'_blank');
-  assert.equal(link.hasAttribute('download'),false);
+  const action=root.querySelector('button[data-kufar-fill]');
+  assert.equal(action.dataset.kufarFill,unit.id);
+  assert.equal(root.querySelector('a.kufar-create'),null);
   assert.match(root.textContent,/Подготовлено в CRM/);
   const preview=root.querySelector('.kufar-preview[open]');
   assert.match(preview.textContent,/102\.06 BYN/);

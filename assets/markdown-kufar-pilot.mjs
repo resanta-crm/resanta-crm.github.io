@@ -38,15 +38,53 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
     if (!['published','update','withdraw'].includes(item.stage) || !/^[1-9]\d{0,19}$/.test(item.listing_id || '')) return '';
     return '<a class="kufar-live-link" href="https://www.kufar.by/item/'+item.listing_id+'" target="_blank" rel="noopener noreferrer">Открыть объявление на Kufar</a>';
   }
+  async function openKufar(id) {
+    try {
+      const inventory=await load({p_item:id}),item=inventory.items[0];
+      if(!item || !canExport(item))throw Error('Карточка недоступна для подачи объявления.');
+      const detail=await rpc('markdown_item_detail_v1',{p_item_id:id});
+      const byId=new Map((detail.photos||[]).map(photo=>[photo.id,photo]));
+      const photos=await Promise.all(item.photos.map(async key=>{
+        const path=byId.get(key)?.storage_path;
+        const url=path&&await signed(path);
+        if(!url)throw Error('Не удалось получить фото экземпляра.');
+        return url;
+      }));
+      const payload={id:item.id,title:item.title,article:item.article,description:item.description,
+        price:Number(item.price),photos,warranty:warrantyFor(detail.item)};
+      const requestId=crypto.randomUUID();
+      const confirmation=new Promise((resolve,reject)=>{
+        const timeout=setTimeout(()=>{window.removeEventListener('message',onMessage);reject(Error('Установите расширение «Resanta → Kufar», затем повторите.'));},1800);
+        function onMessage(event){
+          if(event.source!==window || event.origin!==location.origin || event.data?.requestId!==requestId)return;
+          if(event.data?.type!=='resanta-kufar-ready' && event.data?.type!=='resanta-kufar-error')return;
+          clearTimeout(timeout);window.removeEventListener('message',onMessage);
+          if(event.data.type==='resanta-kufar-error')reject(Error(event.data.message));else resolve();
+        }
+        window.addEventListener('message',onMessage);
+      });
+      window.postMessage({type:'resanta-kufar-fill',requestId,payload},location.origin);
+      await confirmation;
+
+    }catch(error){throw error;}
+  }
   function createLink(item) {
     if(item.stage!=='ready' || !canExport(item))return '';
-    return '<a class="md-btn kufar-create" href="https://www.kufar.by/ain/create" target="_blank" rel="noopener noreferrer">Вывести на Kufar <small>Открыть форму подачи</small></a>';
+    return '<button type="button" class="md-btn kufar-create" data-kufar-fill="'+esc(item.id)+'">Вывести на Kufar</button>';
+  }
+  function bindFill(root){
+    root.querySelectorAll('[data-kufar-fill]').forEach(button=>button.onclick=async()=>{
+      button.disabled=true;
+      try{await openKufar(button.dataset.kufarFill);}
+      catch(error){const message=button.closest('.kufar-row,.kufar-pane')?.querySelector('[role="status"],[role="alert"]');if(message)message.textContent=errorText(error);}
+      finally{button.disabled=false;}
+    });
   }
   function help(extra='') {
     const title='Размещение на Kufar';
     const content='<p>CRM автоматически подбирает экземпляры с фото. Для предпросмотра нужны утверждённая цена и описание состояния.</p>'+
       '<p>Профиль Евгения — личный. Автоподача товаров филиала выключена. Kufar принимает объявления компании через коммерческий профиль. <a href="https://helpcenter.kufar.by/knowledge_base/item/275461" target="_blank" rel="noopener noreferrer">Правила Kufar</a></p>'+
-      '<p>«Вывести на Kufar» открывает новую форму площадки. Цену, описание, фотографии и способ связи нужно указать в форме. У размещённого изделия ссылка открывает его объявление.</p>'+extra;
+      '<p>«Вывести на Kufar» передаёт фото, описание и утверждённую цену в форму площадки через расширение. Перед подачей проверьте данные. У размещённого изделия ссылка открывает его объявление.</p>'+extra;
     if (typeof window.crmWorkspaceHelp==='function') return window.crmWorkspaceHelp(title,content,{floating:true});
     return '<details class="crm-workspace-help"><summary aria-label="'+title+'">✦</summary><div class="crm-workspace-help-body">'+content+'</div></details>';
   }
@@ -119,6 +157,7 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
       }catch(e){if(slot.isConnected)slot.querySelector('[role="status"]').textContent=errorText(e);}
     }
     if(details && slot){details.ontoggle=showCover;if(showPreview)void showCover();}
+    bindFill(root);
     bind(root,'export',async()=>download(await materials(item.id)));
     bind(root,'photos',()=>openItem(item.id,{kufarPreview:true}));
     bind(root,'copy',async()=>{
@@ -171,9 +210,10 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
           const link=listingLink(i);
           return '<div class="kufar-row"><button type="button" class="kufar-item" data-item="'+esc(i.id)+'"><span><strong>'+esc(i.title)+'</strong><small>'+
             esc(i.article)+' · '+esc(i.instance_code)+' · Фото '+i.photo_count+' · '+esc(labels[i.stage])+'</small></span><b>'+esc(price(i))+
-            '</b></button>'+createLink(i)+(link?'<div>'+link+'</div>':'')+'</div>';
+            '</b></button>'+createLink(i)+'<span class="kufar-progress" role="status"></span>'+(link?'<div>'+link+'</div>':'')+'</div>';
         }).join(''):'По этому запросу изделий нет.';
         list.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{dlg.close();openItem(b.dataset.item,{kufarPreview:true});});
+        bindFill(list);
         pages.hidden=result.total<=pageSize;
         prev.disabled=offset===0;next.disabled=offset+pageSize>=result.total;
         pages.querySelector('[data-page]').textContent=(offset+1)+'–'+(offset+result.items.length)+' из '+result.total;

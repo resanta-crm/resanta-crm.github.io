@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Resanta → Kufar",
+  "version": "1.0.0",
+  "description": "Заполняет форму Kufar из выбранного экземпляра уценки CRM",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["https://resanta-crm.by/*", "https://www.kufar.by/*", "https://*.supabase.co/storage/v1/object/sign/markdown-photos/*"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [
+    {"matches": ["https://resanta-crm.by/*"], "js": ["crm.js"]},
+    {"matches": ["https://www.kufar.by/ain/create*"], "js": ["kufar.js"]}
+  ]
+}
