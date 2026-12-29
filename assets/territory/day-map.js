@@ -18,7 +18,7 @@ function create(){
   const base=L.layerGroup().addTo(view),stops=L.layerGroup(),outlets=L.layerGroup().addTo(view),planned=L.layerGroup().addTo(view)
   let currentRows=[],planClick,actualOrder=new Map(),state={},plan=[],observed={points:[],runs:[],breaks:0},comparison=null
   let pinned=false,selectedRef=null,showStops=false,observer,mode='both',showGaps=true,showOutlets=true,activeFix=null,cursor=null
-  let lastBase,lastTrace,historyRows=[]
+  let lastBase,lastTrace,historyRows=[],framedItinerary=false
   const controls=by('gd-map-tools'),slider=by('gd-fix'),reports=by('gd-deviations')
   if(typeof ResizeObserver==='function'){observer=new ResizeObserver(()=>view.invalidateSize({pan:false}));observer.observe(view.getContainer())}
   const pin=(xy,cls,icon,title,group,onClick)=>{
@@ -91,7 +91,7 @@ function create(){
       if(!cells.has(cell))cells.set(cell,[])
       cells.get(cell).push(p)
     }
-    const label=p=>p.name+' · план № '+p.idx+(actualOrder.has(String(p.id))?' · факт № '+actualOrder.get(String(p.id)):'')
+    const label=p=>p.name+(p.originalNo?' · визит № '+p.idx+' · план CRM № '+p.originalNo:' · план № '+p.idx)+(actualOrder.has(String(p.id))?' · факт № '+actualOrder.get(String(p.id)):'')
     const pick=p=>select?select(p):focus(p.xy,label(p),p.note)
     for(const group of cells.values()){
       const p=group[0],many=group.length>1
@@ -135,7 +135,7 @@ function create(){
   }
   function extent(){
     const lines=observed.runs.filter(run=>run.length>1)
-    return [...plan,...(state.base?.startLeg?.line||[]),...(lines.length?lines.flat():observed.points)]
+    return [...plan,...(displayedRoute()?.startLeg?.line||[]),...(lines.length?lines.flat():observed.points)]
   }
   function drawActual(){
     trace.clearLayers();if(cursor){cursor.remove();cursor=null}
@@ -157,6 +157,7 @@ function create(){
     const i=activeFix!==null?observed.points.findIndex(p=>p[2]===activeFix):-1
     showFix(i>=0?i:observed.points.length-1)
   }
+  function displayedRoute(){return state.itinerary&&!state.compare?state.order:state.base}
   function drawLines(){
     lines.clearLayers()
     for(const z of state.zones||[]){
@@ -164,8 +165,10 @@ function create(){
       L.rectangle([[z.low,state.center[1]-dx],[z.high,state.center[1]+dx]],{color:'#53785e',weight:1,fillOpacity:.15})
         .bindTooltip(escape(z.title)).on('click',()=>state.onZone(z)).addTo(lines)
     }
+    const shown=displayedRoute()
+    by('gd-plan-key').textContent=state.itinerary&&!state.compare?'Маршрут визитов':'Дорога по плану'
     if(mode!=='gps'){
-      for(const leg of [state.base?.startLeg,...(state.base?.legs||[])].filter(l=>l?.line?.length))L.polyline(leg.line,{pane:'savedRoads',color:'#4975b4',weight:mode==='both'?8:5,opacity:.76,interactive:false}).addTo(lines)
+      for(const leg of [shown?.startLeg,...(shown?.legs||[])].filter(l=>l?.line?.length))L.polyline(leg.line,{pane:'savedRoads',color:'#4975b4',weight:mode==='both'?8:5,opacity:.76,interactive:false}).addTo(lines)
       if(state.compare)for(const leg of [state.order?.startLeg,...(state.order?.legs||[])].filter(l=>l?.line?.length))L.polyline(leg.line,{pane:'savedRoads',color:'#633e98',weight:3,dashArray:'8 7',interactive:false}).addTo(lines)
     }
     if(showOutlets)for(const leg of state.detour||[])L.polyline(leg.line,{pane:'outsidePlan',color:'#8a4c88',weight:4,dashArray:'5 6',interactive:false}).addTo(lines)
@@ -233,13 +236,17 @@ function create(){
     },
     advice(next){
       state=next
-      drawPlan(next.rows?.length?next.rows:historyRows,next.onPlan)
+      const numbered=next.itinerary&&!next.compare?next.order.order.map((k,i)=>({...next.rows[k],originalNo:next.rows[k].idx,idx:i+1})):next.rows
+      drawPlan(numbered?.length?numbered:historyRows,next.onPlan)
+      if(next.itinerary&&!framedItinerary&&plan.length){
+        framedItinerary=true;fit([...extent(),...(displayedRoute()?.legs||[]).flatMap(l=>l.line)]);pinned=true
+      }
       if(!pinned&&plan.length){fit(extent());pinned=true}
       locationLine();drawLines();drawOutlets();updateComparison()
     },
     select(p,pan=true){selectedRef=p?.ref||null;if(p&&pan)focus(p.xy,p.name,p.label||p.fact?.state);drawOutlets()},
     here(){const p=observed.points.at(-1);if(p){if(mode==='plan'){mode='both';redraw()}showFix(observed.points.length-1);focus(p,'Последняя отметка GPS',time(p[2]))}},
-    showPlan(){fit([...plan,...(state.base?.startLeg?.line||[])])},showRoute(){fit(extent())},
+    showPlan(){fit([...plan,...(displayedRoute()?.startLeg?.line||[])])},showRoute(){fit(extent())},
     toggle(){showStops=!showStops;if(showStops)stops.addTo(view);else stops.remove();return showStops},
     clearAdvice(){state={};selectedRef=null;lines.clearLayers();outlets.clearLayers();drawPlan(historyRows);updateComparison()},
     destroy(){observer?.disconnect();controls.onclick=slider.oninput=by('gd-diff-toggle').onchange=null;reports.open=false;by('gd-diff-list').replaceChildren();yandex.destroy();stopStreets();view.remove()}

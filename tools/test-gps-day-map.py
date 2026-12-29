@@ -109,6 +109,8 @@ with sync_playwright() as pw:
    tab.wait_for_selector('.gd-itinerary [data-do=saveOrder]',timeout=65000)
    assert 'Подтверждённый старт' in tab.locator('.gd-itinerary').inner_text()
    assert tab.locator('.gd-itinerary li').count()==5
+   assert tab.locator('#gd-plan-key').inner_text()=='Маршрут визитов'
+   assert tab.locator('#map .gd-plan[title*="визит № 1"]').count()>0
    names=tab.locator('.gd-itinerary li b').all_text_contents()
    tab.locator('.gd-itinerary [data-do=visitDown]').first.click()
    tab.wait_for_function("args=>document.querySelector('.gd-itinerary [data-do=saveOrder]') && document.querySelector('.gd-itinerary li b').textContent===args",arg=names[1],timeout=65000)
