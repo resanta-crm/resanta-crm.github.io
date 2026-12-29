@@ -356,7 +356,7 @@ function mount(body,io){
      const x=result.extra,slot=x?.order.indexOf(rows.length)
      if(!x||slot<1){detours.set(key,{error:'Доступный заезд не найден'});return}
      const add=x.drive-order.drive
-     detours.set(key,{result:x,after:rows[x.order[slot-1]].idx,time:x.eta[slot],drive:add,stay,slack:settings.end-x.finish,
+     detours.set(key,{result:x,after:future?order.order.indexOf(x.order[slot-1])+1:rows[x.order[slot-1]].idx,time:x.eta[slot],drive:add,stay,slack:settings.end-x.finish,
        km:x.km-order.km,fits:!x.over&&!x.late&&add<=extra,legs:x.legs.slice(slot-1,slot+1)})
    }).catch(e=>{if(sequence===version)detours.set(key,{error:e.message})}).finally(()=>{
      if(same()&&version===sequence){updateList();if(selected?.ref===key&&!formKind&&!body.querySelector('textarea:focus'))updateDetail();paint()}
@@ -424,7 +424,10 @@ function mount(body,io){
    const stored=data.itinerary?.order||[]
    if(!future&&!stored.length)return ''
    const editable=future&&io.role==='self'&&!data.itinerary?.unavailable
-   const indices=future&&order?order.order:stored.length?stored.map(id=>rows.findIndex(r=>r.id===id)).filter(i=>i>=0):rows.map((_,i)=>i)
+   const savedView=!draftIds&&stored.length>0
+   const savedIndices=stored.map(id=>rows.findIndex(r=>r.id===id)).filter(i=>i>=0)
+   const indices=savedView?savedIndices:future&&order?order.order:rows.map((_,i)=>i)
+   const timed=future&&order&&String(indices)===String(order.order)
    const start=order?.startLeg
    const city=baseCity?' · '+esc(baseCity):''
    const origin=start?'Подтверждённый старт'+city+' → первая ТТ · '+round(start.km)+' км · '+start.drive+' мин':
@@ -432,7 +435,7 @@ function mount(body,io){
      baseCity?'Город выезда'+city+'. Пробег рассчитан между точками плана.':'Пробег рассчитан между точками плана.'
    if(!rows.length)return '<p class="tw-hint">Утверждённых визитов на этот день пока нет.</p>'
    return '<section class="gd-itinerary"><h3>'+(future?'Маршрут визитов':'Порядок менеджера')+'</h3><small>'+origin+'</small><ol>'+
-     indices.map((k,i)=>{const r=rows[k];return '<li><div><b>'+esc(r.name)+'</b><small>'+esc([r.city,r.address].filter(Boolean).join(', '))+(future&&order?' · '+clock(order.eta[i]):'')+'</small></div>'+
+     indices.map((k,i)=>{const r=rows[k];return '<li><div><b>'+esc(r.name)+'</b><small>'+esc([r.city,r.address].filter(Boolean).join(', '))+(timed?' · '+clock(order.eta[i]):'')+'</small></div>'+
        (editable&&order?'<span>'+(i&& !r.locked&&!rows[indices[i-1]].locked?chip('↑','visitUp',i):'')+(i+1<indices.length&&!r.locked&&!rows[indices[i+1]].locked?chip('↓','visitDown',i):'')+'</span>':'')+'</li>'}).join('')+'</ol>'+
      (editable&&order?chip('Сохранить порядок визитов','saveOrder'):'')+
      (stored.length&&!draftIds?'<small>Порядок менеджера сохранён</small>':'')+'</section>'
@@ -454,7 +457,9 @@ function mount(body,io){
  }
  function paint(){
    const choices=mapItems(),d=detours.get(selected?.ref)
-   map.advice({rows,order,base,compare,detour:d?.legs||[],items:screen==='zones'?[]:choices,onSelect:p=>show(p,false),onPlan:r=>{
+   const stored=data.itinerary?.order||[]
+   const itinerary=future&&order&&(!stored.length||!!draftIds||stored.length===rows.length)
+   map.advice({rows,order,base,compare,itinerary,detour:d?.legs||[],items:screen==='zones'?[]:choices,onSelect:p=>show(p,false),onPlan:r=>{
      const p=items.find(q=>r.point&&q.point?r.point===q.point:q.ids.includes(r.client)&&(!q.point||metres(q.xy,r.xy)<60))
      if(p){show(p,false);return}
      map.focus(r.xy,r.name,data.recorded.get(String(r.id))?.state==='gps_and_report'?'Есть GPS и отчёт':'Плановая точка · '+r.stay+' мин')
