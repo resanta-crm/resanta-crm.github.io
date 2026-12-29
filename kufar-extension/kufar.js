@@ -57,7 +57,9 @@
     set(await wait(()=>document.querySelector('#body'),'Описание'),description(payload));
     set(await wait(()=>document.querySelector('input[placeholder="Например: 0.99"]'),'Цена'),payload.price.toFixed(2));
     const privateButton=exact('Частное лицо');if(privateButton)privateButton.click();
-    (await wait(()=>exact('Б/у'),'Состояние «Б/у»')).click();
+    const used=exact('Б/у');
+    if(used)used.click();
+    else if(category)throw Error('Состояние «Б/у» не найдено');
     (await wait(()=>[...document.querySelectorAll('label')].find(x=>x.textContent.includes('Только сообщения')),'Только сообщения')).click();
     const installments=document.querySelector('[role="switch"][aria-checked="true"]');
     if(installments&&installments.closest('div')?.parentElement?.textContent?.includes('Куфар Рассрочка'))installments.click();
@@ -75,7 +77,8 @@
     const transfer=new DataTransfer();photos.forEach(photo=>transfer.items.add(photo));
     input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
     const noPromo=exact('Без увеличения просмотров');if(noPromo)noPromo.click();
-    status.textContent=category?'Проверьте категорию, состояние, фото и цену. «Подать объявление» нажимаете вы.':
-      'Категорию нужно выбрать вручную. Остальные данные заполнены; проверьте всё перед подачей.';
+    status.textContent=category?.type?'Проверьте категорию, состояние, фото и цену. «Подать объявление» нажимаете вы.':
+      category?'Выберите тип изделия в категории. Фото, описание и цена заполнены.':
+      'Категорию и состояние нужно выбрать вручную. Фото, описание и цена заполнены.';
   }catch(error){status.textContent='Не удалось заполнить объявление: '+error.message;}
 })();
