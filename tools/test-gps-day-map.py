@@ -1,0 +1,103 @@
+"""Run from the repository root with Python Playwright, Chromium and WebKit installed. Uses synthetic accounts."""
+from pathlib import Path
+import threading,functools,time
+from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
+from playwright.sync_api import sync_playwright
+class Handler(SimpleHTTPRequestHandler):
+ def log_message(self,*a): pass
+class Server(ThreadingHTTPServer):
+ daemon_threads=True
+ def handle_error(self,request,address):
+  import sys
+  if not isinstance(sys.exc_info()[1],(BrokenPipeError,ConnectionResetError)):
+   super().handle_error(request,address)
+server=Server(('127.0.0.1',0),functools.partial(Handler,directory='.'))
+threading.Thread(target=server.serve_forever,daemon=True).start()
+site='http://127.0.0.1:'+str(server.server_port)
+fake="""window.testCalls=[];window.testEvents=[];window.account='userfixture';let signing;
+const nowDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());
+const role=new URLSearchParams(location.search).get('mode')||'self';
+const manager='Учебный А',coords=[[55.19,30.205],[55.202,30.212],[55.188,30.198],[55.193,30.21],[55.197,30.222]];
+const plan=coords.map(([route_lat,route_lng],i)=>({route_lat,route_lng,id:'p'+i,client_id:'c'+i,client_name:'Учебный магазин '+i,sort_order:i+1,planned_minutes:25}));
+const stamp=Date.parse(nowDay+'T09:00:00+03:00')/1000;
+const gps=[[55.19,30.205,stamp],[55.19,30.205,stamp+60],[55.19,30.205,stamp+120],[55.19,30.205,stamp+180],[55.19015,30.2054,stamp+190]];
+const clients=coords.map(([lat,lng],i)=>({lat,lng,id:'c'+i,name:'Учебный магазин '+i,last_sale:nowDay})).concat([{name:'Учебный потенциал',id:'00000000-0000-0000-0000-000000000033',lat:55.19015,lng:30.2054,status:'Потенциальный'}]);
+const answer=()=>({uid:window.account,worker:manager,day:nowDay,role,plan,clients,gps,visits:[{id:'v0',route_plan_id:'p0',client_id:'c0',date:nowDay,result:'Учебный отчёт',gps_status:'confirmed',gps_lat:55.19,gps_lng:30.205}],events:window.testEvents,visit_times:{v0:{at:new Date((stamp+180)*1000),accuracy:12}},workday:{status:'active',raw_points:5,distance_m:60}});
+const ag={manager_name:manager,work_date:nowDay,director_version:'v23.6.425',aggregation_status:'ready',workday_status:'active',raw_points:5,planned_points:plan.map(r=>({...r,route_plan_id:r.id,lat:r.route_lat,lng:r.route_lng,state:'pending'})),display_route_points:gps.map(([lat,lng,t])=>({lat,lng,t:new Date(t*1000),accuracy:12,valid:true})),physical_stops:[{seq:1,start_at:new Date(stamp*1000),end_at:new Date((stamp+300)*1000),lat:55.19,lng:30.205,minutes:5}],offplan_visits:[]};
+window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:window.account}}}}),onAuthStateChange:f=>{signing=f}},rpc:async(fn,args)=>{window.testCalls.push([fn,args]);
+ if(fn.startsWith('gps_get_workday')||fn.startsWith('gps_rebuild'))return {data:ag};
+ if(fn==='crm_route_watch_v1')return {data:{uid:account,monthly:[],staff:[manager],role}};
+ if(fn==='crm_gps_route_day_v1'){
+  if(args.p_worker&&args.p_worker!==manager)return {error:{message:'WATCH_SCOPE'}};
+  if(args.p_event){let e=args.p_event;testEvents.push({...e,kind:e.kind==='accept'?'order':e.kind,day:nowDay,followup:e.kind==='accept'?nowDay:e.followup,author:manager});return {data:{ok:true}}}
+  return {data:answer()}}
+ return {error:{message:'Unexpected RPC'}}}})};
+window.quitSession=()=>signing('SIGNED_OUT',null);
+"""
+fake=fake.replace("new URLSearchParams(location.search).get('mode')||'self'","window.fixtureRole")
+fake=fake.replace("const stamp=Date.parse(nowDay+'T09:00:00+03:00')/1000;","const stamp=Math.floor(Date.now()/1000)-220;")
+fake=fake.replace("return {data:answer()}","""let out=answer();out.day=args.p_day;
+ const age=Math.round((Date.parse(nowDay)-Date.parse(args.p_day))/86400000);
+ if(age===2)Object.assign(out,{plan:[],gps:[],clients:[],visits:[],events:[],visit_times:{},workday:null});
+ if(age===1){const t=Date.parse(args.p_day+'T09:00:00+03:00')/1000;
+ out.gps=[[55.19,30.205,t],[55.19,30.2051,t+30],[55.235,30.26,t+800],[55.2351,30.2602,t+830],[55.2352,30.2603,t+860]];
+ out.visits=[];out.workday={status:'completed',raw_points:5,distance_m:300}}
+ return {data:out}""")
+with sync_playwright() as pw:
+ for engine,width,role in [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]:
+  browser=engine.launch();ctx=browser.new_context(viewport={'width':width,'height':850},has_touch=width<600,device_scale_factor=2 if width<600 else 1)
+  ctx.add_init_script('window.fixtureRole="'+role+'"')
+  ctx.route('**/vendor/supabase-js-2.121.0.js',lambda r:r.fulfill(body=fake,content_type='text/javascript'))
+  tab=ctx.new_page();errors=[];external=[];failed=[]
+  tab.on('pageerror',lambda e: errors.append(str(e)))
+  tab.on('request',lambda r:external.append(r.url) if not r.url.startswith(site) else None)
+  tab.on('response',lambda r:failed.append([r.status,r.url.split('/')[-1]]) if r.status>=400 else None)
+  start=time.monotonic()
+  tab.goto(site+'/assets/gps-viewer-v2360.html?v=day4#today'+('&worker=%D0%A3%D1%87%D0%B5%D0%B1%D0%BD%D1%8B%D0%B9+%D0%90' if role=='df' else ''))
+  tab.wait_for_selector('.gc-label',timeout=65000);labels_at=round(time.monotonic()-start,1)
+  tab.wait_for_selector('.gd-summary',timeout=65000)
+  assert tab.locator('#gd-days a').count()==3
+  assert any('улиц' in n or 'просп' in n or 'набереж' in n for n in tab.locator('.gc-label').all_text_contents()),tab.locator('.gc-label').all_text_contents()
+  assert tab.locator('#gd-days a[aria-current=date]').inner_text().startswith('Сегодня')
+  assert tab.locator('#gd-playback').is_visible()
+  tab.locator('[data-layer=plan]').click();assert tab.locator('#gd-playback').is_hidden()
+  tab.locator('[data-layer=gps]').click();tab.locator('[data-step="-1"]').click()
+  assert '4 / 5' in tab.locator('#gd-fix-time').inner_text()
+  tab.locator('[data-layer=both]').click()
+  tab.locator('#gd-outlet-toggle').click();assert tab.locator('#map .gd-new,#map .gd-crm,#map .gd-cluster').count()==0
+  tab.locator('#gd-outlet-toggle').click()
+  tab.locator('.gd-search input').fill('Учебный потенциал')
+  found=tab.locator('.gd-outlet').filter(has_text='Учебный потенциал').first
+  tab.wait_for_function("document.querySelector('.gd-outlet')?.innerText.includes('От последней GPS-отметки')")
+  found.click()
+  tab.wait_for_function("document.querySelector('.gd-detail').innerText.includes('На визит')",timeout=60000)
+  if role=='self':
+   tab.locator('[data-do=visit]').first.click()
+   form=tab.locator('.gd-detail form').first
+   form.locator('textarea').fill('Показан ассортимент. Согласован звонок.')
+   assert tab.evaluate('testEvents.length')==0
+   form.locator('button[type=submit]').click()
+   tab.wait_for_function("testEvents.some(e=>e.kind==='visit' && e.note.startsWith('Презентация проведена.'))")
+  else:
+   assert tab.locator('[data-do=visit]').count()==0
+  tab.locator('#gd-days a').nth(1).click()
+  tab.wait_for_function("document.querySelector('#gd-days a[aria-current=date]')?.innerText.startsWith('Вчера')",timeout=60000)
+  tab.wait_for_function("document.querySelector('#gd-diff-list button')!==null",timeout=65000)
+  assert 'разрывы 1' in tab.locator('#gd-track-range').inner_text()
+  tab.locator('#gd-deviations summary').click()
+  tab.locator('#gd-diff-list button').first.click()
+  assert '3 / 5' in tab.locator('#gd-fix-time').inner_text()
+  for v in tab.evaluate("testCalls.filter(([f,a])=>f==='crm_gps_route_day_v1'&&!a.p_event).map(([f,a])=>a.p_worker)"):
+   assert v==('Учебный А' if role=='df' else None),v
+  tab.locator('#gd-days a').nth(2).click()
+  tab.wait_for_function("document.querySelector('#gd-days a[aria-current=date]')?.innerText.startsWith('Позавчера')",timeout=60000)
+  assert tab.locator('#gd-playback').is_hidden()
+  assert tab.locator('#gd-diff-list button').count()==0
+  assert 'Нет надёжных' in tab.locator('#mapStatus').inner_text()
+  assert tab.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+  assert not errors,errors
+  assert not external,external
+  assert not failed,failed
+  print(engine.name,width,role,'passed, first names',labels_at,'sec; 3 dates, no external traffic',flush=True)
+  ctx.close();browser.close()
+server.shutdown()

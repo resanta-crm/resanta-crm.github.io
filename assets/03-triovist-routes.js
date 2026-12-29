@@ -984,7 +984,7 @@ install();
     const dates=Object.keys(counts).sort();
     const tabs='<button class="chip '+(!selected?'active':'')+'" onclick="v222SelectRouteDay(\''+kind+'\',\'\')">Весь месяц</button>'
       +dates.map(d=>'<button class="chip '+(selected===d?'active':'')+'" onclick="v222SelectRouteDay(\''+kind+'\',\''+d+'\')">'+d.slice(8,10)+'.'+d.slice(5,7)+' · '+counts[d]+'</button>').join('');
-    const mapLink=kind==='manager'&&/^\d{4}-\d{2}-\d{2}$/.test(selected)?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day3#day='+encodeURIComponent(selected)+'" target="_blank" rel="noopener noreferrer">Карта дня</a>':'';
+    const mapLink=kind==='manager'&&/^\d{4}-\d{2}-\d{2}$/.test(selected)?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day4#day='+encodeURIComponent(selected)+'" target="_blank" rel="noopener noreferrer">Карта дня</a>':'';
     roots.forEach(root=>root.innerHTML=tabs+mapLink);
   }
   window.v222SelectRouteDay=function(kind,date){

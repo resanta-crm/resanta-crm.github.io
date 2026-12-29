@@ -47,7 +47,12 @@ test('a 100 km GPS jump or long gap cannot become a direct blue line',()=>{
  assert.equal(coords.valid.length,5);
  assert.equal(coords.gaps.length,1);
  assert.equal(coords.skipped,1);
- assert.match(file('assets/territory/day-map.js'),/for\(const segment of clean\.segments\)/);
+ const scoped={};
+ vm.runInNewContext(file('assets/territory/day-trace.js'),{window:scoped});
+ const measured=scoped.crmDayTrace.observations(points);
+ assert.deepEqual(Array.from(measured.runs,r=>r.length),[2,2,1]);
+ assert.equal(measured.points.length,5);
+ assert.match(file('assets/territory/day-map.js'),/for\(const run of observed\.runs\)/);
  assert.match(file('assets/gps-viewer-osm-v23616.html'),/for\(const line of clean\.segments\)/);
 });
 test('an accepted GPS report is displayed explicitly without adding independently confirmed visits',()=>{

@@ -3,3 +3,4 @@ Public OpenStreetMap derived databases roads (*.bin), shops and settlement names
 https://opendatacommons.org/licenses/odbl/1-0/
 Public extract via Geofabrik Europe / Belarus https://download.geofabrik.de/europe/belarus.html, 2026-12-27 UTC.
 All files are gzip. JSON POI fields: OSM type and ID, latitude, longitude, name, category, address, hours, phone, website, tax ID, image, brand, description. Blank trailing fields are omitted. Housing proxy is based on residential building footprint multiplied by available or estimated floors. Binary road decoder in roads.js. No customer data in the map distribution.
+The carto/ files contain ODbL 1.0 settlement names, street labels, road references, water, parks, rail and selected building outlines from the same public extract. Rebuild with tools/build-gps-cartography.py.

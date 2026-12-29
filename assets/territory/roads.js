@@ -194,7 +194,21 @@ function insert(stops,arcs,config,order){
 if(typeof module!=='undefined')module.exports={solve,evaluate,insert,unpack,search,snap,readEdges}
 else self.onmessage=async({data})=>{
   try{
-    const {stops,config,order}=data,arcs=await network(stops.map(p=>p.xy))
+    const {stops,config,order}=data
+    if(data.knownLegs){
+      const legs=[]
+      let missing=0
+      for(let i=1;i<stops.length;i++){
+        const a=stops[i-1].xy,b=stops[i].xy
+        if(!a||!b){missing++;continue}
+        try{
+          const arcs=await network([a,b]),leg=arcs[0][1]
+          if(leg)legs.push(leg);else missing++
+        }catch{missing++}
+      }
+      self.postMessage({legs,partial:missing>0});return
+    }
+    const arcs=await network(stops.map(p=>p.xy))
     self.postMessage(order?{extra:insert(stops,arcs,config,order)}:solve(stops,arcs,config))
   }catch(e){self.postMessage({error:e.message})}
 }

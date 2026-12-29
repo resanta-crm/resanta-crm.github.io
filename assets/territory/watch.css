@@ -33,3 +33,22 @@
 body[data-day-role=self] .cca-gps-action{display:none!important}
 @media(max-width:760px){.gd-layout{grid-template-columns:minmax(0,1fr);gap:8px}.gd-mapcol{position:static}#map.leaflet-container{height:51vh;min-height:290px;max-height:480px}#gps-advice input,#gps-advice select,#gps-advice textarea{font-size:16px}#gps-advice button{min-height:42px}.gd-list{max-height:280px}.visit>div{min-width:0} header{flex-wrap:wrap;row-gap:5px} }
 @media print{.gd-mapcol{position:static}#gps-advice button,#gps-advice form{display:none}.gd-list{max-height:none;overflow:visible}}
+/* Streets, measured fixes and nearby outlets on the same geographic scale. */
+#gd-days,.gc-toolbar,.gc-pin-key,.gc-pick{display:flex;flex-wrap:wrap;gap:6px}
+#gd-days{margin-top:10px}#gd-days a,.gc-toolbar button,#gd-playback button,.gc-interval,.gc-pick button{font:600 13px/1.3 system-ui;color:#264e6b;background:#fff;border:1px solid #beced6;border-radius:7px;padding:7px 10px;cursor:pointer;text-decoration:none}
+#gd-days [aria-current=date],.gc-toolbar [aria-pressed=true]{color:#fff;background:#285773;border-color:#285773}
+.gc-toolbar{margin:0 0 7px}.gc-toolbar #gd-outlet-toggle{margin-left:auto}.gc-toolbar #gd-outlet-toggle[aria-pressed=true]{background:#f5eef7;color:#71477b;border-color:#b79aba}
+#gd-map-tools [hidden],.gd-key [hidden]{display:none}
+#gd-locality{display:block;color:#264559;font-size:15px;margin-bottom:5px}#gd-locality:empty{display:none}
+.gc-anchor{pointer-events:none!important}.gc-label{display:block;position:absolute;white-space:nowrap;line-height:1.1;letter-spacing:.01em;color:#484c4e;font:500 12px system-ui;text-shadow:-1px -1px 2px #fff,1px -1px 2px #fff,-1px 1px 2px #fff,1px 1px 2px #fff,0 0 3px #fff}
+.gc-city,.gc-place{font-weight:700;color:#313d4a}.gc-city{font-size:16px}.gc-place{font-size:13px}.gc-water{font-style:italic;color:#326c87}.gc-shield{border:1px solid #bdab86;border-radius:4px;padding:1px 4px;background:#fffbef;color:#68582c}
+.gd-key{column-gap:13px;row-gap:3px;margin:6px 0}.gd-key>span{display:inline-flex;align-items:center;gap:5px;color:#314854!important}.gd-key>span:before{content:'';width:18px;border-top:4px solid #4975b4}.gd-key .gc-key-gps:before{border-color:#077967}.gd-key .gc-key-detour:before,.gd-key .gc-key-rec:before{border-color:#8a4c88;border-top-style:dashed}
+.gc-pin-key{gap:4px 11px;font-size:12px;color:#415866}.gc-pin-key i{display:inline-block;min-width:16px;height:16px;text-align:center;border-radius:50%;background:#365e92;color:white;font:700 12px/16px system-ui}.gc-pin-key span:nth-child(2) i{background:#82538d;border-radius:4px}.gc-pin-key span:last-child i{background:#26756d;border-radius:4px}
+.gd-cluster,.gd-stack{border-radius:7px;font:700 10px system-ui}.gd-cluster{background:#f6eff7;color:#71477b;border:1px solid #9a78a2}
+.gc-pick{display:grid;max-height:210px;overflow:auto}.gc-pick button,.gc-interval{text-align:left}
+#gd-track-range{color:#4b606c;display:block;margin:7px 0}#gd-playback{display:flex;align-items:center;gap:8px}#gd-playback label{font-size:12px;flex:1;color:#405b67}#gd-fix{width:100%;margin:2px 0;accent-color:#077967}#gd-fix-time{font-variant-numeric:tabular-nums}#gd-playback button{font-size:19px;min-width:36px}
+#gd-deviations{font-size:13px;border-top:1px solid #dae1e2;padding:8px 0;margin-top:8px;color:#405762}#gd-deviations summary{color:#2c4c62;font-weight:650;cursor:pointer}#gd-diff-status{display:block;font-weight:400;margin:3px 0}#gd-deviations p{margin:6px 0}#gd-diff-list{display:grid;gap:4px;max-height:180px;overflow:auto}.gc-interval{color:#884717}
+@media(min-width:761px){.gd-mapcol{position:static}}
+@media(max-width:760px){.gc-toolbar{gap:4px}.gc-toolbar button,#gd-days a{min-height:36px;padding:6px 8px}#map.leaflet-container{height:48vh;min-height:300px}#gd-playback button{min-height:40px}}
+
+.gc-location{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap}.gc-location small{font-size:12px;color:#516370}.gc-location:not(:empty){margin-bottom:4px}

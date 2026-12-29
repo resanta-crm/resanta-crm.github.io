@@ -252,7 +252,7 @@ function sections(places,xy,range,count){
  if(!blocks.length)blocks=[{xy,weight:1}]
  const known=!usingHomes&&blocks.every(a=>a.weight>1)
  if(!usingHomes&&!known)blocks.forEach(a=>a.weight=1)
- blocks.sort((a,b)=>a.xy[axis]-b.xy[axis])
+ blocks.sort((a,b)=>a.xy[0]-b.xy[0])
  const total=sum(blocks,a=>a.weight),parts=[]
  let bottom=xy[0]-range/111195,next=0,used=0
  count=Math.min(count,blocks.length)
@@ -278,10 +278,10 @@ function mount(body,io){
  let routeKey='',messageText='',calculating=false,detours=new Map(),saving=false,formKind='',listLimit=12
  const same=()=>active&&io.valid()
  const map=io.map
- function route(list,orderIndices,version){
+ function route(list,orderIndices,version,knownLegs=false){
    const work=async()=>{
      if(!same()||version!==sequence)throw Error('Расчёт обновлён')
-     worker ||=new Worker(rootPath+'roads.js?v=3')
+     worker ||=new Worker(rootPath+'roads.js?v=4')
      const target=worker
      return new Promise((resolve,reject)=>{
        const end=(error,result)=>{clearTimeout(timer);task=null;target.onmessage=target.onerror=null;error?reject(error):resolve(result)}
@@ -290,7 +290,7 @@ function mount(body,io){
        task=()=>end(Error('Расчёт обновлён'))
        target.onerror=fail
        target.onmessage=e=>end(e.data.error?Error(e.data.error):null,e.data)
-       target.postMessage({stops:list.map(({xy,stay,priority,open,close,fixed,done})=>({xy,stay,priority,open,close,fixed,done})),config:settings,order:orderIndices})
+       target.postMessage({stops:list.map(({xy,stay,priority,open,close,fixed,done})=>({xy,stay,priority,open,close,fixed,done})),config:settings,order:orderIndices,knownLegs})
      })
    }
    const next=queue.then(work);queue=next.catch(()=>{});return next
@@ -318,22 +318,39 @@ function mount(body,io){
      if(!distance.has(key))distance.set(key,!within(xy,box)?Infinity:corridor.length?nearTrack(xy,corridor):Math.min(Infinity,...basis.map(r=>metres(r,xy))))
      return distance.get(key)
    }
-   const include=xy=>metres(center,xy)<=area||away(xy)<=band||within(xy,actual)&&nearTrack(xy,data.gps)<=100
+   const last=data.gps.at(-1),age=last?Date.now()/1000-last[2]:Infinity
+   const fresh=day===today()&&data.workday?.status==='active'&&age>=-30&&age<=1800
+   const include=xy=>metres(center,xy)<=area||away(xy)<=band||fresh&&metres(last,xy)<=band||within(xy,actual)&&nearTrack(xy,data.gps)<=100
    items=catalog(data,shops,center,900000,include)
-   for(const p of items){p.away=away(p.xy);p.label=tag(p);p.fact=assess(p,data)}
+   for(const p of items){
+     p.away=away(p.xy);p.label=tag(p);p.fact=assess(p,data)
+     p.fromLast=fresh?metres(last,p.xy):Infinity
+     p.atLast=fresh&&p.fromLast<=band
+   }
    zones=screen==='zones'?sections(places,center,area,units):[]
    if(selected&&!selected.zone)selected=items.find(p=>p.ref===selected.ref)||null
  }
  function planned(p){return rows.some(r=>r.point&&p.point?r.point===p.point:r.client&&p.ids.includes(r.client)&&(!p.point||metres(r.xy,p.xy)<60))}
- function possible(){return items.filter(p=>!planned(p)&&(p.fact.assigned||p.fact.reported||p.fact.near<=100||p.away<=band&&p.type!=='active')).sort((a,b)=>Number(b.fact.assigned)-Number(a.fact.assigned)||a.away-b.away||b.ai.score-a.ai.score)}
+ function possible(){
+   return items.filter(p=>!planned(p)&&(p.fact.assigned||p.fact.reported||p.fact.near<=100||(p.atLast||p.away<=band)&&p.type!=='active'))
+     .sort((a,b)=>Number(a.fact.visited||a.fact.reported)-Number(b.fact.visited||b.fact.reported)||Number(b.fact.assigned)-Number(a.fact.assigned)||
+       Number(b.atLast)-Number(a.atLast)||(a.atLast&&b.atLast?a.fromLast-b.fromLast:0)||a.away-b.away||b.ai.score-a.ai.score)
+ }
+ function proximity(p){
+   if(p.atLast)return 'От последней GPS-отметки '+Math.round(p.fromLast)+' м по прямой'
+   if(Number.isFinite(p.away)&&p.away<=band)return (corridor.length?'От дороги ':'От плановой точки ')+Math.round(p.away)+' м по прямой'
+   return ''
+ }
  function suggest(p){
    if(!order||!p||planned(p)||p.away>band||detours.has(p.ref)||rows.every(r=>r.done))return
    const version=sequence,key=p.ref,stay=25
+   const now=new Date(Date.now()+10800000)
+   const earliest=day===today()?now.getUTCHours()*60+now.getUTCMinutes():0
    const hours=openingWindow(p.hours,day)
    if(hours&&(!hours.length||hours[1]-hours[0]<stay)){detours.set(key,{error:'По справочнику магазин закрыт или времени для визита недостаточно'});updateList();if(selected?.ref===key)updateDetail();return}
 
    detours.set(key,{pending:true})
-   return route([...rows,{xy:p.xy,stay,priority:1,open:Math.max(settings.start,hours?.[0]??0),close:Math.min(settings.end,hours?.[1]??1440)}],order.order,version).then(result=>{
+   return route([...rows,{xy:p.xy,stay,priority:1,open:Math.max(settings.start,earliest,hours?.[0]??0),close:Math.min(settings.end,hours?.[1]??1440)}],order.order,version).then(result=>{
      if(!same()||sequence!==version)return
      const x=result.extra,slot=x?.order.indexOf(rows.length)
      if(!x||slot<1){detours.set(key,{error:'Доступный заезд не найден'});return}
@@ -368,6 +385,13 @@ function mount(body,io){
      }catch(e){if(version!==sequence)return;messageText=e.message}
    }
    if(!same()||version!==sequence)return
+   if(!base&&rows.length<=60&&rows.some((r,i)=>i>0&&r.xy&&rows[i-1].xy)){
+     try{
+       const known=await route(rows,null,version,true)
+       if(!same()||version!==sequence)return
+       if(known.legs.length)base=known
+     }catch{if(!same()||version!==sequence)return}
+   }
    calculating=false;collect();render()
    const shortlist=possible().filter(p=>p.away<=band).slice(0,3)
    for(const p of shortlist){if(!same()||version!==sequence)break;await suggest(p)}
@@ -388,7 +412,7 @@ function mount(body,io){
  }
  function detourText(p){
    const d=detours.get(p.ref)
-   if(!d)return p.away<=band?'Рядом с маршрутом':''
+   if(!d)return proximity(p)
    if(d.pending)return 'Считаем заезд по дорогам…'
    if(d.error)return d.error
    return (d.fits?'После № '+d.after:'Вне условий дня')+' · '+(d.drive>0?'+':'')+d.drive+' мин в дороге'
@@ -404,7 +428,7 @@ function mount(body,io){
  function updateList(){
    const el=$('.gd-list');if(!el)return
    const list=possible().filter(p=>!search||clean([p.name,p.address,p.city,p.label].join(' ')).includes(clean(search)))
-   el.innerHTML=list.slice(0,listLimit).map(p=>'<button class="gd-outlet" data-do="card" data-id="'+esc(p.ref)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.label)+' · '+esc(p.fact.state)+'</small><span>'+esc(detourText(p))+'</span></button>').join('')+
+   el.innerHTML=list.slice(0,listLimit).map(p=>'<button class="gd-outlet" data-do="card" data-id="'+esc(p.ref)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.label)+' · '+esc(p.fact.state)+'</small><span>'+esc([detours.has(p.ref)&&proximity(p),detourText(p)].filter(Boolean).join(' · '))+'</span></button>').join('')+
      (list.length>listLimit?chip('Показать ещё · '+(list.length-listLimit),'more'):'')+
      (!list.length?message(search?'Точки с таким названием не найдены.':corridor.length?'Подходящих точек рядом не найдено.':'Точек по пути с подтверждённым положением пока нет.'):'')
  }
@@ -438,12 +462,13 @@ function mount(body,io){
    const p=selected
    if(p.zone){el.innerHTML=card(p);return}
    const d=detours.get(p.ref),openDay=!data.workday?.ended_at&&data.workday?.status!=='completed'&&day>=today()
-   const actions=!planned(p)&&!p.fact.task&&openDay?(isLead()?chip('Поручить заезд','assign'):chip('Принять заезд','accept')):isLead()&&!openDay?chip('Поручить повторный заезд','assign'):''
+   const available=!d||(!d.error&&!d.pending&&d.fits)
+   const actions=!planned(p)&&!p.fact.task&&!p.fact.visited&&!p.fact.reported&&openDay&&(isLead()||available)?(isLead()?chip('Поручить заезд','assign'):chip('Заехать на презентацию','accept')):isLead()&&!openDay?chip('Поручить повторный заезд','assign'):''
    el.innerHTML='<div class="gd-kind">'+esc(p.label)+chip('Закрыть','close')+'</div><h3>'+esc(p.name)+'</h3>'+
      '<p>'+esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')+'</p>'+
      (d?.result?'<b>После точки № '+d.after+' · '+clock(d.time)+'</b><p>Дорога '+round(d.km)+' км · '+d.drive+' мин дополнительно<br>На визит '+d.stay+' мин · '+(d.slack<0?'не хватает '+(-d.slack)+' мин':'останется '+d.slack+' мин')+'</p>'+(!d.fits?message('Заезд выходит за согласованные условия дня.'):''):message(detourText(p)))+
-     evidence(p)+actions+(!isLead()&&day<=today()?chip('Записать результат','visit'):'')+
-     (formKind?editor(p,formKind==='order'?['order']:['visit','reason']):'')+
+     (!p.hours&&!planned(p)?'<small>Часы работы уточните перед заездом.</small>':'')+evidence(p)+actions+(!isLead()&&day<=today()?chip('Записать результат презентации','visit'):'')+
+     (formKind?editor(p,formKind==='order'?['order']:['visit','reason'],formKind==='visit'):'')+
      '<details><summary>Карточка, история и оценка</summary>'+card(p,true)+'</details>'
  }
 
@@ -472,8 +497,8 @@ function mount(body,io){
  function eventLog(events){
    return events.slice().reverse().map(e=>`<div class="tw-row"><span><b>${esc(e.day)} · ${esc(labels[e.kind])}</b> ${esc(e.note)}<small>${esc(e.author)} ${e.followup?'→ '+esc(e.followup):''} ${e.duration?e.duration+' мин остановки с отчётом':''}</small></span></div>`).join('')
  }
- function editor(p,kinds){
-   return `<form class="tw-form"><label>Запись<select name="kind">${kinds.map(k=>`<option value="${k}">${labels[k]}</option>`).join('')}</select></label>
+ function editor(p,kinds,presentation=false){
+   return `<form class="tw-form"><label>${presentation?'Итог визита':'Запись'}<select name="kind" ${presentation?'data-presentation="1"':''}>${kinds.map(k=>`<option value="${k}">${presentation?(k==='visit'?'Презентация проведена':'Заезд не состоялся'):labels[k]}</option>`).join('')}</select></label>
     <label>Результат, причина или основание<textarea name="note" rows="2" required maxlength="950"></textarea></label>
     <div class="tw-flex">${input('followup','Срок / следующий шаг',kinds.length===1&&kinds[0]==='order'?(day<today()?today():day):'','date','name="followup" min="'+today()+'"')}<button class="btn-primary" type="submit">Сохранить</button></div>
     <small>Поручение требует срока. Проверку и подтверждение руководитель регистрирует вручную с обоснованием. Автоматических санкций нет.</small></form>`
@@ -544,7 +569,7 @@ function mount(body,io){
    const other=[['day','По пути'],['zones','Участки'],['report','Контроль']]
    body.innerHTML='<div class="gd-detail" hidden></div>'+summary()+
      '<div class="gd-tabs">'+other.map(([k,n])=>chip(n,'tab',k,k===screen)).join('')+'</div>'+
-     (screen==='day'?'<label class="gd-search">Найти точку по пути<input type="search" data-key="search" value="'+esc(search)+'" placeholder="Название или адрес"></label><div class="gd-list"></div>'+
+     (screen==='day'?'<h3>'+ (day<today()?'Точки у маршрута':'Куда заехать на презентацию')+'</h3>'+(day<today()?'<small>По доступному сейчас справочнику. Состояние точки на выбранную дату требует подтверждения.</small>':'')+'<label class="gd-search">Найти точку по пути<input type="search" data-key="search" value="'+esc(search)+'" placeholder="Название или адрес"></label><div class="gd-list"></div>'+
        '<details><summary>Условия маршрута</summary>'+input('band','Радиус поиска, м',band,'number','min="50" max="2000" step="50"')+
        input('extra','Допустимый заезд в дороге, мин',extra,'number','min="0" max="180"')+settingsPanel()+'</details>':
        screen==='zones'?'<label>Населённый пункт<input type="search" data-key="city" list="gd-places"><datalist id="gd-places"></datalist></label>'+sector():stats())+
@@ -591,7 +616,9 @@ function mount(body,io){
    if(kind==='order'&&!when){feedback('Укажите дату заезда.');return}
    if(kind==='confirm'&&!confirm('Вручную подтвердить результат проверки за '+day+'?'))return
    const button=form.querySelector('button[type="submit"]');button.disabled=true
-   await save(selected,kind,note,when)
+   const presentation=form.querySelector('[data-presentation]')
+   const result=presentation?(kind==='visit'?'Презентация проведена. ':'Заезд не состоялся. ')+note:note
+   await save(selected,kind,result,when)
    if(button.isConnected)button.disabled=false
  }
  body.oninput=e=>{
