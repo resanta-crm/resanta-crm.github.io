@@ -42,7 +42,16 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
 <body data-gps-compact>
 <header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="cca-help-button cca-gps-action" type="button" title="Как дать поручение" onclick="alert('Откройте остановки для разбора, выберите конкретную остановку и нажмите «Дать поручение». Ссылка и дата попадут в личный чат сотрудника.')">?</button><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
 <main>
-<div id="status" class="msg info">Проверяю данные рабочего дня…</div>
+<div id="status" role="status" class="msg info">Проверяю данные рабочего дня…</div>
+<div id="day-actions" class="row hide" style="margin-top:10px">
+  <button id="day-retry" type="button" class="btn primary">Повторить загрузку</button>
+  <a class="btn" href="/?crm-online=1">Открыть CRM</a>
+</div>
+<form id="day-picker" class="card hide">
+  <label for="day-worker">Менеджер</label>
+  <select id="day-worker" class="btn" required></select>
+  <button type="submit" class="btn primary">Открыть маршрут</button>
+</form>
 <section id="content" class="hide">
   <div class="card">
     <div class="row">
@@ -51,6 +60,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
       <button id="refresh" class="btn primary">Обновить сейчас</button>
     </div>
     <nav id="gd-days" aria-label="Последние дни менеджера"></nav>
+    <div id="day-detail-status" role="status" class="muted"></div>
     <div class="kpis" style="margin-top:14px">
       <div class="kpi"><small>Пробег</small><strong id="km">—</strong></div>
       <div class="kpi"><small>Визиты по отчётам</small><strong id="visTotal">—</strong></div>
@@ -123,11 +133,14 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
 <script>
 'use strict';
 const SUPABASE_URL='https://baqchjtvtmcfzwjjluhs.supabase.co',SUPABASE_KEY='sb_publishable_BzH2PH0XD4jXrWYcbcs5FA_28uIMFbd';
-const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const db=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const qs=new URLSearchParams(location.search),workday=qs.get('workday');
 let aggregate=null,map=null,busy=false,autoTimer=null,mapRouteCoords=[],mapPlanCoords=[],stopCollection=null,stopsVisible=false;
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function setStatus(text,kind='info'){const e=$('status');e.className='msg '+kind;e.innerHTML=text;}
+function setStatus(text,kind='info',retry=false){
+  const e=$('status');e.className='msg '+kind;e.textContent=text;
+  $('day-actions').classList.toggle('hide',!retry);
+}
 function closeGpsView(){if(parent!==window)parent.postMessage({type:'resanta-gps-close'},location.origin);else window.close();}
 function workDate(v){return /^\d{4}-\d{2}-\d{2}$/.test(String(v))?new Date(v+'T12:00:00Z').toLocaleDateString('ru-RU',{timeZone:'UTC'}):String(v||'');}
 function km(v){return((Number(v)||0)/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' км';}
@@ -139,11 +152,29 @@ function coord(lat,lng){return validCoord(lat)&&validCoord(lng)?[Number(lat),Num
 function safeTrackSegments(points,display){
  return window.crmGpsTrackDisplayV1.segments({route_points:points,display_route_points:display});
 }
-async function ensureAuth(){const {data,error}=await db.auth.getSession();if(error)throw error;if(!data?.session?.user)throw Error('Откройте карточку из авторизованной CRM.');return data.session.user;}
-async function getAggregate(rebuild=false){
+// Stop waiting even if the SDK is still acquiring a session lock in another tab.
+async function readDayRequest(start,signal,message,limit=12000){
+  if(signal?.aborted)throw Error('Загрузка отменена.');
+  const request=new AbortController();
+  const cancel=()=>request.abort();
+  const stopped=new Promise((_,reject)=>request.signal.addEventListener('abort',()=>reject(Error(message)),{once:true}));
+  signal?.addEventListener('abort',cancel,{once:true});
+  const timer=setTimeout(cancel,limit);
+  try{
+    const operation=start();
+    return await Promise.race([operation?.abortSignal?operation.abortSignal(request.signal):operation,stopped]);
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
+}
+async function ensureAuth(signal){
+  if(!db)throw Error('Модуль входа не загрузился. Повторите загрузку страницы.');
+  const {data,error}=await readDayRequest(()=>db.auth.getSession(),signal,'CRM долго подтверждает вход. Повторите загрузку.',9000);
+  if(error||!data?.session?.user)throw Error('Для просмотра маршрута войдите в CRM под своей учётной записью.');
+  return data.session.user;
+}
+async function getAggregate(rebuild,signal){
   if(!workday)throw new Error('Не указан рабочий день.');
   const fn=rebuild?'gps_rebuild_workday_aggregate_v236421':'gps_get_workday_aggregate_director_v236421';
-  const {data,error}=await db.rpc(fn,{p_workday_id:workday});
+  const {data,error}=await readDayRequest(()=>db.rpc(fn,{p_workday_id:workday}),signal,'Сервер пока не закончил разбор остановок.',18000);
   if(error)throw error;
   return data||{};
 }
@@ -233,10 +264,11 @@ function render(a){
   scheduleAuto();
 }
 let refreshNeeded=false
-let viewerUid=null,controller=null,dayToken=0,focused=false
+let viewerUid=null,controller=null,dayToken=0,focused=false,dayRead=null
 function resetDay(){
-  dayToken++;busy=false;refreshNeeded=false;clearInterval(autoTimer);controller?.destroy();controller=null;map?.destroy();map=null;aggregate=null;focused=false
+  dayToken++;dayRead?.abort();dayRead=null;busy=false;refreshNeeded=false;clearInterval(autoTimer);controller?.destroy();controller=null;map?.destroy();map=null;aggregate=null;focused=false
   $('content').classList.add('hide')
+  $('day-picker').classList.add('hide');$('day-worker').replaceChildren();$('day-detail-status').textContent=''
   for(const id of ['visits','stopList','offplanList','v2365gpslist','v2364bar','title','meta','diagSummary','gpsTiming','coordWarning','km','visTotal','pf','warnings','offplanTotal','gps-stop-total'])$(id)?.replaceChildren()
   $('gd-days').replaceChildren();$('streetStatus').textContent='';delete document.body.dataset.dayRole
   $('head').textContent='GPS-контроль'
@@ -254,11 +286,12 @@ async function drawMap(a){
   if(focused)return
   const type=qs.get('focus')
   if(!type)return
-  focused=true
   let row
   if(type==='stop')row=(a.physical_stops||[]).find(s=>Number(s.seq)===Number(qs.get('stop_seq')))
   if(type==='case')row=(a.planned_points||[]).find(p=>String(p.route_plan_id)===qs.get('route_plan_id'))
   if(type==='review')row=(a.offplan_gps_stops||[]).find(s=>s.start_at===qs.get('review_start')&&String(s.end_at||'')===String(qs.get('review_end')||''))
+  if(!row&&workday&&!a.director_version)return
+  focused=true
   const xy=row&&coord(row.lat,row.lng)
   if(xy)map.focus(xy,row.client_name||'Выбранная остановка',row.start_at?tm(row.start_at)+'–'+tm(row.end_at):'Плановая точка')
   else $('mapStatus').textContent='Для выбранной записи нет надёжных координат.'
@@ -266,7 +299,7 @@ async function drawMap(a){
 function dayHref(date,answer){
   const params=new URLSearchParams({day:date})
   if(answer.role!=='self')params.set('worker',answer.worker)
-  return location.pathname+'?v=day6#'+params
+  return location.pathname+'?v=day7#'+params
 }
 function recentDays(answer){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
@@ -279,15 +312,59 @@ function recentDays(answer){
   })
   $('gd-days').replaceChildren(...dayLinks)
 }
-async function itinerary(day,worker,order=null,revision=null){
-  const res=await db.rpc('crm_gps_visit_itinerary_v1',{p_day:day,p_worker:worker||null,p_order:order,p_revision:revision})
+async function itinerary(day,worker,order=null,revision=null,signal){
+  const call=()=>db.rpc('crm_gps_visit_itinerary_v1',{p_day:day,p_worker:worker||null,p_order:order,p_revision:revision})
+  const res=await (order===null?readDayRequest(call,signal,'Порядок визитов пока недоступен.'):call())
   if(res.error)throw Error(({ITINERARY_CONFLICT:'Порядок уже изменён. Обновите день.',ITINERARY_PLAN_CHANGED:'Изменился утверждённый план. Обновите день.'})[res.error.message]||'Порядок визитов и подтверждённый старт временно недоступны.')
   return res.data
 }
-async function scopedDay(day,worker,event=null){
-  const {data,error}=await db.rpc('crm_gps_route_day_v1',{p_day:day,p_worker:worker||null,p_event:event})
-  if(error)throw Error(({WATCH_INVALID:'Проверьте дату и поля карточки.',WATCH_DATE:'Укажите дату заезда.',WATCH_DUPLICATE:'Заезд уже назначен.',WATCH_EVIDENCE:'Сначала сохраните результат проверки.'})[error.message]||'Данные этого дня недоступны для текущей учётной записи.')
+async function scopedDay(day,worker,event=null,signal){
+  const call=()=>db.rpc('crm_gps_route_day_v1',{p_day:day,p_worker:worker||null,p_event:event})
+  const {data,error}=await (event===null?readDayRequest(call,signal,'Сервер долго отвечает. Повторите загрузку маршрута.'):call())
+  if(error){
+    const messages={WATCH_SCOPE:'Данные этого дня недоступны для текущей учётной записи.',WATCH_INVALID:'Проверьте дату и поля карточки.',WATCH_DATE:'Укажите дату заезда.',WATCH_DUPLICATE:'Заезд уже назначен.',WATCH_EVIDENCE:'Сначала сохраните результат проверки.'}
+    const scopeDenied=error.message==='WATCH_SCOPE'||error.code==='42501'||error.code==='P0002'
+    throw Object.assign(Error(messages[error.message]||(scopeDenied?messages.WATCH_SCOPE:'Не удалось получить данные дня. Повторите загрузку.')),{scopeDenied})
+  }
   return data
+}
+async function rosterForDay(day,signal){
+  const {data,error}=await readDayRequest(()=>db.rpc('crm_route_watch_v1',{p_worker:null,p_day:day,p_event:null}),signal,'Список менеджеров пока не загрузился.')
+  if(error||data?.uid!==viewerUid)throw Error('Список менеджеров недоступен для текущей учётной записи.')
+  return data
+}
+function chooseWorker(day,staff){
+  if(!Array.isArray(staff)||!staff.length)throw Error('На эту дату в вашей зоне доступа нет менеджеров.')
+  setStatus('Выберите менеджера для просмотра маршрута на '+workDate(day)+'.')
+  $('day-worker').replaceChildren(new Option('Выберите менеджера',''),...staff.map(name=>new Option(name,name)))
+  $('day-picker').dataset.day=day
+  $('day-picker').classList.remove('hide')
+}
+async function workdayHeader(signal){
+  // Only identify the day here. The scoped day RPC then checks employee and region.
+  const {data,error}=await readDayRequest(()=>db.from('gps_workdays').select('manager_name,work_date').eq('id',workday).maybeSingle(),signal,'Не удалось получить выбранный рабочий день вовремя.')
+  if(data?.manager_name&&data.work_date)return data
+  if(error&&error.code!=='42501')throw Error('Не удалось открыть выбранный рабочий день.')
+  // Some existing GPS supervisors have RPC access without direct access to the table.
+  const cached=await getAggregate(false,signal)
+  if(!cached?.manager_name||!cached.work_date)throw Error('Выбранный рабочий день недоступен.')
+  return {manager_name:cached.manager_name,work_date:cached.work_date,cached}
+}
+async function loadWorkdayDetails(answer,cached,force,token,signal,onReady){
+  const note=$('day-detail-status')
+  note.textContent='Уточняем остановки и время выезда…'
+  try{
+    let details=cached||await getAggregate(force,signal)
+    if(token!==dayToken)return
+    if(!force&&stale(details))details=await getAggregate(true,signal)
+    if(token!==dayToken)return
+    if(details?.manager_name!==answer.worker||details.work_date!==answer.day)throw Error('Разбор остановок пока недоступен.')
+    const tail=answer.gps?.at(-1)?.[2]*1000
+    const useTrack=tail&&(answer.gps.length<6000||!(Date.parse(details.source_last_point_at)>tail+90000))
+    render(useTrack?{...details,scopedTrack:answer.gps}:details)
+    onReady()
+    note.textContent=''
+  }catch{if(token===dayToken)note.textContent='Подробный разбор остановок пока недоступен. Можно повторить кнопкой «Обновить сейчас».'}
 }
 async function boot(force=false,quiet=false){
   if(busy){if(!quiet)refreshNeeded=true;return}
@@ -295,72 +372,102 @@ async function boot(force=false,quiet=false){
   const routeParams=new URLSearchParams(location.hash.slice(1))
   busy=true
   const token=++dayToken
+  dayRead?.abort();dayRead=new AbortController()
+  const signal=dayRead.signal
   let primaryShown=false
   try{
-    if(!quiet)setStatus('Загружаем карточку дня…')
-    const user=await ensureAuth()
+    if(!quiet){setStatus('Проверяем вход в CRM…');$('day-picker').classList.add('hide')}
+    const user=await ensureAuth(signal)
     if(token!==dayToken)return
     if(viewerUid&&viewerUid!==user.id){resetDay();location.reload();return}
     viewerUid=user.id
-    let a,answer
-    if(workday){
-      a=await getAggregate(force)
-      if(!force&&stale(a))a=await getAggregate(true)
+    if(!quiet)setStatus('Открываем план и GPS рабочего дня…')
+    const header=workday?await workdayHeader(signal):null
+    if(token!==dayToken)return
+    const dateFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'})
+    const day=header?.work_date||(routeParams.has('tomorrow')?dateFormat.format(Date.now()+86400000):routeParams.has('today')?dateFormat.format(Date.now()):routeParams.get('day'))
+    const requested=header?.manager_name||routeParams.get('worker')
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))throw Error('Выберите рабочий день в CRM.')
+    let answer
+    try{answer=await scopedDay(day,requested,null,signal)}
+    catch(e){
       if(token!==dayToken)return
-      if(!a?.manager_name||!a.work_date)throw Error('Рабочий день недоступен.')
-      render(a);primaryShown=true
-      answer=await scopedDay(a.work_date,a.manager_name)
-    }else{
-      const day=routeParams.has('tomorrow')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date(Date.now()+86400000)):routeParams.has('today')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date()):routeParams.get('day')
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))throw Error('Выберите рабочий день в CRM.')
-      answer=await scopedDay(day,routeParams.get('worker'))
-      if(token!==dayToken||answer?.uid!==viewerUid)return
-      a=crmGpsTerritory.personal(answer)
-      render(a)
+      if(workday&&!e.scopeDenied){
+        if(!quiet)setStatus('Открываем сохранённую сводку рабочего дня…')
+        const roster=await rosterForDay(day,signal)
+        if(token!==dayToken)return
+        if(!['df','dfs'].includes(roster.role)||!roster.staff.includes(requested))throw e
+        const saved=header.cached||await getAggregate(false,signal)
+        if(token!==dayToken)return
+        if(saved?.manager_name!==requested||saved.work_date!==day)throw e
+        controller?.destroy();controller=null;map?.clearAdvice()
+        render(saved);recentDays({day,worker:requested,role:roster.role})
+        document.body.dataset.dayRole=roster.role
+        $('day-detail-status').textContent='Показана последняя сводка. Чтобы повторить загрузку рекомендаций, нажмите «Обновить сейчас».'
+        return
+      }
+      if(requested||!e.scopeDenied)throw e
+      const roster=await rosterForDay(day,signal)
+      if(token!==dayToken)return
+      if(!['df','dfs'].includes(roster.role))throw e
+      chooseWorker(day,roster.staff)
+      return
     }
-    if(token!==dayToken||answer?.uid!==viewerUid||answer.worker!==a.manager_name||answer.day!==a.work_date)return
+    if(token!==dayToken)return
+    if(answer?.uid!==viewerUid||!answer.worker||answer.day!==day||(requested&&answer.worker!==requested))throw Error('Не удалось подтвердить доступ к выбранному маршруту.')
+    const a=crmGpsTerritory.personal(answer)
+    render(a);primaryShown=true
     document.body.dataset.dayRole=answer.role
     recentDays(answer)
-    if(workday&&answer.gps?.length){
-      const tail=answer.gps.at(-1)[2]*1000
-      if(answer.gps.length<6000||!(Date.parse(a.source_last_point_at)>tail+90000))await drawMap({...a,scopedTrack:answer.gps})
-    }
-    const worker=answer.worker,day=answer.day,uid=viewerUid
-    const todayMinsk=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
+    let adviceReady=false
+    if(workday)void loadWorkdayDetails(answer,header.cached,force,token,signal,()=>{if(adviceReady)controller?.update(answer,aggregate)})
+    const worker=answer.worker,uid=viewerUid
+    const todayMinsk=dateFormat.format(Date.now())
     if(day>=todayMinsk){
-      try{answer.itinerary=await itinerary(day,worker)}catch{answer.itinerary={unavailable:true,order:[]}}
+      try{answer.itinerary=await itinerary(day,worker,null,null,signal)}catch{answer.itinerary={unavailable:true,order:[]}}
       if(token!==dayToken||viewerUid!==uid)return
     }
     if(!controller){
       controller=crmGpsTerritory.mount($('gps-advice'),{worker,day,uid,role:answer.role,map,
         saveOrder:(ids,revision)=>itinerary(day,worker,ids,revision),valid:()=>uid===viewerUid,save:event=>{const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());return event.kind==='order'&&day<today?scopedDay(today,worker,{...event,note:'По итогам '+day+'. '+event.note}):scopedDay(day,worker,event)},
         refresh:()=>boot(false,false),
-        roster:async()=>{const r=await db.rpc('crm_route_watch_v1',{p_worker:null,p_day:day,p_event:null});if(r.error)throw r.error;return r.data},
+        roster:()=>rosterForDay(day),
         goDay:date=>location.assign(dayHref(date,answer))
       })
     }
     // GPS and the visit list stay usable while the local directory loads.
-    try{await crmGpsTerritory.directory()}catch{$('streetStatus').textContent='Локальный справочник временно недоступен · показаны точки CRM'}
-    if(token===dayToken&&viewerUid===uid)controller.update(answer,a)
+    try{await readDayRequest(()=>crmGpsTerritory.directory(),signal,'Локальный справочник временно недоступен.',8000)}
+    catch{if(token===dayToken)$('streetStatus').textContent='Локальный справочник временно недоступен · показаны точки CRM'}
+    if(token===dayToken&&viewerUid===uid){adviceReady=true;controller.update(answer,aggregate)}
   }catch(e){
     if(token!==dayToken)return
-    if(workday&&primaryShown&&aggregate){controller?.destroy();controller=null;map?.clearAdvice();void drawMap(aggregate);$('gps-advice').textContent=e.message||'Рекомендации пока недоступны.'}
-    else{resetDay();setStatus(esc(e.message||'Не удалось открыть карточку дня.'),'bad')}
+    if(primaryShown&&aggregate){controller?.destroy();controller=null;map?.clearAdvice();void drawMap(aggregate);$('gps-advice').textContent=e.message||'Рекомендации пока недоступны.'}
+    else{resetDay();setStatus(e.message||'Не удалось открыть карточку дня.','bad',true)}
   }finally{if(token===dayToken){busy=false;if(refreshNeeded){refreshNeeded=false;queueMicrotask(()=>boot())}}}
 }
 function scheduleAuto(){
   clearInterval(autoTimer)
   if(aggregate?.workday_status==='active')autoTimer=setInterval(()=>{if(!document.hidden)boot(!!workday,true)},60000)
 }
-db.auth.onAuthStateChange((event,session)=>{
+db?.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_OUT'||viewerUid&&session?.user?.id!==viewerUid){
-    viewerUid=null;resetDay();setStatus('Сессия изменилась. Откройте карточку из CRM.','info')
+    viewerUid=null;resetDay();setStatus('Сессия изменилась. Откройте карточку из CRM.','info',true)
   }
 })
 window.addEventListener('hashchange',()=>{if(!workday){resetDay();void boot()}})
 window.addEventListener('pagehide',()=>{viewerUid=null;resetDay()})
 window.addEventListener('pageshow',e=>{if(e.persisted)boot()})
 $('refresh').addEventListener('click',()=>boot(!!workday))
+$('day-retry').addEventListener('click',()=>db?boot():location.reload())
+$('day-picker').addEventListener('submit',event=>{
+  event.preventDefault()
+  const worker=$('day-worker').value
+  if(!worker||!viewerUid)return
+  const params=new URLSearchParams(location.hash.slice(1))
+  params.delete('tomorrow');params.delete('today')
+  params.set('day',$('day-picker').dataset.day);params.set('worker',worker)
+  location.hash=params.toString()
+})
 $('focusNow').addEventListener('click',focusNow)
 $('focusRoute').addEventListener('click',focusRoute)
 $('focusPlan').addEventListener('click',focusPlan)
@@ -399,6 +506,6 @@ document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=6&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=7&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
 </body>
 </html>
