@@ -6,7 +6,7 @@
 'use strict';
 if(w.RESANTA_ROUTE_DIRECTOR_360_V1)return;
 const ID='route-director-360',PAGE='page-routes-boss',CSS=ID+'-styles',DAY_LIMIT=20;
-const S={month:'',manager:'all',day:'',dayManager:'',ai:null,editor:false,audit:false,auditLoading:false,auditError:'',missingLimit:25,missingSearch:'',missingOpen:false,officeBusy:false,officeMessage:''};
+const S={month:'',manager:'all',day:'',ai:null,editor:false,audit:false,auditLoading:false,auditError:'',missingLimit:25,missingSearch:'',missingOpen:false,officeBusy:false,officeMessage:''};
 const officeRequests=new Map();
 let legalLabels=new Map(),legalEntities=new Map(),labelsLoaded=false,labelsBusy=false;
 async function refreshLegalLabels(){
@@ -108,6 +108,7 @@ function styles(){
  '#route-director-360 button:hover{background:#eff6ff}#route-director-360 button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}',
  '#route-director-360 button.rd-active,#route-director-360 button.rd-primary{background:var(--a,#185fa5);color:#fff;border-color:var(--a,#185fa5)}',
  '#route-director-360 .rd-select{padding:10px;border:1px solid #d7e3f2;border-radius:9px;background:var(--card,#fff);max-width:240px}',
+ '#route-director-360 .rd-manager-picker{position:relative;min-width:175px;color:#152f44}#route-director-360 .rd-manager-picker summary{font-size:16px;background:#fff;color:#173850;border:1px solid #acbcc9;border-radius:8px;padding:10px 12px;cursor:pointer}#route-director-360 .rd-picker-menu{position:absolute;top:100%;left:0;z-index:45;width:min(270px,85vw);padding:8px;background:#fff;border:1px solid #b4c3ce;border-radius:8px;box-shadow:0 6px 20px #0002}#route-director-360 .rd-picker-menu input,#route-director-360 .rd-picker-menu select{width:100%;max-width:none;color:#142e42;background:white;font-size:16px;box-sizing:border-box}#route-director-360 .rd-picker-menu input{padding:9px;margin-bottom:5px;border:1px solid #b4c3ce;border-radius:6px}#route-director-360 .rd-picker-menu option{padding:6px;color:#142e42;background:#fff}#route-director-360 .rd-map-link{font-weight:700;color:#195a91;padding:8px}',
  '#route-director-360 .rd-filters{display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
  '#route-director-360 .rd-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}',
  '#route-director-360 .rd-metric{border:1px solid var(--border,#e0e4e9);background:var(--card,#fff);border-radius:13px;padding:13px;min-width:0;text-align:left;color:var(--text,#111827)}',
@@ -191,10 +192,9 @@ function visibleDay(s){
   groups.get(key).push(p);
  });
  const cards=[...groups.values()].sort((a,b)=>Number(Boolean(b[0].is_office_day))-Number(Boolean(a[0].is_office_day)));
- const manager=S.manager==='all'?S.dayManager:S.manager;
+ const manager=S.manager==='all'?'':S.manager;
  const status=data.managerCounts?.find(entry=>entry.manager===manager);
- const chooser=S.manager==='all'?'<label>Менеджер <select data-day-manager aria-label="Менеджер выбранного дня"><option value="">Выберите менеджера</option>'+
-  scopeManagers().map(name=>'<option value="'+h(name)+'"'+(name===manager?' selected':'')+'>'+h(name)+'</option>').join('')+'</select></label>':'';
+ const dayLink=manager?'<a class="rd-map-link" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day3#day='+encodeURIComponent(d)+'&amp;worker='+encodeURIComponent(manager)+'">Карта дня</a>':'';
  const disabled=!manager||S.officeBusy?' disabled':'';
  const officeButton=entry=>entry.office?'<span class="rd-sub">'+h(entry.manager)+' · офисный день</span>':
   '<button type="button" data-action="office-day" data-date="'+h(d)+'" data-manager="'+h(entry.manager)+'"'+
@@ -203,9 +203,9 @@ function visibleDay(s){
   data.managerCounts.map(officeButton).join('')+'</div></details>':status?officeButton(status):'';
  const editor=d>=today()?'<button type="button" class="rd-primary" data-action="edit-day" data-date="'+h(d)+'"'+disabled+'>'+
   (status?.count||status?.office?'Изменить день':'Запланировать визиты')+'</button>':'';
- return '<div class="rd-detail"><div class="rd-panel-head"><b>'+h(humanDay(d))+' · '+data.count+' ТТ</b><div class="rd-filters">'+chooser+editor+office+'</div></div>'+
+ return '<div class="rd-detail"><div class="rd-panel-head"><b>'+h(humanDay(d))+' · '+h(manager||'Все менеджеры')+' · '+data.count+' ТТ</b><div class="rd-filters">'+dayLink+editor+office+'</div></div>'+
  (S.officeMessage?'<p class="rd-sub" role="status">'+h(S.officeMessage)+'</p>':'')+
- (cards.length?'<div class="rd-list">'+cards.slice(0,30).map(rows=>{
+ (cards.length?'<div class="rd-list">'+cards.map(rows=>{
   const p=rows[0],legalNames=new Set(rows.map(x=>legalLabels.get(String(x.client_id||''))).filter(Boolean));
   const label=p.is_office_day?'Офис':legalNames.size===1?[...legalNames][0]:(p.client_name||p.city||'Точка');
   const detail=rows.length>1?' · '+rows.length+' карточки по одному адресу':'';
@@ -241,7 +241,7 @@ function render(){
  const activeCount=s.active.length;
  el.innerHTML=
  '<div class="rd-top"><div><h3>Маршрут на месяц</h3>'+(S.editor?'<button data-action="close-editor">← К календарю</button>':'')+'</div>'+
- '<div class="rd-filters"><label>Менеджер <select class="rd-select" data-change="manager">'+options+'</select></label><label>Месяц <input class="rd-select" type="month" data-change="month" value="'+h(S.month)+'"></label></div></div>'+
+ '<div class="rd-filters"><details class="rd-manager-picker"><summary aria-label="Выбрать менеджера">'+h(selected==='all'?'Все менеджеры':selected)+'</summary><div class="rd-picker-menu"><input type="search" data-manager-search placeholder="Найти по фамилии" aria-label="Поиск менеджера"><select size="5" class="rd-select" aria-label="Менеджер" data-change="manager">'+options+'</select></div></details><label>Месяц <input class="rd-select" type="month" data-change="month" value="'+h(S.month)+'"></label></div></div>'+
  '<div data-rd-fact-coverage></div>'+
  '<div class="rd-grid">'+
  metric('','Покрытие клиентов · план',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · в маршруте / на прозвоне',false,'missing')+
@@ -266,6 +266,7 @@ function render(){
  '<section class="rd-panel"><div class="rd-actions"><button type="button" data-action="absences">Отсутствия и замещения</button></div></section>';
  p.classList.add('rd360');p.classList.toggle('rd360-editor',S.editor);p.classList.toggle('rd360-audit',S.audit);
  w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-rd-fact-coverage]'),{from:s.r.from,to:s.r.to,manager:selected},{onData:fact=>{
+  if(S.manager!==selected||S.month!==s.r.from.slice(0,7))return;
   for(const button of el.querySelectorAll('.rd-day[data-date]')){
    const day=button.dataset.date,stats=fact.days?.[day];
    if(day>fact.period.cutoff||!stats||(!stats.planned&&!stats.actual))continue;
@@ -345,12 +346,18 @@ function attach(){
  const el=root();if(!el||el.dataset.bound)return;el.dataset.bound='1';
  el.addEventListener('change',e=>{
   const type=e.target.dataset.change;
-  if(type==='manager'){clearAudit();S.manager=e.target.value;S.missingLimit=25;S.dayManager='';S.officeMessage='';S.editor=false;if(typeof rbMgrFilter!=='undefined')rbMgrFilter=S.manager;render();return}
+  if(type==='manager'){if(e.target.value!=='all'&&!scopeManagers().includes(e.target.value))return;clearAudit();S.manager=e.target.value;S.missingLimit=25;S.officeMessage='';S.editor=false;if(typeof rbMgrFilter!=='undefined')rbMgrFilter=S.manager;render();el.querySelector('.rd-manager-picker summary')?.focus?.();return}
   if(type==='month')chooseMonth(e.target.value);
-  if(e.target.matches?.('[data-day-manager]')){S.dayManager=e.target.value;S.officeMessage='';render();el.querySelector('[data-day-manager]')?.focus();}
+
  });
  el.addEventListener('toggle',e=>{if(e.target.id==='rd360-missing'&&e.target.isConnected)S.missingOpen=e.target.open;},true);
  el.addEventListener('input',e=>{
+  if(e.target.matches?.('[data-manager-search]')){
+   const select=el.querySelector('[data-change="manager"]'),q=normalized(e.target.value);
+   const names=scopeManagers().filter(n=>normalized(n).includes(q));
+   select.innerHTML=(!q?'<option value="all">Все менеджеры</option>':'')+names.map(n=>'<option value="'+h(n)+'">'+h(n)+'</option>').join('');
+   select.value=S.manager;return;
+  }
   if(!e.target.matches?.('[data-rd-client-search]'))return;
   S.missingSearch=e.target.value;S.missingLimit=25;
   el.querySelector('[data-rd-client-rows]').innerHTML=missingRows(snapshot());
@@ -362,7 +369,7 @@ function attach(){
    const current=date(S.month+'-01');current.setUTCMonth(current.getUTCMonth()+(action==='prev'?-1:1));chooseMonth(iso(current).slice(0,7));
   }
   else if(action==='day'){S.day=btn.dataset.date;S.officeMessage='';S.editor=false;render();}
-  else if(action==='edit-day'){openEditor(btn.dataset.date,S.manager==='all'?S.dayManager:S.manager);}
+  else if(action==='edit-day'){openEditor(btn.dataset.date,S.manager);}
   else if(action==='office-day'){void setOfficeDay(btn.dataset.date,btn.dataset.manager);}
   else if(action==='clear-office'){void setOfficeDay(btn.dataset.date,btn.dataset.manager,btn.dataset.markers.split(','));}
   else if(action==='missing'){S.missingOpen=true;el.querySelector('#rd360-missing').open=true;el.querySelector('#rd360-missing').scrollIntoView?.({behavior:'smooth',block:'nearest'});}
@@ -403,7 +410,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 function showPreparedDay(day,manager){
  if(!boss()||!page())return;
  if(day.slice(0,7)!==S.month)chooseMonth(day.slice(0,7));
- S.day=day;S.dayManager=manager;S.editor=true;render();
+ if(!scopeManagers().includes(manager))return;
+ S.day=day;S.manager=manager;if(typeof rbMgrFilter!=='undefined')rbMgrFilter=manager;S.editor=true;render();
 }
 function pointCompany(c){
  const name=normalized(c.name).replace(/["«»]/g,'');

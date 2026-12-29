@@ -69,12 +69,12 @@ if(!child){
   function open(id,silent){
     if(!id||silent===true)return;
     if(window.crmMobileGpsOpenV1?.(id))return;
-    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261217-chronological-track&_='+Date.now(),'_blank');
+    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-day-card&_='+Date.now(),'_blank');
     if(!w)return;
     const inject=()=>{try{
       if(w.closed||w.location.origin!==location.origin)return false;
       const d=w.document;if(d.querySelector('script[data-v2365]'))return true;
-      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=20261217-chronological-track&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
+      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=20261229-day-card&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
     }catch(_){return false}};
     try{w.addEventListener('load',inject,{once:true})}catch(_){}
     let n=0;const t=setInterval(()=>{n++;if(inject()||w.closed||n>40)clearInterval(t)},200);
@@ -95,9 +95,9 @@ if(typeof render!=='function'||typeof drawMap!=='function'||typeof coord!=='func
 patchRpc2365();
 const compact=document.body?.hasAttribute('data-gps-compact');
 
-let ev=[],marks=new Map(),pendingFocus=null;
+let ev=[],pendingFocus=null;
 const key=(k,r)=>k==='p'?'p:'+(r.route_plan_id||r.client_id||r.client_name||''):k==='o'?'o:'+(r.visit_id||r.client_id||r.client_name||''):'g:'+(r.cluster_id||r.first_seq||r.start_at||'');
-const visited=p=>['confirmed','gps_and_report','gps_only'].includes(String(p?.state||''));
+const visited=p=>p?.dayFact?p.dayFact.visited:p?.state==='gps_and_report'&&p.report_exists&&!p.gps_warning;
 
 function build(a){
   const x=[];
@@ -216,39 +216,9 @@ function decorate(a){
 
 const baseDraw=drawMap;
 drawMap=async function(a){
-  await baseDraw(a);marks=new Map();
-  if(!map||!window.ymaps)return;
-  for(const x of ev){
-    if(!x.c||(compact&&x.kind!=='p'))continue;
-    let preset='islands#greenCircleIcon',warn=false,balloonExtra='';
-    if(x.kind==='o'){
-      preset='islands#blueCircleIcon';
-      balloonExtra='<br>Внеплановый визит · отчёт записан';
-    }else if(x.kind==='g'){
-      const amb=!!x.g.ambiguous;
-      preset=amb?'islands#yellowCircleIcon':'islands#blueCircleIcon';
-      warn=amb;
-      if(amb){
-        const cand=(x.g.candidates||[]).slice(0,8).map(c=>'• '+esc(c.client_name||'Клиент')+(c.distance_m!=null?' · '+esc(dist(c.distance_m)):'')).join('<br>');
-        balloonExtra='<br><b>⚠ Несколько клиентов рядом — требуется уточнение</b><br>'+cand;
-      }else{
-        balloonExtra='<br><b>📍 GPS вне плана</b><br>'+esc([x.g.city,x.g.address].filter(Boolean).join(', '))+(x.g.distance_m!=null?'<br>Расстояние до клиента: '+esc(dist(x.g.distance_m)):'')+'<br>Отчёт менеджера не заполнен';
-      }
-    }else{
-      warn=!!x.p.gps_warning||String(x.p.state||'')==='report_no_gps';
-      if(warn)preset='islands#yellowCircleIcon';
-    }
-    const m=new ymaps.Placemark(x.c,{
-      iconContent:x.confirmed?String(x.no):'',
-      hintContent:(x.confirmed?'GPS-визит №'+x.no:'Событие без GPS-подтверждения')+' · '+x.n,
-      balloonContent:'<b>'+(x.confirmed?'GPS-визит №'+x.no:'Не подтверждено как отдельное посещение')+(x.t?' · '+tm(x.t):'')+'</b><br>'+esc(x.n)+(warn&&x.kind!=='g'?'<br>⚠ GPS требует проверки':'')+balloonExtra
-    },{preset});
-    map.geoObjects.add(m);marks.set(x.id,m);
-  }
-  if(pendingFocus!==null) {
-    const target=pendingFocus;pendingFocus=null;
-    setTimeout(()=>window.focusVisitV2364?.(target),70);
-  }
+  await baseDraw(a);
+  map?.setVisitOrder(ev.filter(x=>x.confirmed&&x.kind==='p'));
+  if(pendingFocus!==null){const target=pendingFocus;pendingFocus=null;setTimeout(()=>window.focusVisitV2364?.(target),0);}
 };
 
 window.focusVisitV2364=function(no){
@@ -263,18 +233,11 @@ window.focusVisitV2364=function(no){
   pendingFocus=Number(no);
   const info=document.getElementById('mapStatus');
   if(info){info.className='msg info';info.textContent='Готовлю карту и выделение GPS-события '+String(no)+'…'}
-  if(typeof key==='function'&&!key()&&typeof openKeyPanel==='function')openKeyPanel();
+
   return false;
  }
  try{
-  const mark=marks.get(x.id);
-  map.setCenter(x.c,17,{duration:300});
-  if(mark)mark.balloon.open();
-  else{
-   map.geoObjects.add(new ymaps.Placemark(x.c,{hintContent:'Выбранная GPS-остановка',balloonContent:
-    '<b>'+esc(x.n)+'</b><br>GPS-стоянка не является доказательством посещения конкретной ТТ.'},
-    {preset:'islands#redCircleDotIcon'}));
-  }
+  map.focus(x.c,x.n,x.kind==='g'?'GPS-остановка · сверить с отчётом':x.t?tm(x.t):'Событие рабочего дня');
   const info=document.getElementById('mapStatus');
   if(info){info.className='msg info';info.textContent='На карте выделено GPS-событие: '+x.n+
    '. Близость к нескольким ТТ не подтверждает посещение конкретного клиента.'}

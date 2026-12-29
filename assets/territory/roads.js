@@ -13,7 +13,7 @@ async function tile(name){
   cache.set(name,bytes)
   return bytes
 }
-function unpack(bytes,graph){
+function readEdges(bytes,visit){
   let x=0,y=0,i=0
   function delta(){
     let n=0,shift=0,b
@@ -26,7 +26,14 @@ function unpack(bytes,graph){
   while(i<bytes.length){
     const tag=bytes[i++]
     if(!tag){x+=delta();y+=delta();continue}
-    const u=x+delta(),v=y+delta(),a=key(x,y),b=key(u,v)
+    const u=x+delta(),v=y+delta()
+    visit(x,y,u,v,tag)
+    x=u;y=v
+  }
+}
+function unpack(bytes,graph){
+  readEdges(bytes,(x,y,u,v,tag)=>{
+    const a=key(x,y),b=key(u,v)
     const metres=distance([y/1e5,x/1e5],[v/1e5,u/1e5]),speed=tag%55
     if(!speed)throw Error('Некорректная скорость')
     if(!graph.has(a))graph.set(a,[])
@@ -34,8 +41,7 @@ function unpack(bytes,graph){
     const seconds=metres*3.6/speed
     if(tag>=55)graph.get(a).push(b,seconds,metres)
     if(tag<110)graph.get(b).push(a,seconds,metres)
-    x=u;y=v
-  }
+  })
 }
 function snap(point,graph){
   let best=null,access=350
@@ -88,11 +94,12 @@ function search(graph,from,targets){
   }
 }
 let graph,box
+const routes=new Map()
 async function network(points){
   const xs=points.map(p=>p[1]),ys=points.map(p=>p[0])
   const area=[Math.floor(Math.min(...xs)-.32),Math.floor(Math.min(...ys)-.2),Math.floor(Math.max(...xs)+.32),Math.floor(Math.max(...ys)+.2)]
   if(!graph||String(area)!==box){
-    graph=null;box=''
+    graph=null;box='';routes.clear()
     const grid=await fetch('./grid.json').then(r=>r.json())
     const tiles=Object.keys(grid).filter(k=>{const [x,y]=k.split('-').map(Number);return x>=area[0]&&x<=area[2]&&y>=area[1]&&y<=area[3]})
     if(!tiles.length||tiles.reduce((v,k)=>v+grid[k],0)>3400000)throw Error('Слишком большая область или нет карты. Проверьте координаты.')
@@ -102,8 +109,15 @@ async function network(points){
   }
   const stops=points.map(p=>snap(p,graph))
   return stops.map(a=>{
-    const route=search(graph,a.node,stops.map(b=>b.node))
-    return stops.map(b=>a===b?{km:0,min:0,line:[]}:route(a,b))
+    const ref=b=>a.node+','+a.access+':'+b.node+','+b.access
+    const missing=stops.filter(b=>a!==b&&!routes.has(ref(b)))
+    if(missing.length){
+      const route=search(graph,a.node,missing.map(b=>b.node))
+      for(const b of missing)routes.set(ref(b),route(a,b))
+    }
+    const row=stops.map(b=>a===b?{km:0,min:0,line:[]}:routes.get(ref(b)))
+    while(routes.size>4500)routes.delete(routes.keys().next().value)
+    return row
   })
 }
 function evaluate(order,arcs,stops,c){
@@ -169,14 +183,15 @@ function solve(stops,arcs,config){
 }
 function insert(stops,arcs,config,order){
   let best=null
-  for(let i=1;i<order.length;i++){
+  const lastDone=order.reduce((last,k,i)=>stops[k].done?i:last,-1)
+  for(let i=Math.max(1,lastDone+1);i<(order.length===1?2:order.length);i++){
     const list=order.slice();list.splice(i,0,stops.length-1)
     const test=evaluate(list,arcs,stops,config)
     if(better(test,best))best=test
   }
   return best
 }
-if(typeof module!=='undefined')module.exports={solve,evaluate,insert,unpack,search,snap}
+if(typeof module!=='undefined')module.exports={solve,evaluate,insert,unpack,search,snap,readEdges}
 else self.onmessage=async({data})=>{
   try{
     const {stops,config,order}=data,arcs=await network(stops.map(p=>p.xy))

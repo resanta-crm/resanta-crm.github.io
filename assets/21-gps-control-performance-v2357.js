@@ -36,7 +36,7 @@ function km(v){const n=Number(v)||0;return(n/1000).toLocaleString('ru-RU',{minim
 function clock(v){if(!v)return'—';try{return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}catch(_){return'—';}}
 function duration(a,b){const x=new Date(a).getTime(),y=b?new Date(b).getTime():Date.now();if(!Number.isFinite(x)||!Number.isFinite(y))return'';const m=Math.max(0,Math.round((y-x)/60000));return Math.floor(m/60)+' ч '+(m%60)+' мин';}
 function dist(v){const n=Number(v);if(!Number.isFinite(n))return'';return n<1000?Math.round(n)+' м':(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' км';}
-function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&workday='+encodeURIComponent(String(id||''));}
+function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&dayCard=20261229&workday='+encodeURIComponent(String(id||''));}
 function openViewer(id,silent){if(!id||silent===true)return;if(window.crmMobileGpsOpenV1?.(id))return;window.open(viewerUrl(id),'_blank','noopener');}
 window.crmOpenGpsViewerV2360=openViewer;
 
@@ -81,7 +81,12 @@ function currentPlace(w){
 }
 function renderRows(rows){
   const root=document.getElementById('gps-control-list');if(!root)return;
-  if(!rows.length){root.innerHTML='<div style="padding:18px;text-align:center;color:var(--sub)">За выбранную дату рабочих дней нет.</div>';return;}
+  if(!rows.length){
+    const manager=filterValue('gps-control-manager'),day=dateValue();
+    const link=manager&&manager!=='all'&&/^\d{4}-\d{2}-\d{2}$/.test(day)?
+      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day3#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
+    root.innerHTML='<div style="padding:18px;text-align:center;color:var(--sub)">За выбранную дату зарегистрированных рабочих дней нет. '+link+'</div>';return;
+  }
   root.innerHTML='<table class="gps-route-table"><thead><tr><th>Менеджер</th><th>Статус</th><th>Рабочий день</th><th>Где сейчас</th><th>Пробег</th><th>Визиты</th><th>План</th><th>Контроль</th><th></th></tr></thead><tbody>'+
     rows.map(w=>{
       const live=w.status==='active',t=gpsTruth(w),planned=Number(w.planned_count)||0,planVisited=Number(w.plan_visited_count)||0;
@@ -113,6 +118,12 @@ async function load(force=false){
   if(!active())return;
   if(flight&&!force)return flight;
   const seq=++reqSeq;
+  const scope=[dateValue(),filterValue('gps-control-manager'),filterValue('gps-control-status')].join('|');
+  const list=document.getElementById('gps-control-list');
+  if(list&&list.dataset.dayScope!==scope){
+    list.dataset.dayScope=scope;list.textContent='Загружаем выбранный день…';lastRows=[];
+    document.getElementById('gps-control-kpi')?.replaceChildren();
+  }
   flight=(async()=>{
     const args={p_date:dateValue(),p_manager:filterValue('gps-control-manager'),p_status:filterValue('gps-control-status')};
     const {data,error}=await db.rpc('gps_get_control_workdays_director_v2362',args);
@@ -123,8 +134,8 @@ async function load(force=false){
   })().catch(e=>{
     console.error('GPS '+VERSION,e);
     const root=document.getElementById('gps-control-list');
-    if(root&&active())root.innerHTML='<div style="padding:16px;border:1px solid #FECACA;background:#FEF2F2;color:#991B1B;border-radius:10px"><b>Не удалось загрузить директорскую GPS-сводку.</b><br>'+esc(e?.message||e)+'</div>';
-  }).finally(()=>{flight=null;});
+    if(root&&active()&&seq===reqSeq)root.innerHTML='<div style="padding:16px;border:1px solid #FECACA;background:#FEF2F2;color:#991B1B;border-radius:10px"><b>Не удалось загрузить директорскую GPS-сводку.</b><br>'+esc(e?.message||e)+'</div>';
+  }).finally(()=>{if(seq===reqSeq)flight=null;});
   return flight;
 }
 function installFilters(){

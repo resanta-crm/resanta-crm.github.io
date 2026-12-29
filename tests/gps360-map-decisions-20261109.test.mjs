@@ -47,7 +47,7 @@ test('a 100 km GPS jump or long gap cannot become a direct blue line',()=>{
  assert.equal(coords.valid.length,5);
  assert.equal(coords.gaps.length,1);
  assert.equal(coords.skipped,1);
- assert.match(viewer,/for\(const segment of clean\.segments\)/);
+ assert.match(file('assets/territory/day-map.js'),/for\(const segment of clean\.segments\)/);
  assert.match(file('assets/gps-viewer-osm-v23616.html'),/for\(const line of clean\.segments\)/);
 });
 test('an accepted GPS report is displayed explicitly without adding independently confirmed visits',()=>{

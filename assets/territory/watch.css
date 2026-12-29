@@ -1,51 +1,35 @@
-.tw{margin:12px 0;padding:12px;min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.45;text-align:left}
-.tw summary{cursor:pointer;color:var(--text);font-size:14px;font-weight:700;padding:5px 0}
-.tw-body{font-size:13px}
-.tw-body small,.tw-body label{display:block;color:var(--sub);font-size:12px}
-.tw-body small{margin:4px 0}
-.tw-body button,.tw-body input,.tw-body select,.tw-body textarea{font:inherit;max-width:100%;min-width:0;box-sizing:border-box}
-.tw-body input:not([type=checkbox]),.tw-body select,.tw-body textarea{padding:8px 10px;border:1px solid var(--border);background:var(--card,#fff);border-radius:8px;color:var(--text);display:block}
-.tw-body input[type=number]{width:90px}
-.tw-body button{cursor:pointer;min-height:34px;margin:0}
-.tw-body button:disabled{opacity:.55}
-.tw-body .chip.active{background:var(--blue,#2364c5);color:white}
-.tw-body .tw-hint,.tw-body p{margin:8px 0;line-height:1.45;font-size:13px}
-.tw-body .tw-hint{background:var(--bg,#f4f6fb);color:var(--sub);padding:8px 10px;border-radius:8px}
-.tw-flex,.tw-stop,.tw-row{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:9px 0}
-.tw-flex{align-items:flex-end}
-.tw-stop,.tw-row{padding:7px 0;border-bottom:1px solid var(--border)}
-.tw-stop strong{width:100%}
-.tw-row{width:100%;border:0;border-bottom:1px solid var(--border);text-align:left;background:transparent;color:inherit;justify-content:space-between}
-.tw-row>span:first-child:not(.tw-dot),.tw-row>span:nth-child(2){min-width:0;flex:1}
-.tw-list .tw-row>span:last-child{max-width:35%;text-align:right}
-.tw-list .tw-row:hover{background:var(--bg)}
-.tw-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
-.tw-map{position:sticky;top:64px;min-width:0}
-.tw canvas{display:block;touch-action:none;width:100%;height:clamp(285px,51vh,560px);border-radius:13px;cursor:grab;background:#eef4ef}
-.tw-zoom{position:absolute;top:8px;right:9px;display:flex;gap:4px}
-.tw .tw-zoom button{background:#fff;color:#17364a}
-.tw-body a{color:var(--blue,#1f65b0)}
-.tw-col{min-width:0}
-.tw-card:not([hidden]){border:1px solid var(--border);border-radius:12px;padding:12px;margin:4px 0}
-.tw-kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
-.tw-kpi>div{background:var(--bg);border:1px solid var(--border);padding:8px;border-radius:10px}
-.tw-kpi b{font-size:17px}
-.tw-body .tw-form textarea,.tw-body .tw-form select{width:100%}
-.tw-body .tw-form{background:var(--bg);padding:9px;border-radius:10px}
-.tw-body .tw-form label{margin-bottom:7px}
-.tw-body .tw-line{border-left:2px solid var(--border);margin:10px 0;padding-left:9px;max-height:370px;overflow:auto}
-.tw-line>div{padding:5px 0}
-.tw-line b{color:var(--blue)}
-.tw-body .tw-line small{display:inline}
-.tw-dot{color:#fff;font-size:15px;width:23px;border-radius:20px;text-align:center}
-.tw-list{max-height:530px;overflow:auto;overscroll-behavior:contain}
-.tw-error:not(:empty){position:sticky;bottom:15px;padding:10px;background:var(--bg);border:1px solid var(--border)}
-@media(max-width:900px){.tw-grid{display:block}.tw-map{position:relative;top:auto}.tw canvas{height:320px}.tw.card{padding:10px}.tw-body input,.tw-body select,.tw-body textarea{font-size:16px}.tw-body button{min-height:41px}.tw-body .chip{font-size:12px;padding:7px 9px}.tw-body .tw-stop label{max-width:48%}}
-@media print{body.tw-print *{visibility:hidden}body.tw-print .tw[open],body.tw-print .tw[open] *{visibility:visible}body.tw-print .tw[open]{position:absolute;left:0;top:0;width:100%;z-index:10000;background:white}body.tw-print .tw[open] button,body.tw-print .tw[open] form{display:none}.tw-list{max-height:none;overflow:visible}.tw-map{position:static}}
-#page-routes-boss.rd360.rd360:not(.rd360-editor):not(.rd360-audit) > #tw-routes-boss.tw:not([hidden]){display:block!important}
-.tw[hidden]{display:none!important}.tw-swatch[hidden]{display:none}
-.tw [hidden].tw-card{display:none}
-.tw .tw-row,.tw .tw-stop{overflow-wrap:anywhere;white-space:normal}
-.tw canvas,.tw [type=search],.tw .tw-flex label{max-width:100%}
-.tw .tw-flex>.chip{white-space:normal;height:auto}
-.tw .chip:focus-visible,.tw .tw-row:focus-visible{outline:2px solid #185bb0}
+/* Workday card, shared by the personal and director GPS views. */
+.gd-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(295px,1fr);gap:16px;align-items:start}
+.gd-mapcol{min-width:0;position:sticky;top:10px}
+#map.leaflet-container{height:clamp(360px,61vh,640px);min-height:0;background:#e8efec;isolation:isolate;font:14px system-ui}
+.gd-pin{display:grid;place-items:center;box-sizing:border-box;border:2px solid white;box-shadow:0 1px 3px #18394a80;font:bold 13px/1 system-ui;color:#fff;text-align:center}
+.gd-plan{background:#365e92;border-radius:50%}.gd-new{background:#82538d;border-radius:7px}.gd-crm{background:#26756d;border-radius:4px}
+.gd-report,.gd-stop,.gd-cluster{background:#635d43;border-radius:50%}.gd-cluster{background:#56577e}
+.gd-key{display:flex;flex-wrap:wrap;gap:12px;margin:9px 0;font-size:13px;font-weight:650;color:#365e92}
+.gd-key span:nth-child(2){color:#08745f}.gd-key span:nth-child(3){color:#80528d}
+.gd-source,#streetStatus{display:block;color:#546876;font-size:11px}.gd-source a{color:inherit}
+#gps-advice{min-width:0;font:15px/1.45 system-ui;color:#1b3444;overflow-wrap:anywhere}
+#gps-advice p{margin:6px 0}#gps-advice h3,#gps-advice h4{margin:5px 0}
+#gps-advice small,#gps-advice label{display:block;color:#476174;font-size:13px}
+#gps-advice button,#gps-advice input,#gps-advice select,#gps-advice textarea{font:inherit;min-width:0;max-width:100%;box-sizing:border-box}
+#gps-advice button{cursor:pointer;min-height:36px;border:1px solid #bfd0dd;border-radius:7px;color:#1c527a;background:white;padding:6px 10px;font-weight:600}
+#gps-advice button:focus-visible,#gps-advice summary:focus-visible{outline:3px solid #4f87be}
+#gps-advice button:disabled{opacity:.55}
+#gps-advice input:not([type=checkbox]),#gps-advice select,#gps-advice textarea{display:block;color:#19384d;background:#fff;border:1px solid #b9c9d4;border-radius:7px;padding:7px 9px;width:100%}
+#gps-advice details{border-top:1px solid #dfe6ea;padding:7px 0}#gps-advice summary{cursor:pointer;color:#285d82;font-weight:650}
+#gps-advice .active,#gps-advice [data-do=assign],#gps-advice [data-do=accept],#gps-advice [type=submit]{background:#215b8a;color:white}
+.gd-summary,.gd-detail,.gd-compare{display:grid;gap:5px;margin-bottom:10px;padding:12px;background:#f3f7fa;border-radius:9px}
+.gd-detail{background:#faf7fb;border:1px solid #dfd1e3}.gd-detail[hidden]{display:none}
+.gd-kind{display:flex;align-items:center;justify-content:space-between;font-weight:700;color:#70417b}
+.gd-summary button{justify-self:start;margin-top:3px}.gd-ok{color:#14624f}.gd-risk{color:#8e4021}
+.gd-evidence{padding:7px 9px;background:#eaf2f0;border-radius:7px}
+.gd-tabs,.tw-flex,.tw-stop,.tw-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:8px 0}
+.tw-row,.tw-stop{border-bottom:1px solid #dce5eb;padding:6px 0}.tw-row>span{min-width:0}
+.gd-search{margin:8px 0}.gd-list{display:grid;gap:5px;max-height:380px;overflow:auto}
+#gps-advice .gd-outlet{text-align:left;display:grid;gap:1px;padding:8px 10px}.gd-outlet span{font-size:13px;font-weight:500;color:#3b5366}
+.gd-feedback:not(:empty),.tw-hint{background:#eef3f6;padding:7px 9px;border-radius:6px}.gd-feedback:empty{display:none}
+.tw-kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.tw-kpi>div{padding:7px;border:1px solid #dce5eb;border-radius:6px}
+.tw-stop>strong{flex-basis:100%}.tw-slots input[type=number]{max-width:100px}
+body[data-day-role=self] .cca-gps-action{display:none!important}
+@media(max-width:760px){.gd-layout{grid-template-columns:minmax(0,1fr);gap:8px}.gd-mapcol{position:static}#map.leaflet-container{height:51vh;min-height:290px;max-height:480px}#gps-advice input,#gps-advice select,#gps-advice textarea{font-size:16px}#gps-advice button{min-height:42px}.gd-list{max-height:280px}.visit>div{min-width:0} header{flex-wrap:wrap;row-gap:5px} }
+@media print{.gd-mapcol{position:static}#gps-advice button,#gps-advice form{display:none}.gd-list{max-height:none;overflow:visible}}

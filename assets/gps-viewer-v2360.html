@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#185FA5">
 <title>GPS маршрут · Ресанта CRM</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<meta name="referrer" content="no-referrer">
+<script src="./vendor/supabase-js-2.121.0.js"></script>
+<link rel="stylesheet" href="./vendor/leaflet-1.9.4.css">
+<script src="./vendor/leaflet-1.9.4.js"></script>
+<script src="./territory/day-map.js?v=3"></script>
+<script src="./territory/watch.js?v=3"></script>
 <style>
 :root{--a:#185FA5;--bg:#F8FAFC;--border:#E5E7EB;--text:#111827;--sub:#6B7280;--r:#991B1B;--am:#92400E;--g:#166534}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
@@ -28,6 +33,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
 </style>
 <script src="./316-gps-track-display-v1.js?v=20261217-chronological-track"></script>
 <link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
+<link rel="stylesheet" href="./territory/watch.css?v=3">
 </head>
 <body data-gps-compact>
 <header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="cca-help-button cca-gps-action" type="button" title="Как дать поручение" onclick="alert('Откройте остановки для разбора, выберите конкретную остановку и нажмите «Дать поручение». Ссылка и дата попадут в личный чат сотрудника.')">?</button><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
@@ -56,22 +62,10 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
       <button id="focusPlan" class="btn">🗓 Весь план</button>
       <button id="toggleStops" class="btn">🔧 Диагностика GPS</button>
     </div>
-    <div id="mapKeyPanel" class="hide" style="margin:0 0 10px;padding:12px;border:1px solid #BFDBFE;border-radius:10px;background:#EFF6FF">
-      <div style="font-weight:800;margin-bottom:6px">🗺 API-ключ Яндекс Карт</div>
-      <div class="muted" style="margin-bottom:8px">Ключ сохраняется в CRM для Александра Паюшина и Сидаровича К.Н. и автоматически восстанавливается на их браузерах. Нужен JavaScript API Яндекс Карт 2.1 с разрешённым доменом resanta-crm.by.</div>
-      <div class="row">
-        <input id="mapKeyInput" type="text" autocomplete="off" spellcheck="false" placeholder="Вставьте API-ключ" style="flex:1;min-width:260px;padding:10px 12px;border:1px solid #BFDBFE;border-radius:9px;font-size:14px">
-        <button id="saveMapKey" class="btn primary">Сохранить и открыть карту</button>
-        <button id="cancelMapKey" class="btn">Отмена</button>
-      </div>
-    </div>
-    <div id="map"></div>
-    <details class="legend"><summary>✦ Обозначения на карте</summary>
-      <span>Зелёный — визит или отчёт в пределах допуска</span>
-      <span>Жёлтый — нужна проверка</span>
-      <span>Красный — нет подтверждения визита</span>
-      <span>Синий — отчёт вне утверждённого маршрута</span>
-    </details>
+    <div class="gd-layout"><div class="gd-mapcol"><div id="map" aria-label="Карта рабочего дня"></div>
+      <div class="gd-key"><span>━ Маршрут</span><span>━ Факт GPS</span><span>┄ Заезд по пути</span></div>
+      <small id="streetStatus" role="status"></small><small class="gd-source">© OpenStreetMap contributors · <a href="./territory/NOTICE.txt" target="_blank" rel="noopener">Источник дорог</a></small>
+    </div><aside class="tw-body" id="gps-advice" aria-label="Рекомендации и торговые точки">Загружаем рекомендации…</aside></div>
   </div>
 
   <div class="card">
@@ -93,7 +87,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
     <summary>✦ Диагностика GPS</summary>
     <div class="inside">
       <div id="gpsTiming" class="muted"></div><div id="diagSummary" class="muted"></div>
-      <button id="setMapKey" class="btn">Подключить Яндекс Карты</button>
+
       <div id="stopList" style="margin-top:8px"></div>
     </div>
   </details>
@@ -118,43 +112,7 @@ function coord(lat,lng){return validCoord(lat)&&validCoord(lng)?[Number(lat),Num
 function safeTrackSegments(points,display){
  return window.crmGpsTrackDisplayV1.segments({route_points:points,display_route_points:display});
 }
-function key(){try{return String(localStorage.getItem('resanta_yandex_maps_api_key_v2358')||localStorage.getItem('resanta_yandex_maps_api_key_v2351')||'').trim();}catch(_){return'';}}
-function storeLocalKey(v){try{localStorage.setItem('resanta_yandex_maps_api_key_v2351',v);localStorage.setItem('resanta_yandex_maps_api_key_v2358',v);return true}catch(_){return false}}
-async function hydrateSharedMapKey(){
-  const local=key();
-  try{
-    const {data,error}=await db.rpc('crm_get_yandex_maps_key_v23686',{});
-    if(error)throw error;
-    const shared=String(data||'').trim();
-    if(shared){storeLocalKey(shared);syncKeyButton();return shared}
-    if(local){
-      const {error:saveError}=await db.rpc('crm_set_yandex_maps_key_v23686',{p_api_key:local});
-      if(!saveError)return local;
-    }
-  }catch(e){console.warn('Shared Yandex key v23.6.86',e)}
-  return local;
-}
-function syncKeyButton(){const b=$('setMapKey');if(b)b.textContent=key()?'🔑 Сменить ключ Яндекс Карт':'🗺 Подключить Яндекс Карты';}
-function openKeyPanel(){const p=$('mapKeyPanel'),i=$('mapKeyInput');if(!p)return;p.classList.remove('hide');if(i){i.value=key();setTimeout(()=>{try{i.focus();i.select()}catch(_){}},30)}}
-function closeKeyPanel(){const p=$('mapKeyPanel');if(p)p.classList.add('hide');}
-async function saveMapKey(){
-  const i=$('mapKeyInput'),v=String(i?.value||'').trim();
-  if(!v){i?.focus();return}
-  const b=$('saveMapKey');if(b){b.disabled=true;b.textContent='Сохраняю для Паюшина и Сидаровича…'}
-  try{
-    const {error}=await db.rpc('crm_set_yandex_maps_key_v23686',{p_api_key:v});
-    if(error)throw error;
-    if(!storeLocalKey(v))throw new Error('Браузер не дал сохранить ключ локально');
-  }catch(e){
-    if(b){b.disabled=false;b.textContent='Сохранить и открыть карту'}
-    $('mapStatus').className='msg bad';$('mapStatus').textContent='Не удалось сохранить общий ключ CRM: '+(e?.message||e);return
-  }
-  if(b){b.disabled=false;b.textContent='Сохранить и открыть карту'}
-  closeKeyPanel();syncKeyButton();
-  $('mapStatus').className='msg info';$('mapStatus').textContent='Общий ключ сохранён для Паюшина и Сидаровича. Подключаю Яндекс Карты…';
-  if(aggregate)drawMap(aggregate).catch(e=>{$('mapStatus').className='msg bad';$('mapStatus').textContent='Карта не открылась: '+(e.message||e);openKeyPanel()});
-}
-async function ensureAuth(){const {data,error}=await db.auth.getSession();if(error)throw error;if(!data?.session)throw new Error('Нет активной сессии CRM. Вернитесь в CRM, войдите и откройте маршрут снова.');}
+async function ensureAuth(){const {data,error}=await db.auth.getSession();if(error)throw error;if(!data?.session?.user)throw Error('Откройте карточку из авторизованной CRM.');return data.session.user;}
 async function getAggregate(rebuild=false){
   if(!workday)throw new Error('Не указан рабочий день.');
   const fn=rebuild?'gps_rebuild_workday_aggregate_v236421':'gps_get_workday_aggregate_director_v236421';
@@ -171,6 +129,8 @@ function stale(a){
 }
 function pendingText(a){return a?.workday_status==='active'?'⏳ Визит ожидается':'Визит не подтверждён';}
 function visitPresentation(p,a){
+  if(p.dayFact)return {cls:p.dayFact.visited?'st-ok':'st-muted',title:p.dayFact.state,note:p.dayFact.duration?'Остановка у точки · '+p.dayFact.duration+' мин':''};
+  if(p.state==='report_nearby')return {cls:'st-warn',title:'Есть отчёт у точки',note:'Для подтверждения визита нужна также остановка по GPS.'};
   const within=window.crmGpsTrackDisplayV1.reportNear(p);
   if(within)return within;
   const state=String(p.state||'');
@@ -234,166 +194,119 @@ function render(a){
   const depart=a.actual_departure_at?tm(a.actual_departure_at):'—';
   const enabled=a.gps_enabled_at?tm(a.gps_enabled_at):'—';
   const departNote=a.departure_basis==='confirmed_home_zone'?' · 🏠 Дом подтверждён':a.departure_basis==='suggested_start_zone'?' · 📍 стартовая зона ожидает подтверждения':'';
-  $('meta').textContent=a.workday_status==='active'?'Рабочий день открыт':'Рабочий день завершён';
+  $('meta').textContent=a.workday_status==='active'?'Рабочий день открыт':a.workday_status==='completed'?'Рабочий день завершён':'План на день';
   $('gpsTiming').textContent='GPS включён: '+enabled+' · фактический выезд: '+depart+departNote+' · последняя GPS '+dt(a.source_last_point_at)+' · данные обновлены '+dt(a.generated_at);
   $('head').textContent=(a.manager_name||'GPS')+' · '+workDate(a.work_date);
-  $('km').textContent=km(a.distance_m);
+  $('km').textContent=a.distance_m==null?'—':km(a.distance_m);
   $('visTotal').textContent=String(a.visit_total||0)+(Number(a.offplan_count)>0?' (+'+a.offplan_count+' вне плана)':'');
   $('pf').textContent=(a.planned_report_count??a.visited_count??0)+' / '+(a.planned_count||0);
   $('warnings').textContent=a.gps_warning_count||0;
   renderVisits(a);renderOffplan(a);renderDiagnostics(a);
-  syncKeyButton();
-  drawMap(a).catch(e=>{const msg=String(e?.message||e);$('mapStatus').className='msg bad';$('mapStatus').textContent='Карта не открылась: '+msg;if(!key())openKeyPanel();});
+  drawMap(a).catch(()=>{$('mapStatus').textContent='Карта недоступна. План и отчёты показаны в списке.'});
   scheduleAuto();
 }
-function loadYandex(){return new Promise((resolve,reject)=>{if(window.ymaps){ymaps.ready(()=>resolve(ymaps));return;}const api=key();if(!api){reject(new Error('API-ключ Яндекс Карт не найден. Нажмите «Подключить Яндекс Карты» в диагностике.'));return;}const s=document.createElement('script');s.src='https://api-maps.yandex.ru/2.1/?apikey='+encodeURIComponent(api)+'&lang=ru_RU';s.async=true;s.onload=()=>window.ymaps?ymaps.ready(()=>resolve(ymaps)):reject(new Error('Яндекс API не инициализирован'));s.onerror=()=>reject(new Error('Не удалось загрузить API Яндекс Карт. Проверьте ключ и разрешённый домен.'));document.head.appendChild(s);});}
-function safeBounds(coords){
- const bounds=(coords||[]).reduce((box,c)=>{
-  if(!Array.isArray(c)||c.length!==2||!c.every(Number.isFinite))return box;
-  if(!box)return [c.slice(),c.slice()];
-  for(let i=0;i<2;i++){box[0][i]=Math.min(box[0][i],c[i]);box[1][i]=Math.max(box[1][i],c[i]);}
-  return box;
- },null);
- if(!bounds)return false;
- if(bounds[0][0]===bounds[1][0]&&bounds[0][1]===bounds[1][1])map.setCenter(bounds[0],14);
- else map.setBounds(bounds,{checkZoomRange:true,zoomMargin:45});
- return true;
+let refreshNeeded=false
+let viewerUid=null,controller=null,dayToken=0,focused=false
+function resetDay(){
+  dayToken++;busy=false;refreshNeeded=false;clearInterval(autoTimer);controller?.destroy();controller=null;map?.destroy();map=null;aggregate=null;focused=false
+  $('content').classList.add('hide')
+  for(const id of ['visits','stopList','offplanList','v2365gpslist','v2364bar','title','meta','diagSummary','gpsTiming','coordWarning','km','visTotal','pf','warnings','offplanTotal','gps-stop-total'])$(id)?.replaceChildren()
+  $('head').textContent='GPS-контроль'
 }
-function focusNow(){if(!mapRouteCoords.length)return;map.setCenter(mapRouteCoords[mapRouteCoords.length-1],14);}
-function focusRoute(){if(!safeBounds(mapRouteCoords))focusNow();}
-function focusPlan(){const x=[...mapPlanCoords];if(mapRouteCoords.length)x.push(mapRouteCoords[mapRouteCoords.length-1]);if(!safeBounds(x))focusNow();}
-function toggleStops(){
-  if(!map||!stopCollection)return;
-  if(stopsVisible){try{map.geoObjects.remove(stopCollection);}catch(_){}stopsVisible=false;$('toggleStops').textContent='Показать остановки';}
-  else{try{map.geoObjects.add(stopCollection);}catch(_){}stopsVisible=true;$('toggleStops').textContent='Скрыть остановки';}
-}
+function focusNow(){map?.here()}
+function focusRoute(){map?.showRoute(mapRouteCoords)}
+function focusPlan(){map?.showPlan()}
+function toggleStops(){if(map)$('toggleStops').textContent=map.toggle()?'Скрыть остановки':'Показать остановки'}
 async function drawMap(a){
-  const y=await loadYandex(),rows=Array.isArray(a.route_points)?a.route_points:[],stops=Array.isArray(a.physical_stops)?a.physical_stops:[],plans=Array.isArray(a.planned_points)?a.planned_points:[],off=Array.isArray(a.offplan_visits)?a.offplan_visits:[];
-  const clean=safeTrackSegments(rows,a.display_route_points);
-  mapRouteCoords=clean.valid;mapPlanCoords=plans.map(p=>coord(p.lat,p.lng)).filter(Boolean);stopsVisible=false;
-  $('toggleStops').textContent='Показать остановки';
-  $('mapStatus').className='msg info';
-  $('mapStatus').textContent=clean.valid.length
-    ?(clean.gaps.length?'GPS-трек · пунктир — пропуски или низкая точность GPS':clean.breaks?'GPS-трек · есть неподтверждённые разрывы':'GPS-трек')
-    :'GPS-трек за день недоступен';
-  $('diagSummary').textContent='Точек на карте: '+clean.valid.length+' из '+(a.raw_points||0)+' записанных. Разрывы движения: '+clean.breaks+' · участки низкой точности: '+clean.lowAccuracy+'.';
-  if(map){try{map.destroy()}catch(_){}map=null;}
-  const center=mapRouteCoords.length?mapRouteCoords[mapRouteCoords.length-1]:mapPlanCoords.length?mapPlanCoords[0]:[55.19,30.20];
-  map=new y.Map('map',{center,zoom:14,controls:['zoomControl','typeSelector','fullscreenControl']},{suppressMapOpenBlock:true});
-
-  if(mapRouteCoords.length>1){
-    for(const gap of clean.gaps){
-      map.geoObjects.add(new y.Polyline(gap,{hintContent:'Участок с пропуском GPS или низкой точностью'},{strokeColor:'#76869b',strokeWidth:3,strokeOpacity:.85,strokeStyle:'dash'}));
-    }
-    for(const segment of clean.segments){
-      map.geoObjects.add(new y.Polyline(segment,{}, {strokeColor:'#1666d3',strokeWidth:5,strokeOpacity:.92}));
-    }
-    map.geoObjects.add(new y.Placemark(mapRouteCoords[0],{hintContent:'Первая пригодная GPS-точка'},{preset:'islands#greenCircleDotIcon'}));
-  }
-  if(mapRouteCoords.length){
-    map.geoObjects.add(new y.Placemark(mapRouteCoords[mapRouteCoords.length-1],{hintContent:'Менеджер сейчас / последняя GPS',balloonContent:'<b>Последняя GPS-точка</b><br>'+esc(dt(a.source_last_point_at))},{preset:'islands#blueCircleDotIcon'}));
-  }
-
-  for(const p of plans){
-    const c=coord(p.lat,p.lng);if(!c)continue;
-    const good=['confirmed','gps_and_report','gps_only','report_nearby'].includes(String(p.state||'')),warn=String(p.state||'')==='report_no_gps'||!!p.gps_warning;
-    const preset=good&&!warn?'islands#greenCircleIcon':warn?'islands#yellowCircleIcon':'islands#redCircleIcon';
-    const st=visitPresentation(p,a);
-    map.geoObjects.add(new y.Placemark(c,{hintContent:p.client_name||'Клиент',balloonContent:`<b>${esc(p.client_name||'Клиент')}</b><br>${esc([p.city,p.address].filter(Boolean).join(', '))}<br><b>${esc(st.title)}</b><br>${esc(st.note)}`},{preset}));
-  }
-
-  for(const v of off){
-    const c=coord(v.lat,v.lng);if(!c)continue;
-    map.geoObjects.add(new y.Placemark(c,{hintContent:'Вне плана: '+(v.client_name||'Клиент'),balloonContent:`<b>Внеплановый визит</b><br>${esc(v.client_name||'Клиент')}<br>${tm(v.created_at)} · ${esc(String(v.gps_status||'GPS не указан'))}`},{preset:'islands#blueCircleIcon'}));
-  }
-
-  stopCollection=new y.GeoObjectCollection();
-  for(const s of stops){
-    const cc=coord(s.lat,s.lng);if(!cc)continue;
-    const original=String(s.classification||'unidentified');const cls=original==='technical'?'unidentified':original;
-    if(cls==='planned_tt')continue;
-    const m=Number(s.minutes||0).toFixed(0);
-    let icon='Ост. '+s.seq+' · '+m+' мин',preset='islands#orangeStretchyIcon',title=s.classification_label||'Остановка '+s.seq;
-    if(cls==='unidentified'){icon='Разбор '+s.seq+' · '+m+' мин';preset='islands#orangeStretchyIcon';title='❔ Неопознанная GPS-стоянка · причина не подтверждена';}
-    else if(cls==='home'){icon='🏠 Дом · '+m+' мин';preset='islands#brownStretchyIcon';title='🏠 Дом';}
-    else if(cls==='start_zone'){icon='Старт · '+m+' мин';preset='islands#yellowStretchyIcon';title='📍 Стартовая стоянка';}
-    else if(cls==='offplan'){icon='Вне плана · '+m+' мин';preset='islands#orangeStretchyIcon';title=s.classification_label||'⚠️ Внеплановая остановка';}
-    stopCollection.add(new y.Placemark(cc,{
-      iconContent:icon,
-      hintContent:title,
-      balloonContent:`<b>${esc(title)}</b><br>Остановка ${esc(s.seq)} · ${tm(s.start_at)}—${tm(s.end_at)} · <b>${m} мин</b><br>Средняя точность ±${Number(s.avg_accuracy||0).toFixed(0)} м`
-    },{preset}));
-  }
-
-  const focus=qs.get('focus'),requestedStop=Number(qs.get('stop_seq')),requestedPlan=qs.get('route_plan_id');
-  if(focus==='stop'&&Number.isInteger(requestedStop)&&requestedStop>0){
-    const selected=stops.find(x=>Number(x.seq)===requestedStop);
-    const c=selected?coord(selected.lat,selected.lng):null;
-    if(c){
-      const m=new y.Placemark(c,{
-        hintContent:'Выбранная остановка №'+requestedStop,
-        balloonContent:'<b>Остановка №'+requestedStop+'</b><br>'+tm(selected.start_at)+'—'+tm(selected.end_at)+
-          ' · '+Number(selected.minutes||0).toFixed(1)+' минут. Данные GPS не являются автоматическим доказательством визита.'
-      },{preset:'islands#redDotIcon'});
-      map.geoObjects.add(m);map.setCenter(c,17);try{m.balloon.open()}catch(_){}
-    }else{
-      $('mapStatus').textContent='Для выбранной остановки нет надёжных координат. Выведен маршрут рабочего дня.';
-      focusNow();
-    }
-  }else if(focus==='review'&&qs.get('review_start')){
-    const selected=(a.offplan_gps_stops||[]).find(x=>x.start_at===qs.get('review_start')&&String(x.end_at||'')===String(qs.get('review_end')||''));
-    const c=selected?coord(selected.lat,selected.lng):null;
-    if(c){
-      const m=new y.Placemark(c,{
-        hintContent:'Выбранная GPS-остановка для разбора',
-        balloonContent:'<b>Остановка для разбора</b><br>'+tm(selected.start_at)+'—'+tm(selected.end_at)+
-          ' · '+Number(selected.minutes||0).toFixed(1)+' минут'+(selected.client_name?'<br>'+esc(selected.client_name):'')
-      },{preset:'islands#redDotIcon'});
-      map.geoObjects.add(m);map.setCenter(c,17);try{m.balloon.open()}catch(_){}
-    }else{
-      $('mapStatus').textContent='Для выбранной остановки нет надёжных координат. Выделена её запись в разделе «Остановки для разбора».';
-    }
-  }else if(focus==='case'&&/^[a-f0-9-]{36}$/i.test(String(requestedPlan||''))){
-    const found=plans.find(x=>String(x.route_plan_id)===requestedPlan);
-    const c=found?coord(found.lat,found.lng):null;
-    if(c){
-      const m=new y.Placemark(c,{
-        hintContent:'ТТ на разборе: '+String(found.client_name||''),
-        balloonContent:'<b>'+esc(found.client_name||'Торговая точка')+
-         '</b><br>Решение руководителя и GPS-доказательства имеют разный статус.'
-      },{preset:'islands#violetDotIcon'});
-      map.geoObjects.add(m);map.setCenter(c,17);try{m.balloon.open()}catch(_){}
-    }else{
-      $('mapStatus').textContent='Для выбранной ТТ нет достоверных координат. Открыт маршрут дня.';
-      focusNow();
-    }
-  }else if(!safeBounds(mapRouteCoords))safeBounds(mapPlanCoords);
+  const clean=a.scopedTrack?crmGpsTerritory.track(a.scopedTrack):safeTrackSegments(a.route_points||[],a.display_route_points)
+  mapRouteCoords=clean.valid
+  $('mapStatus').textContent=clean.valid.length?'Факт GPS · '+clean.valid.length+' отметок'+(clean.breaks?' · есть разрывы':''):'Пока нет отметок GPS'
+  map ||=crmLocalDayMap.create()
+  map.update(a,clean)
+  if(focused)return
+  const type=qs.get('focus')
+  if(!type)return
+  focused=true
+  let row
+  if(type==='stop')row=(a.physical_stops||[]).find(s=>Number(s.seq)===Number(qs.get('stop_seq')))
+  if(type==='case')row=(a.planned_points||[]).find(p=>String(p.route_plan_id)===qs.get('route_plan_id'))
+  if(type==='review')row=(a.offplan_gps_stops||[]).find(s=>s.start_at===qs.get('review_start')&&String(s.end_at||'')===String(qs.get('review_end')||''))
+  const xy=row&&coord(row.lat,row.lng)
+  if(xy)map.focus(xy,row.client_name||'Выбранная остановка',row.start_at?tm(row.start_at)+'–'+tm(row.end_at):'Плановая точка')
+  else $('mapStatus').textContent='Для выбранной записи нет надёжных координат.'
+}
+async function scopedDay(day,worker,event=null){
+  const {data,error}=await db.rpc('crm_gps_route_day_v1',{p_day:day,p_worker:worker||null,p_event:event})
+  if(error)throw Error(({WATCH_INVALID:'Проверьте дату и поля карточки.',WATCH_DATE:'Укажите дату заезда.',WATCH_DUPLICATE:'Заезд уже назначен.',WATCH_EVIDENCE:'Сначала сохраните результат проверки.'})[error.message]||'Данные этого дня недоступны для текущей учётной записи.')
+  return data
 }
 async function boot(force=false,quiet=false){
-  if(busy)return;busy=true;
+  if(busy){if(!quiet)refreshNeeded=true;return}
+  if(quiet&&($('gps-advice').contains(document.activeElement)&&document.activeElement.matches('input,textarea,select')||Array.from($('gps-advice').querySelectorAll('textarea')).some(t=>t.value.trim())))return
+  const routeParams=new URLSearchParams(location.hash.slice(1))
+  busy=true
+  const token=++dayToken
+  let primaryShown=false
   try{
-    if(!quiet)setStatus(force?'Обновляю маршрут и визиты…':'Проверяю маршрут…');
-    await ensureAuth();
-    await hydrateSharedMapKey();
-    let a=await getAggregate(force);
-    if(!force&&stale(a)){if(!quiet)setStatus('Есть новые данные — обновляю маршрут и посещения…');a=await getAggregate(true);}
-    render(a);
+    if(!quiet)setStatus('Загружаем карточку дня…')
+    const user=await ensureAuth()
+    if(token!==dayToken)return
+    if(viewerUid&&viewerUid!==user.id){resetDay();location.reload();return}
+    viewerUid=user.id
+    let a,answer
+    if(workday){
+      a=await getAggregate(force)
+      if(!force&&stale(a))a=await getAggregate(true)
+      if(token!==dayToken)return
+      if(!a?.manager_name||!a.work_date)throw Error('Рабочий день недоступен.')
+      render(a);primaryShown=true
+      answer=await scopedDay(a.work_date,a.manager_name)
+    }else{
+      const day=routeParams.has('today')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date()):routeParams.get('day')
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))throw Error('Выберите рабочий день в CRM.')
+      answer=await scopedDay(day,routeParams.get('worker'))
+      if(token!==dayToken||answer?.uid!==viewerUid)return
+      a=crmGpsTerritory.personal(answer)
+      render(a)
+    }
+    if(token!==dayToken||answer?.uid!==viewerUid||answer.worker!==a.manager_name||answer.day!==a.work_date)return
+    document.body.dataset.dayRole=answer.role
+    const worker=answer.worker,day=answer.day,uid=viewerUid
+    if(!controller){
+      controller=crmGpsTerritory.mount($('gps-advice'),{worker,day,uid,role:answer.role,map,
+        valid:()=>uid===viewerUid,save:event=>{const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());return event.kind==='order'&&day<today?scopedDay(today,worker,{...event,note:'По итогам '+day+'. '+event.note}):scopedDay(day,worker,event)},
+        refresh:()=>boot(false,false),
+        roster:async()=>{const r=await db.rpc('crm_route_watch_v1',{p_worker:null,p_day:day,p_event:null});if(r.error)throw r.error;return r.data},
+        goDay:date=>{const f=new URLSearchParams({day:date});if(answer.role!=='self')f.set('worker',worker);location.assign(location.pathname+'?v=day3#'+f)}
+      })
+    }
+    // GPS and the visit list stay usable while the local directory loads.
+    try{await crmGpsTerritory.directory()}catch{$('streetStatus').textContent='Локальный справочник временно недоступен · показаны точки CRM'}
+    if(token===dayToken&&viewerUid===uid)controller.update(answer,a)
   }catch(e){
-    console.error(e);
-    if(!quiet)setStatus('<b>Не удалось открыть GPS-маршрут.</b><br>'+esc(e?.message||e),'bad');
-  }finally{busy=false;}
+    if(token!==dayToken)return
+    if(workday&&primaryShown&&aggregate){controller?.destroy();controller=null;map?.clearAdvice();void drawMap(aggregate);$('gps-advice').textContent=e.message||'Рекомендации пока недоступны.'}
+    else{resetDay();setStatus(esc(e.message||'Не удалось открыть карточку дня.'),'bad')}
+  }finally{if(token===dayToken){busy=false;if(refreshNeeded){refreshNeeded=false;queueMicrotask(()=>boot())}}}
 }
-function scheduleAuto(){clearInterval(autoTimer);if(aggregate?.workday_status==='active'){autoTimer=setInterval(()=>{if(!document.hidden)boot(true,true);},60000);}}
-$('refresh').addEventListener('click',()=>boot(true,false));
-$('setMapKey').addEventListener('click',openKeyPanel);
-$('saveMapKey').addEventListener('click',saveMapKey);
-$('cancelMapKey').addEventListener('click',closeKeyPanel);
-$('mapKeyInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveMapKey()}else if(e.key==='Escape')closeKeyPanel()});
-syncKeyButton();
-$('focusNow').addEventListener('click',focusNow);
-$('focusRoute').addEventListener('click',focusRoute);
-$('focusPlan').addEventListener('click',focusPlan);
-$('toggleStops').addEventListener('click',toggleStops);
+function scheduleAuto(){
+  clearInterval(autoTimer)
+  if(aggregate?.workday_status==='active')autoTimer=setInterval(()=>{if(!document.hidden)boot(!!workday,true)},60000)
+}
+db.auth.onAuthStateChange((event,session)=>{
+  if(event==='SIGNED_OUT'||viewerUid&&session?.user?.id!==viewerUid){
+    viewerUid=null;resetDay();setStatus('Сессия изменилась. Откройте карточку из CRM.','info')
+  }
+})
+window.addEventListener('hashchange',()=>{if(!workday){resetDay();void boot()}})
+window.addEventListener('pagehide',()=>{viewerUid=null;resetDay()})
+window.addEventListener('pageshow',e=>{if(e.persisted)boot()})
+$('refresh').addEventListener('click',()=>boot(!!workday))
+$('focusNow').addEventListener('click',focusNow)
+$('focusRoute').addEventListener('click',focusRoute)
+$('focusPlan').addEventListener('click',focusPlan)
+$('toggleStops').addEventListener('click',toggleStops)
+
 document.addEventListener('click',event=>{
   const b=event.target.closest('[data-cca-stop],[data-cca-review]');if(!b||!aggregate)return;
   if(b.hasAttribute('data-cca-review')){
@@ -427,6 +340,6 @@ document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=3&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
 </body>
 </html>

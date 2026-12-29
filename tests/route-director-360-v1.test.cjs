@@ -116,3 +116,16 @@ test('module has no direct Supabase database mutations or GPS writes',()=>{
  assert.doesNotMatch(src,/db\s*\.\s*from\s*\(|\.insert\s*\(|\.update\s*\(|\.upsert\s*\(/);
  assert.match(src,/db\.rpc\('client360_route_labels_v2'\)/); // Read-only scoped lookup is allowed.
 });
+
+test('switching manager updates the day, its count and the GPS link together',()=>{
+ const day='2026-11-23'
+ const ctx=app('boss',[{...route('r1','a',day),client_name:'Первый учебный магазин'},
+  {...route('r2','b',day),manager_name:'Шкуран',client_name:'Второй учебный магазин'}])
+ ctx.click('day',{date:day});ctx.change('manager','Руднев')
+ assert.match(ctx.dashboard.innerHTML,/Первый учебный магазин/)
+ assert.doesNotMatch(ctx.dashboard.innerHTML,/Второй учебный магазин|data-day-manager/)
+ ctx.change('manager','Шкуран')
+ assert.match(ctx.dashboard.innerHTML,/Второй учебный магазин/)
+ assert.doesNotMatch(ctx.dashboard.innerHTML,/Первый учебный магазин/)
+ assert.ok(ctx.dashboard.innerHTML.includes('day='+day+'&amp;worker='+encodeURIComponent('Шкуран')))
+})

@@ -55,19 +55,19 @@ function reconcile(p,clients){
   const exact=matches.filter(m=>m.strong)
   return {same:exact.length===1?exact[0].c:null,matches}
 }
-function catalog(data,shops,center,radius){
+function catalog(data,shops,center,radius,include=()=>true){
   const points=[],byId=new Map(),add=p=>{points.push(p);byId.set(p.ref,p)}
   const clients=data.clients.map(c=>({...c,xy:point(c.gps_lat,c.gps_lng)||coords(c)}))
   for(const c of clients){
     const xy=c.xy
-    if(!xy||metres(xy,center)>radius)continue
+    if(!xy||metres(xy,center)>radius||!include(xy))continue
     const id=c.point?'m'+c.point:'c'+c.id
     if(byId.has(id)){byId.get(id).linked.push(c);continue}
     const type=c.last_sale?'active':/закрыт|потерян/i.test(c.status)?'lost':/потенциал/i.test(c.status)?'lead':'check'
     add({...c,ref:id,name:c.shop||c.name,linked:[c],type,source:'CRM · '+today()})
   }
   for(const [ref,y,x,title,tag,address,hours,number,site,tax,image,brand,goods] of shops){
-    if(metres(center,[y,x])>radius)continue
+    if(metres(center,[y,x])>radius||!include([y,x]))continue
     const p={ref,name:title||'Точка без названия',xy:[y,x],tag,address,hours,phone:number,site,tax,image,brand,goods,source:'OSM · 27.12.2026'}
     const {same,matches}=reconcile(p,clients)
     const owner=same&&byId.get(same.point?'m'+same.point:'c'+same.id)
@@ -83,7 +83,7 @@ function catalog(data,shops,center,radius){
     add(p)
   }
   for(const e of data.events){
-    if(e.kind==='plan'||e.kind==='survey'||byId.has(e.ref))continue
+    if(e.kind==='plan'||e.kind==='survey'||byId.has(e.ref)||points.some(p=>p.osm===e.ref))continue
     if(metres(coords(e),center)<=radius||e.day===data.day||e.followup===data.day)
       add({ref:e.ref,name:e.title,xy:coords(e),source:'CRM · '+e.day,type:'check'})
   }
@@ -111,32 +111,94 @@ function nearTrack(q,track){
   }
   return best
 }
-function assess(p,data){
-  const day=p.events.filter(e=>e.day===data.day)
-  const task=p.events.some(e=>e.kind==='order'&&e.followup===data.day)
-  const assigned=data.plan.some(r=>p.ids.includes(r.client_id)&&(!r.physical_point_id||r.physical_point_id===p.point))||task
-  const contact=p.history.find(v=>v.date===data.day&&v.gps_accuracy>0&&v.gps_accuracy<=60&&v.gps_status==='confirmed'&&metres(point(v.gps_lat,v.gps_lng),p.xy)<=100&&v.result)
-  const logged=day.find(e=>e.kind==='visit'&&e.duration)
-  const near=nearTrack(p.xy,data.gps)
-  const visited=!!(logged||contact)
-  const reported=day.some(e=>e.kind==='visit')||p.history.some(v=>v.date===data.day&&metres(point(v.gps_lat,v.gps_lng),p.xy)<=100)
-  const check=!!(assigned||near<=data.radius||reported||visited)
-  const missed=check&&!visited&&!reported&&data.day<today()&&(near<=data.radius||assigned&&data.gps.length)
-  return {assigned,near,visited,reported,missed,check,state:visited?'Посещение подтверждено':reported?'Сверить отчёт':missed?'Проверить пропуск':near<=data.radius?'Рядом с GPS':assigned?'По плану':'Без отметок'}
+function stopAtPoint(xy,gps,reportTimes=[]){
+  let start=0,last=0,count=0,best=null,matched=null
+  function finish(){
+    if(count>=4&&last-start>=180){
+      const stop={start,end:last,minutes:Math.floor((last-start)/60)}
+      if(!best||stop.minutes>best.minutes)best=stop
+      if(reportTimes.some(t=>t>=start-300&&t<=last+300))matched=stop
+    }
+    start=last=count=0
+  }
+  for(const sample of gps){
+    if(!sample||!Number.isFinite(sample[2])||metres(xy,sample)>50){finish();continue}
+    const t=sample[2]
+    if(last&&(t<=last||t-last>60))finish()
+    if(!count)start=t
+    last=t;count++
+  }
+  finish()
+  return {best,matched}
 }
-if(typeof module!=='undefined')module.exports={catalog,reconcile,predict,nearTrack,assess}
+function coveredShift(data){
+  const first=Date.parse(data.workday?.started_at)/1000,last=Date.parse(data.workday?.ended_at)/1000,gps=data.gps
+  return last>first&&gps.length>=4&&gps.length<6000&&Math.abs(first-gps[0][2])<=180&&Math.abs(last-gps.at(-1)[2])<=180&&
+    gps.every((p,i)=>!i||p[2]>gps[i-1][2]&&p[2]-gps[i-1][2]<=180&&metres(p,gps[i-1])<=42*(p[2]-gps[i-1][2]))
+}
+function drovePast(xy,gps){
+  return gps.some((p,i)=>{
+    const a=gps[i-1],seconds=a&&p[2]-a[2]
+    if(!a||seconds<=0||seconds>120)return false
+    const d=metres(a,p)
+    return d>=35&&d>=2*seconds&&d<=42*seconds&&nearTrack(xy,[a,p])<=100
+  })
+}
+function openingWindow(hours,day){
+  const value=String(hours||'').trim()
+  if(value==='24/7')return [0,1440]
+  if(!value)return null
+  const days=['Su','Mo','Tu','We','Th','Fr','Sa'],weekday=new Date(day+'T12:00:00Z').getUTCDay()
+  const matches=[]
+  for(const entry of value.split(';')){
+    const rule=entry.trim().match(/^(?:(Su|Mo|Tu|We|Th|Fr|Sa)(?:-(Su|Mo|Tu|We|Th|Fr|Sa))?\s+)?(?:(\d{2}:\d{2})-(\d{2}:\d{2})|(off))$/)
+    if(!rule)return null
+    if(rule[1]){
+      const first=days.indexOf(rule[1]),last=days.indexOf(rule[2]||rule[1])
+      if((weekday-first+7)%7>(last-first+7)%7)continue
+    }
+    if(rule[5])return []
+    const start=minutes(rule[3]),end=minutes(rule[4])
+    if(start>=end||end>1440)return null
+    matches.push([start,end])
+  }
+  return matches.length>1?null:matches[0]||[]
+}
+function assess(p,data){
+  const events=p.events.filter(e=>e.day===data.day)
+  const task=p.events.find(e=>e.kind==='order'&&e.followup===data.day)
+  const plans=data.plan.filter(r=>p.planId===r.id||(p.ids.includes(r.client_id)||p.point&&r.physical_point_id===p.point)&&(!r.physical_point_id||r.physical_point_id===p.point))
+  const assigned=!!(plans.length||task)
+  const near=nearTrack(p.xy,data.gps)
+  const reports=p.history.filter(v=>v.date===data.day&&(plans.some(r=>r.id===v.route_plan_id)||
+    metres(point(v.gps_lat,v.gps_lng),p.xy)<=60))
+  const reported=events.some(e=>e.kind==='visit')||reports.length>0
+  const logged=events.find(e=>e.kind==='visit'&&e.duration>=3)
+  const trusted=reports.filter(v=>plans.some(r=>r.id===v.route_plan_id)||!v.route_plan_id&&v.result&&new Set((data.clients||[]).filter(c=>c.id===v.client_id&&c.point).map(c=>c.point)).size<=1&&Number(data.visit_times?.[v.id]?.accuracy)>0&&Number(data.visit_times[v.id].accuracy)<=50&&v.gps_status==='confirmed')
+  const times=trusted.map(v=>Date.parse(data.visit_times?.[v.id]?.at)/1000).filter(Number.isFinite)
+  const {best,matched}=near<=60?stopAtPoint(p.xy,data.gps,times):{best:null,matched:null}
+  const recorded=plans.map(r=>data.recorded?.get(String(r.id))).find(v=>['gps_and_report','confirmed'].includes(v?.state)&&v.stop_start_at&&v.stop_end_at&&v.report_exists&&!v.gps_warning)
+  const visited=!!(logged||recorded||matched)
+  const evidence=recorded?{start:Date.parse(recorded.stop_start_at)/1000,end:Date.parse(recorded.stop_end_at)/1000,minutes:Math.round((Date.parse(recorded.stop_end_at)-Date.parse(recorded.stop_start_at))/60000)}:matched||(logged?null:best)
+  const closed=data.workday?.status==='completed'||!!data.workday?.ended_at
+  const check=!!(assigned||near<=data.radius||reported||visited)
+  const missed=!!(assigned&&closed&&!reported&&!visited&&data.traceComplete)
+  const state=visited?'Визит подтверждён':reported?'Есть отчёт · сверить GPS':best?'Остановка рядом · нужен отчёт':near<=100?(drovePast(p.xy,data.gps)?'Проехал рядом':'GPS рядом · визит не подтверждён'):closed&&!data.traceComplete?'Недостаточно данных GPS':missed?'Требует проверки':task?'Заезд запланирован':assigned?'По плану':'Предложено'
+  return {assigned,near,visited,reported,missed,check,state,evidence,duration:logged?.duration||evidence?.minutes,task}
+}
+
+if(typeof module!=='undefined')module.exports={catalog,reconcile,predict,nearTrack,assess,openingWindow,coveredShift}
 
 else (()=>{
-const rootPath='./assets/territory/'
+const rootPath='./territory/'
 const status={active:'Действующий',lead:'Потенциальный',lost:'Потерянный',check:'Уточнить'}
 const labels={plan:'Участок назначен',survey:'Обследование',visit:'Переговоры',reason:'Причина',order:'Поручение',review:'Проверка',confirm:'Подтверждено вручную',card:'Карточка'}
-const color={lead:'#ce313b',lost:'#db7216',check:'#737c8a',active:'#14804e'}
+
 const chip=(label,action,id='',active=false)=>`<button type="button" class="chip ${active?'active':''}" data-do="${action}" data-id="${esc(id)}">${esc(label)}</button>`
 const text=(name,value)=>`<div><small>${esc(name)}</small><b>${esc(value??'—')}</b></div>`
 const message=s=>`<p class="tw-hint">${esc(s)}</p>`
 const options=(a,v)=>a.map(k=>`<option ${k===v?'selected':''}>${esc(k)}</option>`).join('')
 const input=(k,name,v,type='number',attrs='')=>`<label>${esc(name)}<input type="${type}" data-key="${k}" value="${esc(v)}" ${attrs}></label>`
-const delta=(a,b)=>a-b>0?'−'+(a-b):a===b?'0':'+'+(b-a)
 const anchor=(v,label)=>{try{
  const u=new URL(v)
  if(u.protocol==='https:'&&!u.username&&!u.password)return `<a rel="noopener noreferrer" target="_blank" referrerpolicy="no-referrer" href="${esc(u.href)}">${label}</a>`
@@ -149,7 +211,7 @@ function routeStops(data){
  return rows.map((r,i)=>{
    const c=data.clients.find(c=>r.physical_point_id?c.point===r.physical_point_id:c.id===r.client_id)
    const xy=point(r.route_lat,r.route_lng)||coords(c||{})||point(c?.gps_lat,c?.gps_lng)
-   return {id:r.id,idx:i+1,name:r.client_name,city:r.city||c?.city,xy,
+   return {id:r.id,client:r.client_id,point:r.physical_point_id,idx:i+1,name:r.client_name,city:r.city||c?.city,address:r.address||c?.address,done:i<=last,xy,
    open:540,close:1080,stay:Math.max(15,Number(r.planned_minutes)||30),fixed:i<=last||i===0||i===rows.length-1,
    locked:i<=last||i===0||i===rows.length-1,priority:/^a|^а|vip|обяз/i.test(r.category)?3:1}
  })
@@ -158,21 +220,28 @@ function brief(x){
  const drive=round(x.km)+' км · '+x.drive+' мин'
  return drive+' · до '+clock(x.finish)+(x.over?' (+'+x.over+' мин)':'')+(x.late?' · вне окон '+x.late+' мин':'')
 }
-function complaint(x){
- if(x.over||x.late)return message('Маршрут требует согласования. '+(x.over?'Превышение смены '+x.over+' мин. ':'')+(x.late?'Нарушены окна точек. ':'')+'Согласуйте время с клиентами или передайте часть визитов коллеге. Все точки сохранены.')
- return ''
+let inventory,loadingDirectory
+function directory(){
+ if(!loadingDirectory)loadingDirectory=readDirectory().catch(e=>{loadingDirectory=null;throw e})
+ return loadingDirectory
 }
-let inventory
-async function directory(){
+async function readDirectory(){
  if(inventory)return inventory
  const r=await fetch(rootPath+'shops.bin')
  if(!r.ok||!window.DecompressionStream)throw Error('Для офлайн-карты обновите браузер и проверьте доступность справочника.')
  const listing=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()
- const h=await fetch(rootPath+'homes.bin')
- if(!h.ok)throw Error('Нет локальной сетки.')
- inventory=listing
- inventory.push(await new Response(h.body.pipeThrough(new DecompressionStream('gzip'))).json())
+ inventory=[...listing,[]]
  return inventory
+}
+let loadingHomes
+function readHomes(){
+ if(!loadingHomes)loadingHomes=(async()=>{
+   await directory()
+   const h=await fetch(rootPath+'homes.bin')
+   if(!h.ok)throw Error('Нет локальной сетки.')
+   inventory[2]=await new Response(h.body.pipeThrough(new DecompressionStream('gzip'))).json()
+ })().catch(e=>{loadingHomes=null;throw e})
+ return loadingHomes
 }
 function sections(places,xy,range,count){
  const center=places.filter(v=>metres(xy,[v[1],v[2]])<range).sort((a,b)=>metres(xy,a.slice(1,3))-metres(xy,b.slice(1,3)))[0]
@@ -181,7 +250,7 @@ function sections(places,xy,range,count){
  const usingHomes=nearby.length>=count
  if(usingHomes)blocks=nearby.map(v=>({xy:v.slice(0,2),weight:Math.max(1,v[2])}))
  if(!blocks.length)blocks=[{xy,weight:1}]
- const axis=0,known=!usingHomes&&blocks.every(a=>a.weight>1)
+ const known=!usingHomes&&blocks.every(a=>a.weight>1)
  if(!usingHomes&&!known)blocks.forEach(a=>a.weight=1)
  blocks.sort((a,b)=>a.xy[axis]-b.xy[axis])
  const total=sum(blocks,a=>a.weight),parts=[]
@@ -198,126 +267,184 @@ function sections(places,xy,range,count){
  }
  return parts
 }
-function mount(root){
- const body=root.querySelector('.tw-body'),$=s=>body.querySelector(s)
- let data,auth,agent,day=today(),rows=[],items=[],focus=null,selected=null,screen='day',order,base,added,corridor=[],zones=[],area=6000,units=4,band=500,extra=25,search='',filter='all'
- let run=0,solver,uid,job=0,pending=false,points=[],messageText='',zoom=1,shift=[0,0],draw=()=>{},center
- let settings={start:540,end:1080,reserve:20}
- const same=()=>root.open&&uid&&uid===currentUser?.id
- const isLead=()=>['df','dfs'].includes(auth.role)
- function clear(){
-   run++;job++;uid=null
-   solver?.terminate();solver=null;data=auth=agent=order=base=added=selected=focus=center=undefined
-   points=[];rows=[];items=[];zones=[];corridor=[];body.replaceChildren();draw=()=>{}
-   screen='day';search='';filter='all';pending=false;zoom=1;shift=[0,0];messageText=''
+function mount(body,io){
+ const $=s=>body.querySelector(s)
+ const agent=io.worker,day=io.day,uid=io.uid
+ const isLead=()=>['df','dfs'].includes(io.role)
+ let data,auth={role:io.role},rows=[],items=[],zones=[],center,selected,base,order,corridor=[]
+ let screen='day',search='',area=6000,units=4,band=500,extra=25,compare=false
+ let settings={start:540,end:1080,reserve:20},sequence=0,active=true,worker,task,queue=Promise.resolve()
+ let shiftFromPlan=false,shiftEdited=false
+ let routeKey='',messageText='',calculating=false,detours=new Map(),saving=false,formKind='',listLimit=12
+ const same=()=>active&&io.valid()
+ const map=io.map
+ function route(list,orderIndices,version){
+   const work=async()=>{
+     if(!same()||version!==sequence)throw Error('Расчёт обновлён')
+     worker ||=new Worker(rootPath+'roads.js?v=3')
+     const target=worker
+     return new Promise((resolve,reject)=>{
+       const end=(error,result)=>{clearTimeout(timer);task=null;target.onmessage=target.onerror=null;error?reject(error):resolve(result)}
+       const fail=()=>{target.terminate();if(worker===target)worker=null;end(Error('Не удалось рассчитать путь по локальным дорогам.'))}
+       const timer=setTimeout(fail,60000)
+       task=()=>end(Error('Расчёт обновлён'))
+       target.onerror=fail
+       target.onmessage=e=>end(e.data.error?Error(e.data.error):null,e.data)
+       target.postMessage({stops:list.map(({xy,stay,priority,open,close,fixed,done})=>({xy,stay,priority,open,close,fixed,done})),config:settings,order:orderIndices})
+     })
+   }
+   const next=queue.then(work);queue=next.catch(()=>{});return next
  }
- async function request(manager,date,event=null){
-   const {data:answer,error}=await db.rpc('crm_route_watch_v1',{p_worker:manager,p_day:date,p_event:event})
-   if(error)throw Error(({WATCH_DUPLICATE:'Уже назначено или подтверждено. Обновите день.',WATCH_EVIDENCE:'Сначала сохраните результат проверки или дождитесь объяснения.',WATCH_PLAN:'Требуется назначение участка.',WATCH_DATE:'Проверьте срок повторного визита.',WATCH_INVALID:'Проверьте роль, дату и заполнение полей.'})[error.message]||'Не удалось выполнить операцию. Проверьте права и подключение.')
-   if(!same()||answer?.uid&&answer.uid!==uid)throw Error('Сессия изменилась')
-   return answer
- }
- function fail(e){
-   body.innerHTML=message(e.message)+chip('Повторить','reload')
- }
- async function open(){
-   clear()
-   if(!root.open||!currentUser?.id)return
-   uid=currentUser.id
-   const version=run
-   day=document.getElementById('rb-date-filter')?.value&&root.closest('#page-routes-boss')?document.getElementById('rb-date-filter').value:today()
-   body.innerHTML=message('Проверяем права…')
-   try{
-     const info=await request(null,day)
-     if(!same()||version!==run)return
-     auth=info
-     if(!auth.staff.length)throw Error('Нет доступных сотрудников.')
-     const active=document.getElementById('mrl-manager')?.value
-     agent=auth.staff.includes(active)?active:auth.staff[0]
-     await loadDay()
-   }catch(e){if(version===run)fail(e)}
- }
- async function loadDay(keep=false){
-   const version=++run
-   job++;solver?.terminate();solver=null;selected=null;messageText='';order=null;base=null;added=null;corridor=[];draw=()=>{}
-   zoom=1;shift=[0,0];body.innerHTML=message('Загружаем маршрут и точки…')
-   try{
-     const [answer,dict,leaders]=await Promise.all([request(agent,day),directory(),isLead()?request(null,day):null])
-     if(!same()||version!==run)return
-     if(leaders)auth=leaders;data={...answer,day,radius:band}
-     rows=routeStops(data)
-     const first=rows.find(p=>p.xy),t=data.events.find(e=>e.day===day&&e.kind==='plan')
-     center=keep&&focus||(screen==='zones'?coords(t||{}):null)||first?.xy||coords(t||{})||data.gps[0]?.slice(0,2)||data.clients.map(c=>point(c.gps_lat,c.gps_lng)||coords(c)).find(Boolean)
-     focus=center
-     if(!center){body.innerHTML=input('day','День',day,'date')+'<input type="search" data-key="city" list="tw-places-'+root.closest('.page').id+'" placeholder="Населённый пункт"><datalist id="tw-places-'+root.closest('.page').id+'"></datalist>'+message('Для карты нужен адрес с подтверждёнными координатами. Выберите другой день в CRM.')+chip('Обновить','reload');return}
-     collect()
-     render()
-     if(rows.length>=2)compute()
-   }catch(e){if(version===run)fail(e)}
+ function tag(p){
+   if(p.linked?.length)return {active:'Действующий клиент',lost:'Потерянный клиент',lead:'Потенциал из CRM',check:'ТТ из CRM'}[p.type]
+   return p.matches?.length?'Сверить с CRM':p.type==='lead'?'Новая ТТ':'Точка на проверку'
  }
  function collect(){
-   const [shops,places]=inventory
-   const pool=new Map()
-   for(const xy of [center,...rows.map(p=>p.xy)].filter(Boolean)){
-     if(xy!==center&&metres(xy,center)<area-500)continue
-     for(const p of catalog(data,shops,xy,xy===center?area:Math.max(band,800)))pool.set(p.ref,p)
+   if(!data)return
+   const basis=rows.map(r=>r.xy).filter(Boolean)
+   center ||=basis[0]||data.gps.at(-1)?.slice(0,2)||data.events.filter(e=>e.day===day||e.followup===day).map(coords).find(Boolean)
+   if(!center){items=[];zones=[];return}
+   const [shops,places]=inventory||[[],[]],distance=new Map(),samples=corridor.length?corridor:basis
+   const limits=coords=>{
+     if(!coords.length)return null
+     let west=180,east=-180,south=90,north=-90
+     for(const p of coords){west=Math.min(west,p[1]);east=Math.max(east,p[1]);south=Math.min(south,p[0]);north=Math.max(north,p[0])}
+     return [west-.04,east+.04,south-.025,north+.025]
    }
-   items=[...pool.values()]
-   zones=sections(places,center,area,units)
-   refresh()
- }
- function refresh(){
-   data.radius=band
-   for(const p of items){
-     p.fact=assess(p,data)
-     p.away=nearTrack(p.xy,corridor)
+   const box=limits(samples),actual=limits(data.gps)
+   const within=(xy,b)=>b&&xy[1]>=b[0]&&xy[1]<=b[1]&&xy[0]>=b[2]&&xy[0]<=b[3]
+   function away(xy){
+     const key=xy.join(',')
+     if(!distance.has(key))distance.set(key,!within(xy,box)?Infinity:corridor.length?nearTrack(xy,corridor):Math.min(Infinity,...basis.map(r=>metres(r,xy))))
+     return distance.get(key)
    }
-   items.sort((a,b)=>Number(b.fact.missed)-Number(a.fact.missed)||Number(b.fact.assigned)-Number(a.fact.assigned)||b.ai.score-a.ai.score||a.away-b.away)
+   const include=xy=>metres(center,xy)<=area||away(xy)<=band||within(xy,actual)&&nearTrack(xy,data.gps)<=100
+   items=catalog(data,shops,center,900000,include)
+   for(const p of items){p.away=away(p.xy);p.label=tag(p);p.fact=assess(p,data)}
+   zones=screen==='zones'?sections(places,center,area,units):[]
+   if(selected&&!selected.zone)selected=items.find(p=>p.ref===selected.ref)||null
  }
- function route(list=rows,seq){
-   solver ||=new Worker(rootPath+'roads.js?v=1')
-   const client=solver
-   return new Promise((resolve,reject)=>{
-     const timer=setTimeout(()=>{client.terminate();if(client===solver)solver=null;reject(Error('Карта не успела загрузиться. Повторите расчёт.'))},60000)
-     client.onmessage=e=>{clearTimeout(timer);e.data.error?reject(Error(e.data.error)):resolve(e.data)}
-     client.onerror=()=>{clearTimeout(timer);client.terminate();if(client===solver)solver=null;reject(Error('Дорожный граф недоступен.'))}
-     client.postMessage({stops:list.map(({xy,stay,priority,open,close,fixed})=>({xy,stay,priority,open,close,fixed})),config:settings,order:seq})
+ function planned(p){return rows.some(r=>r.point&&p.point?r.point===p.point:r.client&&p.ids.includes(r.client)&&(!p.point||metres(r.xy,p.xy)<60))}
+ function possible(){return items.filter(p=>!planned(p)&&(p.fact.assigned||p.fact.reported||p.fact.near<=100||p.away<=band&&p.type!=='active')).sort((a,b)=>Number(b.fact.assigned)-Number(a.fact.assigned)||a.away-b.away||b.ai.score-a.ai.score)}
+ function suggest(p){
+   if(!order||!p||planned(p)||p.away>band||detours.has(p.ref)||rows.every(r=>r.done))return
+   const version=sequence,key=p.ref,stay=25
+   const hours=openingWindow(p.hours,day)
+   if(hours&&(!hours.length||hours[1]-hours[0]<stay)){detours.set(key,{error:'По справочнику магазин закрыт или времени для визита недостаточно'});updateList();if(selected?.ref===key)updateDetail();return}
+
+   detours.set(key,{pending:true})
+   return route([...rows,{xy:p.xy,stay,priority:1,open:Math.max(settings.start,hours?.[0]??0),close:Math.min(settings.end,hours?.[1]??1440)}],order.order,version).then(result=>{
+     if(!same()||sequence!==version)return
+     const x=result.extra,slot=x?.order.indexOf(rows.length)
+     if(!x||slot<1){detours.set(key,{error:'Доступный заезд не найден'});return}
+     const add=x.drive-order.drive
+     detours.set(key,{result:x,after:rows[x.order[slot-1]].idx,time:x.eta[slot],drive:add,stay,slack:settings.end-x.finish,
+       km:x.km-order.km,fits:!x.over&&!x.late&&add<=extra,legs:x.legs.slice(slot-1,slot+1)})
+   }).catch(e=>{if(sequence===version)detours.set(key,{error:e.message})}).finally(()=>{
+     if(same()&&version===sequence){updateList();if(selected?.ref===key&&!formKind&&!body.querySelector('textarea:focus'))updateDetail();paint()}
    })
  }
  async function compute(){
-   const version=++job
-   if(pending){solver?.terminate();solver=null}
-   order=base=added=null;corridor=[];pending=false
-   const bad=rows.filter(v=>!v.xy)
-   if(bad.length)messageText='Нужны координаты для '+bad.map(p=>'№ '+p.idx).join(', ')+'. Все визиты сохранены.'
-   else if(settings.start>=settings.end||rows.some(p=>p.stay<15||p.stay>540||!Number.isInteger(p.stay)||p.close-p.open<p.stay))
-     messageText='Проверьте время смены, окна и длительность визитов.'
-   else if(rows.length<2||rows.length>20)messageText='Для сравнения нужно от 2 до 20 точек.'
-   else{
-     messageText='Считаем по дорогам…';pending=true;render()
-     try{
-       const result=await route()
-       if(version!==job||!same())return
-       base=result.original;order=result.best;messageText=result.exact?'':'Длинный день · приведён лучший найденный порядок.'
-       corridor=order.legs.flatMap(l=>l.line)
-       // Add only businesses along a computed road, even outside endpoint districts.
-       const sample=[]
-       for(const xy of corridor)if(!sample.length||metres(sample.at(-1),xy)>800)sample.push(xy)
-       const along=inventory[0].filter(v=>sample.some(xy=>Math.abs(xy[0]-v[1])<.025&&metres(xy,[v[1],v[2]])<band+1500))
-       for(const p of catalog(data,along,center,900000))if(!items.some(q=>q.ref===p.ref||q.osm===p.ref))items.push(p)
-     }catch(e){if(version!==job)return;messageText=e.message}
+   const version=++sequence
+   base=order=null;detours=new Map();corridor=[];calculating=false
+   for(const r of rows){
+     if(r.manualWindow)continue
+     const outlet=items.find(p=>r.point&&p.point?r.point===p.point:r.client&&p.ids.includes(r.client)&&metres(r.xy,p.xy)<60)
+     const hours=openingWindow(outlet?.hours,day)
+     r.open=hours?.[0]??(hours?1440:settings.start);r.close=hours?.[1]??(hours?0:settings.end)
    }
-   pending=false;refresh();render()
+   const missing=rows.filter(v=>!v.xy)
+   if(!rows.length)messageText='На этот день полевые визиты не запланированы.'
+   else if(missing.length)messageText='Уточните координаты точек '+missing.map(p=>'№ '+p.idx).join(', ')+'. Сравнение пока недоступно.'
+   else if(rows.length>60)messageText='В дне больше 60 визитов. Все обязательные точки показаны, расчёт времени недоступен.'
+   else if(settings.start>=settings.end||rows.some(p=>p.close-p.open<p.stay))messageText='Обязательный визит не помещается в доступное окно. Согласуйте время или перенос визита.'
+   else{
+     messageText='Рассчитываем порядок по дорогам…';calculating=true;render()
+     try{
+       const r=await route(rows,null,version)
+       if(!same()||version!==sequence)return
+       base=r.original;order=r.best;corridor=order.legs.flatMap(l=>l.line)
+       messageText=''
+     }catch(e){if(version!==sequence)return;messageText=e.message}
+   }
+   if(!same()||version!==sequence)return
+   calculating=false;collect();render()
+   const shortlist=possible().filter(p=>p.away<=band).slice(0,3)
+   for(const p of shortlist){if(!same()||version!==sequence)break;await suggest(p)}
  }
- function view(){
-   let a=items.filter(p=>data.events.some(e=>e.ref===p.ref&&e.kind==='order')||p.fact.check||p.away<=band||metres(p.xy,center)<=area)
-   if(filter==='close')a=a.filter(p=>p.away<=band)
-   else if(filter==='miss')a=a.filter(p=>p.fact.missed)
-   else if(filter==='visit')a=a.filter(p=>p.fact.visited)
-   else if(filter==='order')a=a.filter(p=>p.events.some(e=>e.kind==='order'&&(!p.events.some(v=>v.kind==='visit'&&v.day>=e.followup))))
-   else if(filter!=='all')a=a.filter(p=>p.type===filter)
-   if(search)a=a.filter(p=>clean([p.name,p.tag,p.address,p.goods,p.city,p.ai.offer,p.tax,p.phone,p.brand].join(' ')).includes(clean(search)))
-   return a
+ function update(answer,a){
+   if(!same()||answer.uid!==uid||answer.worker!==agent||answer.day!==day)return
+   data={...answer,radius:band,recorded:new Map((a?.planned_points||[]).map(p=>[String(p.route_plan_id),p]))}
+   data.traceComplete=coveredShift(data)
+   if(!shiftEdited){
+     const starts=data.plan.map(r=>r.planned_start).filter(Boolean).map(minutes)
+     const ends=data.plan.map(r=>r.planned_end).filter(Boolean).map(minutes)
+     shiftFromPlan=starts.length>0&&ends.length>0&&Math.min(...starts)<Math.max(...ends)
+     if(shiftFromPlan){settings.start=Math.min(...starts);settings.end=Math.max(...ends)}
+   }
+   const next=routeStops(data),signature=JSON.stringify([next,settings.start,settings.end])
+   if(signature!==routeKey){rows=next;routeKey=signature;center=null;collect();void compute()}
+   else{collect();render()}
+ }
+ function detourText(p){
+   const d=detours.get(p.ref)
+   if(!d)return p.away<=band?'Рядом с маршрутом':''
+   if(d.pending)return 'Считаем заезд по дорогам…'
+   if(d.error)return d.error
+   return (d.fits?'После № '+d.after:'Вне условий дня')+' · '+(d.drive>0?'+':'')+d.drive+' мин в дороге'
+ }
+ function summary(){
+   if(!order)return message(messageText)
+   const diff=base.drive-order.drive,changed=String(base.order)!==String(order.order)
+   const slack=settings.end-order.finish
+   return '<div class="gd-summary"><strong>'+(changed?'Рекомендуемый порядок':'Порядок плана подходит')+'</strong><span>'+round(order.km)+' км · '+order.drive+' мин в дороге'+(diff>0?' · на '+diff+' мин меньше':'')+'</span><b class="'+(slack<0||order.late?'gd-risk':'gd-ok')+'">'+(slack<0?'За пределами смены '+(-slack)+' мин':'Запас до конца смены '+slack+' мин')+'</b>'+
+     (order.over||order.late?'<span>Согласуйте время или перенос части визитов.</span>':'')+chip(compare?'Закрыть сравнение':'Сравнить порядок визитов','compare')+'</div>'+
+     (compare?'<div class="gd-compare"><small>'+(!shiftEdited&&shiftFromPlan?'Границы дня из плана':'Границы расчёта')+' · '+clock(settings.start)+'–'+clock(settings.end)+'</small><b>План CRM</b><p>'+esc(brief(base))+'</p>'+base.order.map(i=>rows[i].idx).join(' → ')+'<p><b>Рекомендация</b></p>'+esc(brief(order))+'<ol>'+order.order.map((k,i)=>'<li>'+esc(rows[k].name)+' · '+clock(order.eta[i])+'</li>').join('')+'</ol><small>Без текущих пробок. Расчёт от первой до последней точки.</small></div>':'')
+ }
+ function updateList(){
+   const el=$('.gd-list');if(!el)return
+   const list=possible().filter(p=>!search||clean([p.name,p.address,p.city,p.label].join(' ')).includes(clean(search)))
+   el.innerHTML=list.slice(0,listLimit).map(p=>'<button class="gd-outlet" data-do="card" data-id="'+esc(p.ref)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.label)+' · '+esc(p.fact.state)+'</small><span>'+esc(detourText(p))+'</span></button>').join('')+
+     (list.length>listLimit?chip('Показать ещё · '+(list.length-listLimit),'more'):'')+
+     (!list.length?message(search?'Точки с таким названием не найдены.':corridor.length?'Подходящих точек рядом не найдено.':'Точек по пути с подтверждённым положением пока нет.'):'')
+ }
+ function paint(){
+   const choices=possible(),d=detours.get(selected?.ref)
+   map.advice({rows,order,base,compare,detour:d?.legs||[],items:screen==='zones'?[]:choices,onSelect:p=>show(p,false),onPlan:r=>{
+     const p=items.find(q=>r.point&&q.point?r.point===q.point:q.ids.includes(r.client)&&(!q.point||metres(q.xy,r.xy)<60))
+     if(p){show(p,false);return}
+     map.focus(r.xy,r.name,data.recorded.get(String(r.id))?.state==='gps_and_report'?'Есть GPS и отчёт':'Плановая точка · '+r.stay+' мин')
+   },zones:screen==='zones'?zones:[],area,center,onZone:z=>show(z,false)})
+ }
+ function show(p,pan=true){
+   if(!p||!same())return
+   selected=p;formKind='';map.select(p,pan)
+   updateDetail();paint()
+   if(!p.zone)void suggest(p)
+   const el=$('.gd-detail')
+   if(el&&matchMedia('(max-width:760px)').matches)el.scrollIntoView({block:'nearest'})
+ }
+ function evidence(p){
+   const f=p.fact,e=f.evidence
+   const stamp=t=>new Date(t*1000).toLocaleTimeString('ru-RU',{timeZone:'Europe/Minsk',hour:'2-digit',minute:'2-digit'})
+   return '<p class="gd-evidence"><b>'+esc(f.state)+'</b>'+
+     (e&&Number.isFinite(e.start)&&Number.isFinite(e.end)?'<small>Остановка у точки · '+stamp(e.start)+'–'+stamp(e.end)+' · '+e.minutes+' мин</small>':f.duration?'<small>Остановка у точки · '+f.duration+' мин</small>':'')+
+     (f.reported||f.visited?'<small>Есть отчёт по этой точке</small>':'')+'</p>'
+ }
+ function updateDetail(){
+   const el=$('.gd-detail');if(!el)return
+   if(!selected){el.hidden=true;el.replaceChildren();return}
+   el.hidden=false
+   const p=selected
+   if(p.zone){el.innerHTML=card(p);return}
+   const d=detours.get(p.ref),openDay=!data.workday?.ended_at&&data.workday?.status!=='completed'&&day>=today()
+   const actions=!planned(p)&&!p.fact.task&&openDay?(isLead()?chip('Поручить заезд','assign'):chip('Принять заезд','accept')):isLead()&&!openDay?chip('Поручить повторный заезд','assign'):''
+   el.innerHTML='<div class="gd-kind">'+esc(p.label)+chip('Закрыть','close')+'</div><h3>'+esc(p.name)+'</h3>'+
+     '<p>'+esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')+'</p>'+
+     (d?.result?'<b>После точки № '+d.after+' · '+clock(d.time)+'</b><p>Дорога '+round(d.km)+' км · '+d.drive+' мин дополнительно<br>На визит '+d.stay+' мин · '+(d.slack<0?'не хватает '+(-d.slack)+' мин':'останется '+d.slack+' мин')+'</p>'+(!d.fits?message('Заезд выходит за согласованные условия дня.'):''):message(detourText(p)))+
+     evidence(p)+actions+(!isLead()&&day<=today()?chip('Записать результат','visit'):'')+
+     (formKind?editor(p,formKind==='order'?['order']:['visit','reason']):'')+
+     '<details><summary>Карточка, история и оценка</summary>'+card(p,true)+'</details>'
  }
 
  function settingsPanel(){
@@ -335,17 +462,6 @@ function mount(root){
    ${message('Визит берётся из плана, минимум 15 мин. Если CRM заполнила всю смену, укажите согласованную длительность и окна клиентов. Первая, последняя и пройденная часть зафиксированы. Для учёта выезда и возврата сократите доступную смену.')}
    ${editable}</details>`
  }
- function recommendation(){
-   if(!order)return ''
-   const itinerary=x=>x.order.map((k,i)=>esc((rows[k]?.idx||'+')+' · '+clock(x.eta[i]))).join(' → ')
-   return `<div class="tw-kpi">${text('Текущий порядок',round(base.km)+' км')+text('Рекомендация',round(order.km)+' км')+text('Изменение дороги',delta(base.drive,order.drive)+' мин')+text('Для клиентов',order.late||order.over?'Сверить':Math.max(0,base.finish-order.finish)+' мин*')}</div>
-    <div><small>Как запланировано</small>${esc(brief(base))}</div>
-    <div><small>Рекомендация · ${round(base.km-order.km)} км расчётной экономии</small><strong>${esc(brief(order))}</strong></div>
-    ${complaint(order)}
-    <div class="tw-line">${order.order.map((k,i)=>`<div><b>${clock(order.eta[i])}</b> ${esc(rows[k].name)} <small>№ ${rows[k].idx} · ${rows[k].stay} мин</small></div>`).join('')}</div>
-    <details><summary>Сравнить время и порядок</summary>${message('Исходно '+itinerary(base))}${message('Предложение '+itinerary(order))}${message('Ожидание до окон '+base.wait+' → '+order.wait+' мин. * Резерв от более раннего окончания внутри тех же границ. Оценка учитывает все визиты.')}
-    ${message('Дороги OSM · без живых пробок. Учтены односторонние дороги, ограничения скорости, подходы, 4 мин на манёвр и запас. Ремонт, повороты и погода требуют проверки. Решение принимает менеджер. Согласованный день остаётся в CRM.')}</details>`
- }
  function orders(){
    const list=data.events.filter(e=>e.kind==='order'&&(!data.events.some(t=>t.ref===e.ref&&t.day>=e.followup&&t.kind==='visit')||month(e.followup)===month(day)))
    return list.map(e=>{
@@ -353,32 +469,19 @@ function mount(root){
      return `<div class="tw-row"><span><b>${esc(e.title)}</b> · ${esc(e.followup)}<small>${esc(e.note)} · ${done?'Есть отчёт':e.followup<today()?'Срок прошёл':'Ждёт отчёта'}</small></span>${chip('К сроку','pickday',e.followup)}</div>`
    }).join('')||message('Нет открытых поручений.')
  }
- function listPanel(){
-   return `<div class="tw-flex"><input type="search" data-key="search" aria-label="Найти точку" placeholder="Товар, адрес, УНП" value="${esc(search)}">
-    ${input('band','Радиус, м',band,'number','min="50" max="2000" step="50"')}
-    <button class="chip" data-do="filter" data-id="all">Все</button>
-    ${Object.entries(status).map(([k,v])=>chip(v,'filter',k,k===filter)).join('')}
-    ${chip('У дороги','filter','close',filter==='close')+chip('Сверить пропуск','filter','miss',filter==='miss')+chip('Посещены','filter','visit',filter==='visit')+chip('Поручения','filter','order',filter==='order')}</div><div class="tw-list"></div>`
- }
- function fillList(){
-   const subset=view()
-   const section=$('.tw-list')
-   if(!section)return
-   section.innerHTML=message('В выборке '+subset.length+'. Кандидаты по профилю и коридору маршрута. Близость к треку не подтверждает визит.')+subset.map(p=>`<button type="button" class="tw-row" data-do="card" data-id="${esc(p.ref)}"><span class="tw-dot" style="background:${color[p.type]}">${p.type==='lead'?'!':'•'}</span><span><b>${esc(p.name||p.title)}</b><small>${esc(p.city)} ${esc(p.address)} · ${status[p.type]} · ${p.ai.score}/100</small></span><span>${p.away<Infinity?Math.round(p.away)+' м':''}<small>${esc(p.fact.state)}</small></span></button>`).join('')
- }
  function eventLog(events){
    return events.slice().reverse().map(e=>`<div class="tw-row"><span><b>${esc(e.day)} · ${esc(labels[e.kind])}</b> ${esc(e.note)}<small>${esc(e.author)} ${e.followup?'→ '+esc(e.followup):''} ${e.duration?e.duration+' мин остановки с отчётом':''}</small></span></div>`).join('')
  }
  function editor(p,kinds){
    return `<form class="tw-form"><label>Запись<select name="kind">${kinds.map(k=>`<option value="${k}">${labels[k]}</option>`).join('')}</select></label>
     <label>Результат, причина или основание<textarea name="note" rows="2" required maxlength="950"></textarea></label>
-    <div class="tw-flex">${input('followup','Срок / следующий шаг','','date','name="followup" min="'+today()+'"')}<button class="btn-primary" type="submit">Сохранить</button></div>
+    <div class="tw-flex">${input('followup','Срок / следующий шаг',kinds.length===1&&kinds[0]==='order'?(day<today()?today():day):'','date','name="followup" min="'+today()+'"')}<button class="btn-primary" type="submit">Сохранить</button></div>
     <small>Поручение требует срока. Проверку и подтверждение руководитель регистрирует вручную с обоснованием. Автоматических санкций нет.</small></form>`
  }
- function card(p){
+ function card(p,full=false){
    const ai=p.ai
    const near=p.fact?.near
-   const header=`<div class="tw-row"><b>${esc(p.name)}</b>${chip('Закрыть','close')}</div>`
+   const header=`<div class="tw-row"><b>${esc(p.name||p.title)}</b>${chip('Закрыть','close')}</div>`
    if(p.zone){
      const e=data.events.filter(e=>e.ref===p.ref)
      return header+message(p.bounds||p.note)+eventLog(e)+(isLead()?editor(p,['plan']):e.some(x=>x.kind==='plan'&&x.day===day)?editor(p,['survey']):message('Дождитесь назначения на выбранный день.'))
@@ -386,22 +489,22 @@ function mount(root){
    const compare=p.matches?.slice(0,6).map(m=>esc(m.c.shop||m.c.name)+' · '+esc(m.reasons.join(', '))).join('<br>')
    const recent=p.history.map(v=>`<div>${esc(v.date)} · ${esc(v.result||'Отчёт CRM')} · ${esc(v.gps_status)}</div>`).join('')
    const feedback=p.events.filter(e=>e.kind==='reason'||e.kind==='review')
-   const allowed=isLead()?['order','review',...(feedback.some(e=>e.day===day)?['confirm']:[])]:['visit','reason','card']
-   return header+`<p>${status[p.type]} · ${esc(agent)} · ${esc(p.fact.state)} ${Number.isFinite(near)?' · GPS '+Math.round(near)+' м':''}</p>
+   const allowed=isLead()?['review',...(feedback.some(e=>e.day===day)?['confirm']:[])]:['card','reason']
+   return (full?'':header)+`<p>${status[p.type]} · ${esc(agent)} · ${esc(p.fact.state)} ${Number.isFinite(near)?' · GPS '+Math.round(near)+' м':''}</p>
    <div class="tw-kpi">${text('Приоритет',ai.rank+' · '+ai.score)+text('Продажа 1С',p.last_sale)+text('Отклонение',p.away<Infinity?Math.round(p.away)+' м':null)+text('УНП',p.tax)}</div>
    <p>${esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')} · ${p.xy.map(x=>Number(x).toFixed(5)).join(', ')}<br>${esc(p.phone||'Телефон уточняется')} · ${esc(p.hours||'Часы уточняются')}<br>${anchor(p.site,'Сайт')} · ${anchor(p.image,'Фото')} · ${esc(p.source)}</p>
    ${p.linked?.length?message('Карточки CRM: '+p.linked.map(c=>c.name).join(' · ')):''}
    ${compare?'<b>Возможное совпадение</b><div>'+compare+'</div>':''}
    ${message('Ассортимент по источнику: '+(p.goods||p.tag||'нет данных')+(p.brand?' · '+p.brand:''))}
-   <details open><summary>Локальная оценка · ${ai.score}/100</summary>
+   <details><summary>Локальная оценка · ${ai.score}/100</summary>
    <p>${esc(ai.brands||'Уточнить профиль')} · ${esc(ai.offer||'Согласовать ассортимент')}<br>${esc(ai.advice)}</p>
    ${message(ai.reason+'. Оценка по профилю, полноте контактов и сходству с клиентами. Предложение требует проверки спроса и наличия.')}</details>
-   ${order&&p.away<=band&&!rows.some(v=>metres(v.xy,p.xy)<15)?`<div class="tw-flex">${input('extra','Предел отклонения, мин',extra,'number','min="0" max="180"')+chip('Проверить заезд','insert')}</div><div class="tw-extra"></div>`:''}
    <details open><summary>Контакты и поручения</summary>
    ${eventLog(p.events)}${recent||(!p.events.length?message('Нет истории за выбранный период.'):'')}</details>
    ${editor(p,allowed)}`
  }
  function sector(){
+   if(!center)return message('Выберите населённый пункт для мониторинга.')
    const plans=data.events.filter(e=>e.kind==='plan'&&month(e.day)===month(day))
    const mapList=zones.map(z=>{
      const users=items.filter(p=>metres(center,p.xy)<=area&&p.xy[0]>=z.low&&p.xy[0]<z.high)
@@ -415,15 +518,9 @@ function mount(root){
    ${message('Участки от юга к северу. Оценка населения по площади жилых зданий и этажности OSM. При нехватке данных используются население или число поселений. Это приближённая оценка.')}
    ${mapList.join('')}<h4>Календарь · ${month(day)}</h4>${agenda.map(e=>`<div class="tw-row"><span>${esc(labels[e.kind])} · ${esc(e.title)}<small>${esc(e.note)}</small></span>${chip(e.followup||e.day,'pickday',e.followup||e.day)}</div>`).join('')||message('На месяц пока нет назначений.')}`
  }
- function alerts(){
-   const due=data.events.filter(e=>e.kind==='order'&&e.followup<=day&&!data.events.some(z=>z.ref===e.ref&&z.kind==='visit'&&z.day>=e.followup))
-   const sectors=data.events.filter(e=>e.kind==='plan'&&e.day===day)
-   if(!due.length&&!sectors.length)return ''
-   return '<div class="tw-flex">'+(due.length?chip('Поручения · '+due.length,'pending'):'')+(sectors.length?chip('Обследовать · '+sectors.length,'tab','zones'):'')+'</div>'
- }
  function monthlySummary(){
   if(!isLead()||!auth.monthly?.length)return ''
-  return '<h4>По сотрудникам · '+month(day)+'</h4>'+auth.monthly.map(r=>'<div class="tw-row"><span><b>'+esc(r.name)+'</b><small>План / визиты CRM с подтверждением '+(r.plan||0)+' / '+(r.visits||0)+' · обследования '+(r.done||0)+' из '+(r.zones||0)+'</small><small>Переговоры по точкам '+(r.contacts||0)+' · просрочено '+(r.late||0)+' · подтверждения '+(r.confirmed||0)+'</small></span>'+chip('Показать','staff',r.name)+'</div>').join('')
+  return '<h4>По сотрудникам · '+month(day)+'</h4>'+auth.monthly.map(r=>'<div class="tw-row"><span><b>'+esc(r.name)+'</b><small>План / визиты CRM с подтверждением '+(r.plan||0)+' / '+(r.visits||0)+' · обследования '+(r.done||0)+' из '+(r.zones||0)+'</small><small>Переговоры по точкам '+(r.contacts||0)+' · просрочено '+(r.late||0)+' · подтверждения '+(r.confirmed||0)+'</small></span>'+'</div>').join('')
  }
  function stats(){
    const plan=items.filter(p=>p.fact.assigned),caught=items.filter(p=>p.fact.visited)
@@ -442,246 +539,131 @@ function mount(root){
     ${monthlySummary()}<details><summary>Отчёт за месяц</summary>${eventLog(e)}</details>${chip('Печать карты и отчёта','print')}`
  }
 
- function paint(){
-   const canvas=$('canvas')
-   if(!canvas)return
-   const c=canvas.getContext('2d')
-   const saved=data.events.filter(e=>e.day===day&&e.kind==='plan')
-   const path=screen==='day'?(order?.legs.flatMap(l=>l.line)||[]):[]
-   points=screen==='zones'?zones:screen==='day'?items.filter(p=>p.away<=band||p.fact.assigned||p.fact.near<=band):view()
-   const track=screen==='day'?[]:data.gps
-   const fit=screen==='day'?[...rows.map(p=>p.xy).filter(Boolean),...path]:[]
-   let ox=center[1],oy=center[0],rx=area,ry=area
-   if(fit.length>1){
-     let left=Infinity,top=-Infinity,right=-Infinity,bottom=Infinity
-     for(const [y,x] of fit){left=Math.min(left,x);right=Math.max(right,x);top=Math.max(top,y);bottom=Math.min(bottom,y)}
-     ox=(left+right)/2;oy=(top+bottom)/2;rx=Math.max(350,(right-left)*33500+band);ry=Math.max(350,(top-bottom)*57000+band)
-   }
-   let hit=[]
-   draw=()=>{
-     const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(2,window.devicePixelRatio||1)
-     canvas.width=w*ratio;canvas.height=h*ratio;c.scale(ratio,ratio)
-     const scale=Math.min((w-30)/rx,(h-30)/ry)*.5*zoom,dx=Math.cos(oy*Math.PI/180)*111195
-     const X=x=>w/2+(x-ox)*scale*dx+shift[0],Y=y=>h/2-(y-oy)*scale*111195+shift[1]
-     hit=[]
-     c.fillStyle='#eef4ef';c.fillRect(0,0,w,h)
-     const step=[50,100,250,500,1000,2500,5000,10000,25000].find(n=>n*scale>45)||50000
-     c.strokeStyle='#dbe5e1';c.lineWidth=1;c.beginPath()
-     for(let x=X(ox)%(step*scale);x<w;x+=step*scale){c.moveTo(x,0);c.lineTo(x,h)}
-     for(let y=Y(oy)%(step*scale);y<h;y+=step*scale){c.moveTo(0,y);c.lineTo(w,y)}
-     c.stroke()
-     function line(seq,stroke,thickness,dashed=false){
-       let last
-       c.beginPath();c.setLineDash(dashed?[5,5]:[]);c.lineWidth=thickness;c.strokeStyle=stroke
-       for(const p of seq){
-         if(!p){last=null;continue}
-         const x=X(p[1]),y=Y(p[0])
-         if(!last||p[2]&&last[2]&&(p[2]-last[2]>120||p[2]<=last[2]||metres(p,last)>42*(p[2]-last[2])))c.moveTo(x,y)
-         else c.lineTo(x,y)
-         last=p
-       }
-       c.stroke();c.setLineDash([])
-     }
-     if(screen==='zones'){
-       for(const [i,z] of zones.entries()){
-         const y=Y(z.high),end=Y(z.low)
-         const verified=data.events.some(e=>e.ref===z.ref&&e.kind==='survey'&&month(e.day)===month(day))
-         c.fillStyle=verified?'#b9e8d1':i%2?'#f7e6c6':'#f3eddf'
-         c.fillRect(X(ox)-area*scale,y,area*scale*2,end-y-1)
-         c.fillStyle='#173951';c.font='bold 12px system-ui';c.fillText(String(i+1),X(ox)-area*scale+8,(y+end)/2)
-       }
-     }
-     if(screen!=='zones'){
-       for(const l of base?.legs||[])line(l.line,'#8a98ab',3,true)
-       for(const l of order?.legs||[])line(l.line,'#2064bd',4)
-       for(const l of added?.legs||[])line(l.line,'#8b51c7',3)
-     }
-     if(screen==='map'||screen==='report'||screen==='zones')line(track,'#007967',2)
-     c.font='12px system-ui';c.textAlign='center'
-     function marker(q,fill,label,obj,rad){
-       const x=X(q[1]),y=Y(q[0])
-       if(x<-20||y<-20||x>w+20||y>h+20)return
-       c.beginPath();c.arc(x,y,rad,0,Math.PI*2);c.fillStyle=fill;c.strokeStyle=selected===obj?'#0c1525':'white';c.lineWidth=selected===obj?3:1.6;c.fill();c.stroke()
-       c.fillStyle='#fff';c.fillText(label,x,y+4)
-       if(obj)hit.push([x,y,obj])
-     }
-     for(const p of points){
-       const z=p.zone,verified=z&&data.events.some(e=>e.ref===p.ref&&e.kind==='survey'&&month(e.day)===month(day))
-       marker(p.xy,z?verified?'#14804e':'#ac6921':color[p.type],z?String(zones.indexOf(p)+1):p.type==='lead'?'!':'',p,p.type==='lead'||z?9:6)
-     }
-     if(screen!=='zones')for(const [i,p]of rows.entries())if(p.xy)marker(p.xy,'#163c67',String(i+1),items.find(q=>metres(q.xy,p.xy)<35),11)
-     if(selected?.xy)marker(selected.xy,'#132a42','•',selected,11)
-     c.fillStyle='#17384e';c.fillRect(14,h-14,step*scale,3);c.textAlign='left';c.fillText(step>=1000?step/1000+' км':step+' м',14,h-21)
-   }
-   let drag
-   canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,...shift];canvas.setPointerCapture(e.pointerId)}
-   canvas.onpointermove=e=>{if(drag){shift=[drag[2]+e.clientX-drag[0],drag[3]+e.clientY-drag[1]];draw()}}
-   canvas.onpointerup=e=>{
-     if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<6){
-       const b=canvas.getBoundingClientRect()
-       const dist=([x,y])=>Math.hypot(x-e.clientX+b.left,y-e.clientY+b.top)
-       const closest=hit.filter(p=>dist(p)<19).sort((a,b)=>dist(a)-dist(b))[0]
-       if(closest)show(closest[2])
-     }
-     drag=null
-   }
-   canvas.onpointercancel=()=>drag=null
-   draw()
- }
- function show(p){
-   if(!p)return
-   selected=p;added=null
-   const el=$('.tw-card');el.hidden=false;el.innerHTML=card(p)
-   draw();el.scrollIntoView({block:'nearest'})
- }
  function render(){
    if(!same()||!data)return
-   const other=[['day','Оптимизация'],['map','Точки'],['zones','Участки'],['report','Контроль']]
-   body.innerHTML=`<div class="tw-flex">
-    ${auth.staff.length>1?'<label>МПП<select data-key="agent">'+options(auth.staff,agent)+'</select></label>':'<b>'+esc(agent)+'</b>'}
-    ${input('day','День',day,'date')}
-    <label>Населённый пункт<input type="search" data-key="city" list="tw-places-${root.closest('.page').id}" placeholder="Поиск по Беларуси"></label><datalist id="tw-places-${root.closest('.page').id}"></datalist>${chip('Обновить','reload')}</div>
-    <div class="tw-flex">${other.map(([k,n])=>chip(n,'tab',k,k===screen)).join('')}</div>
-    <div class="tw-grid"><div class="tw-map"><canvas aria-label="Интерактивная схема дорог, точек и GPS"></canvas>
-    <div class="tw-zoom">${chip('＋','zoom','1.65')+chip('−','zoom','0.61')+chip('Сброс','home')}</div>
-    <small>© OpenStreetMap contributors · ODbL 1.0 · 27.12.2026 · <a href="./assets/territory/NOTICE.txt" target="_blank" rel="noopener">Источник</a></small>
-    <small>Синий — рекомендация · пунктир — порядок CRM · бирюзовый — GPS в контроле · фиолетовый — заезд</small>
-    <div class="tw-flex">${Object.entries(status).map(([k,v])=>`<span style="color:${color[k]}">${k==='lead'?'❗':'●'} ${v}</span>`).join('')}</div>
-    <small>Схема по координатам. Для детального просмотра используйте масштаб и перетаскивание.</small></div>
-    <div class="tw-col"><div class="tw-card" hidden></div>
-    ${alerts()}${messageText?message(messageText):''}
-    ${screen==='day'?settingsPanel()+recommendation()+chip('Пересчитать','solve')+(order?chip('Показать рядом','near'):''):screen==='map'?listPanel():screen==='zones'?sector():stats()}
-    </div></div><div class="tw-error" role="status"></div>`
-   fillList();paint()
-   if(selected){$('.tw-card').hidden=false;$('.tw-card').innerHTML=card(selected)}
+   const other=[['day','По пути'],['zones','Участки'],['report','Контроль']]
+   body.innerHTML='<div class="gd-detail" hidden></div>'+summary()+
+     '<div class="gd-tabs">'+other.map(([k,n])=>chip(n,'tab',k,k===screen)).join('')+'</div>'+
+     (screen==='day'?'<label class="gd-search">Найти точку по пути<input type="search" data-key="search" value="'+esc(search)+'" placeholder="Название или адрес"></label><div class="gd-list"></div>'+
+       '<details><summary>Условия маршрута</summary>'+input('band','Радиус поиска, м',band,'number','min="50" max="2000" step="50"')+
+       input('extra','Допустимый заезд в дороге, мин',extra,'number','min="0" max="180"')+settingsPanel()+'</details>':
+       screen==='zones'?'<label>Населённый пункт<input type="search" data-key="city" list="gd-places"><datalist id="gd-places"></datalist></label>'+sector():stats())+
+     '<p class="gd-feedback" role="status"></p>'
+   updateList();updateDetail();paint()
  }
- const handleKey=e=>{
-   const el=e.target,k=el.dataset.key
-   if(!same()||!k)return
-   const v=el.value
-   if(k==='agent'||k==='day'){
-     if(!v||k==='day'&&!/^\d{4}-\d\d-\d\d$/.test(v))return
-     if(k==='agent'){agent=v;focus=null;screen='day';search='';filter='all'}
-     else day=v
-     loadDay();return
+ function feedback(note){const el=$('.gd-feedback');if(el)el.textContent=note}
+ async function save(p,kind,note,followup){
+   if(saving||!same())return
+   saving=true
+   try{
+     await io.save({kind,ref:p.ref,title:p.title||p.name,lat:p.xy[0],lng:p.xy[1],note,followup})
+     if(!same())return
+     formKind='';await io.refresh()
+     if(same())feedback('Сохранено в карточке этой точки.')
+   }catch(e){if(same())feedback(e.message)}finally{saving=false}
+ }
+ body.onclick=async e=>{
+   const b=e.target.closest('button[data-do]')
+   if(!b||!same())return
+   const act=b.dataset.do,id=b.dataset.id
+   if(act==='compare'){compare=!compare;render()}
+   if(act==='more'){listLimit+=12;updateList()}
+   if(act==='card')show(items.find(p=>p.ref===id))
+   if(act==='close'){selected=null;formKind='';map.select(null,false);updateDetail();paint()}
+   if(act==='zone')show(zones.find(z=>z.ref===id))
+   if(act==='tab'){
+     screen=id;selected=null;map.select(null,false);if(id==='zones')collect();render()
+     if(id==='zones'){try{await readHomes();if(same()&&screen==='zones'){collect();render()}}catch{if(same())feedback('Показана оценка по населённым пунктам.')}}
+     if(id==='report'&&isLead()&&!auth.monthly&&io.roster){
+       try{const roster=await io.roster();if(same()&&roster.uid===uid){auth=roster;if(screen==='report')render()}}catch{if(same())feedback('Месячный отчёт недоступен.')}
+     }
    }
+   if(act==='pickday'&&/^\d{4}-\d{2}-\d{2}$/.test(id))io.goDay(id)
+   if(act==='print')window.print()
+   if(act==='assign'||act==='visit'){formKind=act==='assign'?'order':'visit';updateDetail();$('.gd-detail textarea')?.focus()}
+   if(act==='accept'&&selected){b.disabled=true;await save(selected,'accept',null,null);if(b.isConnected)b.disabled=false}
+ }
+ body.onsubmit=async e=>{
+   e.preventDefault()
+   if(!selected||!same()||saving)return
+   const form=e.target,fields=new FormData(form),kind=fields.get('kind'),note=String(fields.get('note')||'').trim(),when=fields.get('followup')||null
+   if(!note||kind==='confirm'&&note.length<12){feedback('Введите результат или основание проверки.');return}
+   if(kind==='order'&&!when){feedback('Укажите дату заезда.');return}
+   if(kind==='confirm'&&!confirm('Вручную подтвердить результат проверки за '+day+'?'))return
+   const button=form.querySelector('button[type="submit"]');button.disabled=true
+   await save(selected,kind,note,when)
+   if(button.isConnected)button.disabled=false
+ }
+ body.oninput=e=>{
+   const el=e.target
+   if(el.dataset.key==='search'){search=el.value;listLimit=12;updateList()}
+   if(el.dataset.key==='city'&&inventory){
+     const labels=inventory[1].filter(a=>el.value.trim().length>1&&clean(a[0]).includes(clean(el.value))).slice(0,30)
+     $('#gd-places').innerHTML=options(labels.map(a=>a[0]+' · '+a[1]+', '+a[2]),null)
+   }
+ }
+ body.onchange=e=>{
+   const el=e.target,k=el.dataset.key
+   if(!same()||!k||k==='search'||k==='followup')return
    if(k==='city'){
-     const choice=inventory[1].find(a=>a[0]+' · '+a[1]+', '+a[2]===v)
-     if(choice){center=focus=choice.slice(1,3);filter='all';screen='map';shift=[0,0];zoom=1;collect();render()}
+     const choice=inventory?.[1].find(a=>a[0]+' · '+a[1]+', '+a[2]===el.value)
+     if(choice){center=choice.slice(1,3);collect();map.focus(center);render()}
      return
    }
-   if(!el.checkValidity()||!v){el.reportValidity();return}
-   if(k==='units'||k==='area'||k==='band'){
-     if(k==='units')units=+v
-     if(k==='area')area=+v
-     if(k==='band')band=+v
-     selected=null;collect();render();return
+   if(!el.value||!el.checkValidity()){el.reportValidity();return}
+   if(k==='extra'){extra=+el.value;void compute();return}
+   if(['band','area','units'].includes(k)){
+     if(k==='area')area=+el.value
+     if(k==='units')units=+el.value
+     if(k==='band')band=+el.value
+     data.radius=band;collect();render()
+     if(k==='band')void compute()
+     return
    }
-   if(k==='extra'){extra=+v;added=null;$('.tw-extra').textContent='';draw();return}
-   if(k==='followup'||k==='search')return
    const row=el.hasAttribute('data-i')?rows[Number(el.dataset.i)]:settings
-   if(!Object.hasOwn(row,k))return
-   row[k]=el.type==='time'?minutes(v):el.type==='checkbox'?el.checked:Number(v)
-   compute()
+   if(!row||!Object.hasOwn(row,k))return
+   if(row===settings&&(k==='start'||k==='end'))shiftEdited=true
+   if(row!==settings&&(k==='open'||k==='close'))row.manualWindow=true
+   row[k]=el.type==='time'?minutes(el.value):el.type==='checkbox'?el.checked:Number(el.value)
+   void compute()
  }
- body.addEventListener('change',handleKey)
- body.addEventListener('input',e=>{
-   const el=e.target
-   if(!same())return
-   if(el.dataset.key==='search'){search=el.value;fillList();paint()}
-   if(el.dataset.key==='city'){
-     const list=$('datalist')
-     if(list)list.innerHTML=el.value.trim().length<2?'':options(inventory[1].filter(a=>clean(a[0]).includes(clean(el.value))).sort((a,b)=>(Number(b[3])||0)-(Number(a[3])||0)).slice(0,30).map(a=>a[0]+' · '+a[1]+', '+a[2]),null)
-   }
- })
- body.addEventListener('click',async e=>{
-   const btn=e.target.closest('button[data-do]')
-   if(!btn||!root.open)return
-   const id=btn.dataset.id,action=btn.dataset.do
-   if(action==='reload'){await open();return}
-   if(!same()){clear();return}
-   switch(action){
-    case 'tab':screen=id;selected=null;zoom=1;shift=[0,0];added=null;render();break
-    case 'near':screen='map';filter='close';search='';render();break
-    case 'zoom':zoom=Math.max(.15,Math.min(150,zoom*Number(id)));draw();break
-    case 'home':zoom=1;shift=[0,0];draw();break
-    case 'solve':if(!pending)compute();break
-    case 'pending':screen='map';filter='order';selected=null;search='';render();break
-    case 'staff':if(auth.staff.includes(id)){agent=id;focus=null;loadDay()}break
-    case 'filter':filter=id;selected=null;render();break
-    case 'card':show(items.find(p=>p.ref===id));break
-    case 'close':selected=null;added=null;$('.tw-card').hidden=true;draw();break
-    case 'zone':show(zones.find(z=>z.ref===id));break
-    case 'pickday':day=id;loadDay(true);break
-    case 'print':document.body.classList.add('tw-print');window.print();document.body.classList.remove('tw-print');break
-    case 'insert':{
-     if(!order||!selected||pending)return
-     const p=selected,out=$('.tw-extra'),version=job
-     btn.disabled=true;out.textContent='Проверяем все позиции…'
-     try{
-       const r=await route([...rows,{xy:p.xy,stay:25,priority:1,open:settings.start,close:settings.end}],order.order)
-       if(!same()||job!==version||p!==selected)return
-       added=r.extra
-       if(!added){out.textContent='Проверьте подъезд по дороге.';return}
-       const idx=added.order.indexOf(rows.length),time=added.drive-order.drive
-       const wait=added.finish-order.finish,km=added.km-order.km
-       out.innerHTML=message((time<=extra&&!added.over&&!added.late?'Вариант для менеджера':'Вне условий')+' · после № '+rows[added.order[idx-1]].idx+' в '+clock(added.eta[idx])+'. Изменение '+round(km)+' км, '+time+' мин в дороге, '+wait+' мин всего с визитом 25 мин.')+complaint(added)
-       draw()
-     }catch(err){out.textContent=err.message}finally{btn.disabled=false}
-    }
-   }
- })
- body.addEventListener('submit',async e=>{
-   e.preventDefault()
-   if(!same()||!selected)return
-   const form=e.target,save=form.querySelector('button[type="submit"]')
-   if(save.disabled)return
-   const fields=new FormData(form),kind=fields.get('kind'),note=String(fields.get('note')||'').trim(),followup=fields.get('followup')||null
-   const p=selected,version=run,out=document.createElement('p');out.className='tw-hint';form.append(out)
-   if(!note||kind==='confirm'&&note.length<12){out.textContent='Введите обоснование. Для подтверждения нужно не менее 12 знаков.';return}
-   if(kind==='order'&&!followup){out.textContent='Укажите срок поручения.';return}
-   if(kind==='confirm'&&!confirm('Вручную внести подтверждение в реестр за '+day+'?'))return
-   save.disabled=true
-   try{
-     await request(agent,day,{ref:p.ref,title:p.title||p.name,kind,note,followup,lat:p.xy[0],lng:p.xy[1]})
-     if(version!==run||!same())return
-     await loadDay(true)
-     if(same()&&$('.tw-error'))$('.tw-error').textContent='Запись сохранена. Откройте карточку для просмотра истории.'
-   }catch(error){out.textContent=error.message;save.disabled=false}
- })
- root.addEventListener('toggle',()=>root.open?open():clear())
- window.addEventListener('resize',()=>{if(same())draw()})
- return ()=>{if(uid!==currentUser?.id){root.open=false;clear()}}
+ return {update,destroy(){
+   active=false;sequence++;task?.();worker?.terminate();body.onclick=body.oninput=body.onchange=body.onsubmit=null;body.replaceChildren()
+ }}
 }
-function install(){
- const guards=[]
- for(const page of ['routes-boss','my-routes']){
-   const host=document.getElementById('page-'+page)
-   if(!host||host.querySelector('.tw'))continue
-   const box=document.createElement('details')
-   box.id='tw-'+page;box.className='card tw';box.hidden=true
-   box.innerHTML='<summary>Оптимизировать маршрут и проверить территорию</summary><div class="tw-body"></div>'
-   const heading=host.querySelector('.page-title')
-   if(!heading)continue
-   ;(page==='my-routes'?heading.parentElement:heading).after(box)
-   const guard=mount(box)
-   function visible(){
-     guard()
-     const role=currentProfile?.role
-     box.hidden=!currentUser?.id||!['boss','manager'].includes(role)
-     if(!host.classList.contains('active')&&box.open)box.open=false
+function track(samples){
+ const valid=samples.map(p=>p.slice(0,2)),segments=[],gaps=[]
+ let line=[]
+ for(let i=0;i<samples.length;i++){
+   const prev=samples[i-1],p=samples[i]
+   if(prev&&(p[2]<=prev[2]||p[2]-prev[2]>90||metres(p,prev)>(p[2]-prev[2])*42)){
+     if(line.length>1)segments.push(line)
+     if(p[2]>prev[2]&&metres(p,prev)<(p[2]-prev[2])*42)gaps.push([valid[i-1],valid[i]])
+     line=[]
    }
-   visible()
-   guards.push(visible)
+   line.push(valid[i])
  }
- if(guards.length){
-   db.auth.onAuthStateChange((event,session)=>{if(!session||session.user?.id!==currentUser?.id)document.querySelectorAll('.tw').forEach(el=>{el.open=false;el.querySelector('.tw-body').replaceChildren()})})
-   const obs=new MutationObserver(()=>{for(const guard of guards)guard()})
-   for(const el of document.querySelectorAll('#page-routes-boss,#page-my-routes'))obs.observe(el,{attributes:true,attributeFilter:['class','style']})
- }
+ if(line.length>1)segments.push(line)
+ return {valid,segments,gaps,breaks:gaps.length}
 }
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true})
-else install()
+function personal(data){
+ data.traceComplete=coveredShift(data);data.radius=500
+ const rows=routeStops(data),visits=data.visits.filter(v=>v.date===data.day)
+ const plans=rows.map(r=>{
+   const linked=data.clients.filter(c=>r.point?c.point===r.point:c.id===r.client)
+   const ids=linked.map(c=>c.id),ref=r.point?'m'+r.point:'c'+r.client
+   const fact=r.xy?assess({xy:r.xy,ids,planId:r.id,point:r.point,history:visits.filter(v=>ids.includes(v.client_id)||v.route_plan_id===r.id),
+     events:data.events.filter(e=>e.ref===ref)},data):null
+   return {route_plan_id:r.id,client_name:r.name,sort_order:r.idx,lat:r.xy?.[0],lng:r.xy?.[1],address:r.address,city:r.city,
+     state:!r.xy?'no_coordinates':fact?.visited?'gps_and_report':'pending',dayFact:fact}
+ })
+ return {manager_name:data.worker,work_date:data.day,workday_status:data.workday?.status||'planned',
+   distance_m:data.workday?.distance_m,raw_points:data.workday?.raw_points,valid_points:data.gps.length,
+   source_last_point_at:data.workday?.last_point_at,planned_points:plans,planned_count:plans.length,scopedTrack:data.gps,
+   planned_report_count:plans.filter(p=>p.dayFact?.reported).length,visit_total:visits.length,
+   offplan_visits:visits.filter(v=>!plans.some(p=>p.route_plan_id===v.route_plan_id)).map(v=>({lat:v.gps_lat,lng:v.gps_lng,
+     client_name:data.clients.find(c=>c.id===v.client_id)?.shop||data.clients.find(c=>c.id===v.client_id)?.name,created_at:data.visit_times[v.id]?.at,result:v.result,gps_status:v.gps_status}))}
+}
+window.crmGpsTerritory={mount,directory,track,personal}
 })()
 })()
-

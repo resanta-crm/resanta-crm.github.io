@@ -88,7 +88,7 @@ test('map distinguishes confirmed visit numbers from stops/reports',()=>{
   assert.match(map,/z\.no=z\.confirmed\?\+\+actualNumber:null/);
   assert.match(map,/const proven=ev\.filter\(x=>x\.confirmed\)/);
   assert.match(map,/const pending=ev\.filter\(x=>!x\.confirmed\)/);
-  assert.match(map,/iconContent:x\.confirmed\?String\(x\.no\):''/);
+  assert.match(map,/setVisitOrder\(ev\.filter\(x=>x\.confirmed&&x\.kind==='p'\)\)/);
 });
 
 test('server still requires independent GPS sessions and never uses an unverified legal-store location',()=>{
