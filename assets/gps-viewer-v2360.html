@@ -11,6 +11,7 @@
 <script src="./vendor/leaflet-1.9.4.js"></script>
 <script src="./territory/day-trace.js?v=4"></script>
 <script src="./territory/day-basemap.js?v=4"></script>
+<script src="./territory/yandex-basemap.js?v=1"></script>
 <script src="./territory/day-map.js?v=5"></script>
 <script src="./territory/route-bases.js?v=1"></script>
 <script src="./territory/outlet-profile.js?v=1"></script>
@@ -91,7 +92,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
         <p>Отмечаем серию GPS длиной от 45 секунд дальше 200 м от дороги с запасом на погрешность 50 м. Во время разрыва путь неизвестен.</p>
         <label><input id="gd-diff-toggle" type="checkbox" checked> Подсветить на карте</label><div id="gd-diff-list"></div>
       </details>
-      <small id="streetStatus" role="status"></small><small class="gd-source">Карта Беларуси · © OpenStreetMap contributors · <a href="./territory/NOTICE.txt" target="_blank" rel="noopener">О данных карты</a></small>
+      <small id="streetStatus" role="status"></small><small class="gd-source">Карта Беларуси · <b id="gd-provider">OpenStreetMap</b> · дороги CRM © OpenStreetMap contributors · <a href="./territory/NOTICE.txt" target="_blank" rel="noopener">О данных карты</a></small>
     </div><aside class="tw-body" id="gps-advice" aria-label="Рекомендации и торговые точки">Загружаем рекомендации…</aside></div>
   </div>
 
@@ -319,6 +320,12 @@ async function boot(force=false,quiet=false){
       render(a)
     }
     if(token!==dayToken||answer?.uid!==viewerUid||answer.worker!==a.manager_name||answer.day!==a.work_date)return
+    if(!controller){
+      const widget=map
+      void db.rpc('crm_gps_licensed_basemap_v1',{p_day:answer.day,p_worker:answer.worker}).then(r=>{
+        if(widget===map&&viewerUid===answer.uid&&!r.error&&typeof r.data==='string'&&r.data)widget.activateYandex(r.data)
+      }).catch(()=>{})
+    }
     document.body.dataset.dayRole=answer.role
     recentDays(answer)
     if(workday&&answer.gps?.length){

@@ -6,8 +6,8 @@ const valid=p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])&&M
 const time=s=>new Date(s*1000).toLocaleTimeString('ru-RU',{timeZone:'Europe/Minsk',hour:'2-digit',minute:'2-digit',second:'2-digit'})
 const by=id=>document.getElementById(id)
 function create(){
-  const view=L.map('map',{minZoom:7,maxZoom:19,preferCanvas:true,scrollWheelZoom:true,touchZoom:true,attributionControl:false})
-  const stopStreets=crmDayBasemap.create(view)
+  const view=L.map('map',{crs:L.CRS.EPSG3395,minZoom:7,maxZoom:19,preferCanvas:true,scrollWheelZoom:true,touchZoom:true,attributionControl:false})
+  const stopStreets=crmDayBasemap.create(view),yandex=crmYandexBase.create(view)
   L.control.scale({imperial:false}).addTo(view)
   // Separate panes keep both strokes visible along the same road, regardless of update order.
   for(const [name,z] of [['savedRoads',405],['observedTrack',415],['outsidePlan',420]]){
@@ -210,7 +210,7 @@ function create(){
   view.on('moveend zoomend',()=>{drawPlan(currentRows,planClick);drawOutlets();drawDirections()})
   view.on('zoomend',()=>view.getContainer().setAttribute('aria-label','Карта рабочего дня · масштаб '+view.getZoom()))
   return {
-    focus,fit,
+    focus,fit,activateYandex:key=>yandex.activate(key),
     setVisitOrder(rows){actualOrder=new Map(rows.map(x=>[String(x.p.route_plan_id),x.no]));drawPlan(currentRows,planClick)},
     update(a,clean){
       base.clearLayers();stops.clearLayers()
@@ -242,7 +242,7 @@ function create(){
     showPlan(){fit([...plan,...(state.base?.startLeg?.line||[])])},showRoute(){fit(extent())},
     toggle(){showStops=!showStops;if(showStops)stops.addTo(view);else stops.remove();return showStops},
     clearAdvice(){state={};selectedRef=null;lines.clearLayers();outlets.clearLayers();drawPlan(historyRows);updateComparison()},
-    destroy(){observer?.disconnect();controls.onclick=slider.oninput=by('gd-diff-toggle').onchange=null;reports.open=false;by('gd-diff-list').replaceChildren();stopStreets();view.remove()}
+    destroy(){observer?.disconnect();controls.onclick=slider.oninput=by('gd-diff-toggle').onchange=null;reports.open=false;by('gd-diff-list').replaceChildren();yandex.destroy();stopStreets();view.remove()}
   }
 }
 window.crmLocalDayMap={create}
