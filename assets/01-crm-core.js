@@ -2302,16 +2302,31 @@ async function crmStartAuditorWarehouseV1(){
     if(title)title.textContent='Склад · Витебск';
     if(!document.getElementById('crm-auditor-style-v1')){
       const style=document.createElement('style');style.id='crm-auditor-style-v1';
-      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner):not(#nav-sales-price),body.crm-auditor-mode .bn-item,body.crm-auditor-mode #nav-section-boss{display:none!important}';
+      style.textContent='body.crm-auditor-mode .nav-item:not(#nav-warehouse-control):not(#nav-meeting-planner):not(#nav-sales-price):not(#nav-connect),body.crm-auditor-mode .bn-item:not(#bn-warehouse-control):not(#bn-connect),body.crm-auditor-mode #nav-section-boss{display:none!important}';
       document.head.appendChild(style);
     }
+    // Show an actionable shell before the warehouse scripts and RPCs finish.
+    // A slow asset must not leave the auditor staring at an empty CRM.
+    const overlay=document.getElementById('loading-overlay');
+    if(overlay)overlay.style.display='none';
+    let warehousePage=document.getElementById('page-warehouse-control');
+    if(!warehousePage){
+      warehousePage=document.createElement('div');
+      warehousePage.className='page';
+      warehousePage.id='page-warehouse-control';
+      warehousePage.innerHTML='<div id="wc-v23620"><div class="page-title">Склад</div><div class="card">Загружаем склад… Чаты уже доступны в меню.</div></div>';
+      (document.getElementById('main-content')||document.querySelector('.main'))?.appendChild(warehousePage);
+    }
+    goPage('warehouse-control','Склад · Витебск');
+    window.crmConnectAccess136?.refreshForUser?.().catch?.(()=>{});
     const load=async(path,globalName)=>{
       if(window[globalName])return;
       await new Promise((resolve,reject)=>{
         const node=document.createElement('script');
         node.src='./'+path+'?v=auditor-20261030-1&overlimit=20261217c';
-        node.onload=()=>window[globalName]?resolve():reject(new Error('Модуль склада не запустился: '+path));
-        node.onerror=()=>reject(new Error('Не загружен складской модуль: '+path));
+        const timer=setTimeout(()=>{node.remove();reject(new Error('Складской модуль загружается слишком долго: '+path));},15000);
+        node.onload=()=>{clearTimeout(timer);window[globalName]?resolve():reject(new Error('Модуль склада не запустился: '+path));};
+        node.onerror=()=>{clearTimeout(timer);reject(new Error('Не загружен складской модуль: '+path));};
         document.head.appendChild(node);
       });
     };
@@ -2321,14 +2336,18 @@ async function crmStartAuditorWarehouseV1(){
         load('assets/36-warehouse-control-v23620.js','RESANTA_WAREHOUSE_CONTROL_V23620'),
         load('assets/94-warehouse-receiving-v236154.js','RESANTA_WAREHOUSE_RECEIVING_V236154')
       ]);
-      goPage('warehouse-control','Склад · перелимит');
       await window.crmWarehouseControlV1.open(true);
+      document.getElementById('crm-auditor-error-v1')?.remove();
     }catch(err){
-      const host=document.getElementById('main-content')||document.querySelector('.main')||app;
+      const host=warehousePage;
       if(host){
         let warning=document.getElementById('crm-auditor-error-v1');
         if(!warning){warning=document.createElement('div');warning.id='crm-auditor-error-v1';host.prepend(warning)}
-        warning.textContent='Ошибка загрузки склада: '+String(err?.message||err)+' — обновите CRM.';
+        warning.replaceChildren();
+        warning.append(document.createTextNode('Ошибка загрузки склада: '+String(err?.message||err)+' '));
+        const retry=document.createElement('button');retry.type='button';retry.textContent='Повторить';
+        retry.onclick=()=>{warning.remove();setTimeout(()=>crmStartAuditorWarehouseV1(),0)};
+        warning.append(retry);
       }
     }
   })().finally(()=>{crmAuditorWarehouseFlightV1=null});
@@ -2998,7 +3017,7 @@ function goPage(p,title) {
   const priceOnly=p==='sales-price'&&window.RESANTA_CRM_SALES_PRICE?.priceOnly(currentProfile);
   if(p==='sales-price'&&!priceOnly)return;
   if(String(currentProfile?.role||'').toLowerCase()==='executive_viewer'&&!priceOnly&&p!=='company-viewer'&&p!=='warehouse-control')return;
-  if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&!priceOnly&&p!=='warehouse-control'&&p!=='meeting-planner')return;
+  if(String(currentProfile?.role||'').toLowerCase()==='auditor'&&!priceOnly&&p!=='warehouse-control'&&p!=='meeting-planner'&&p!=='connect')return;
   const appRoot=document.getElementById('app');
   const previousPage=appRoot?.dataset?.activePage||'';
   const epoch=++crmNavEpoch;window.__crmNavEpoch=epoch;
