@@ -8,7 +8,6 @@ export function kufarUi({rpc, openItem, money, esc}) {
   const load = (args = {}) => rpc('markdown_kufar_inventory_v2',args);
   const errorText = e => e?.message || String(e);
   const price = item => item.price == null ? 'Цена на согласовании' : money(item.price);
-  const profileStatus = 'Публикация товаров филиала с личного профиля Евгения недоступна.';
   function listingLink(item) {
     if (!['published','update','withdraw'].includes(item.stage) || !/^[1-9]\d{0,19}$/.test(item.listing_id || '')) return '';
     return '<a class="kufar-live-link" href="https://www.kufar.by/item/'+item.listing_id+'" target="_blank" rel="noopener noreferrer">Открыть объявление на Kufar</a>';
@@ -16,7 +15,7 @@ export function kufarUi({rpc, openItem, money, esc}) {
   function help(extra='') {
     const title='Размещение на Kufar';
     const content='<p>CRM автоматически подбирает экземпляры с фото. Для предпросмотра нужны утверждённая цена и описание состояния.</p>'+
-      '<p>Kufar принимает объявления о продаже товаров компании через коммерческий профиль. <a href="https://helpcenter.kufar.by/knowledge_base/item/275461" target="_blank" rel="noopener noreferrer">Правила Kufar</a></p>'+
+      '<p>Профиль Евгения — личный. Автоподача товаров филиала выключена. Kufar принимает объявления компании через коммерческий профиль. <a href="https://helpcenter.kufar.by/knowledge_base/item/275461" target="_blank" rel="noopener noreferrer">Правила Kufar</a></p>'+
       '<p>Для связи с Евгением выбран чат. Ссылка ведёт на конкретное опубликованное объявление.</p>'+extra;
     if (typeof window.crmWorkspaceHelp==='function') return window.crmWorkspaceHelp(title,content,{floating:true});
     return '<details class="crm-workspace-help"><summary aria-label="'+title+'">✦</summary><div class="crm-workspace-help-body">'+content+'</div></details>';
@@ -70,7 +69,7 @@ export function kufarUi({rpc, openItem, money, esc}) {
     const removal=result.owner && liveLink ? '<p>Когда площадка снимет объявление, можно отметить это в CRM.</p>'+button('Отметить снятие','removed') : '';
     root.innerHTML='<section class="md-box kufar-pane"><div class="crm-workspace-heading"><h4>Kufar</h4>'+help(removal)+'</div>'+
       '<strong>'+esc(labels[item.stage])+'</strong>'+(item.issue?'<p>'+esc(item.issue)+'</p>':'')+
-      (liveLink?'<p>'+liveLink+'</p>':'<p class="kufar-note">'+profileStatus+'</p>')+
+      (liveLink?'<p>'+liveLink+'</p>':'<p class="kufar-note">Публичная ссылка появится после подтверждения объявления.</p>')+
       preview+'<p class="kufar-error" role="alert"></p></section>';
     bind(root,'photos',()=>openItem(item.id,{kufarPreview:true}));
     bind(root,'copy',async()=>{
@@ -92,9 +91,9 @@ export function kufarUi({rpc, openItem, money, esc}) {
     if(!dlg){dlg=document.createElement('dialog');dlg.id='markdown-kufar-dialog';dlg.setAttribute('aria-labelledby','markdown-kufar-title');document.body.append(dlg);}
     if(dlg.open) return;
     dlg.innerHTML='<div class="kufar-head"><div class="crm-workspace-heading"><h2 id="markdown-kufar-title">Объявления Kufar</h2>'+help()+'</div>'+button('Закрыть','close')+'</div>'+
-      '<p data-totals class="kufar-totals" aria-live="polite"></p><p class="kufar-note">'+profileStatus+'</p>'+
+      '<div class="kufar-totals" hidden><button type="button" class="md-btn" data-view="ready">Подготовлено в CRM · <b></b></button> <button type="button" class="md-btn" data-view="live">Опубликовано на Kufar · <b></b></button></div>'+
       '<form class="kufar-filters"><label>Найти изделие<input type="search" name="query" placeholder="Название, артикул или код"></label>'+
-      '<label>Состояние<select name="filter"><option value="all">Все изделия с фото</option>'+Object.entries(labels).map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+
+      '<label>Состояние<select name="filter"><option value="all">Все изделия с фото</option><option value="live">Все опубликованные на Kufar</option>'+Object.entries(labels).filter(([v])=>v!=='published').map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+
       '</select></label><button class="md-btn" type="submit">Показать</button></form>'+
       '<div class="kufar-list"></div><div class="kufar-pages">'+button('Назад','prev')+' <span data-page></span> '+button('Дальше','next')+'</div>'+
       '<p class="kufar-error" role="alert"></p>'+button('Повторить загрузку','retry');
@@ -102,19 +101,23 @@ export function kufarUi({rpc, openItem, money, esc}) {
     retry.hidden=true;
     dlg.showModal();
     const form=dlg.querySelector('form'),list=dlg.querySelector('.kufar-list'),error=dlg.querySelector('[role="alert"]');
-    const totals=dlg.querySelector('[data-totals]'),pages=dlg.querySelector('.kufar-pages');
+    const totals=dlg.querySelector('.kufar-totals'),pages=dlg.querySelector('.kufar-pages');
     const prev=pages.querySelector('[data-k="prev"]'),next=pages.querySelector('[data-k="next"]');
     let offset=0,search='',filter='all',generation=0;
     async function refresh() {
       const current=++generation;
-      list.textContent='Загрузка…';error.textContent='';totals.textContent='';pages.hidden=true;retry.hidden=true;
+      list.textContent='Загрузка…';error.textContent='';pages.hidden=true;retry.hidden=true;
       try{
         const result=await load({p_search:search,p_filter:filter,p_offset:offset,p_limit:pageSize});
         if(current!==generation || !list.isConnected || !dlg.open)return;
         if(!result.items.length && offset>0){offset=Math.max(0,Math.floor(Math.max(result.total-1,0)/pageSize)*pageSize);return refresh();}
         const n=result.counts;
         const live=Number(n.published||0)+Number(n.update||0)+Number(n.withdraw||0);
-        totals.textContent=(search?'По поиску · ':'')+'Подготовлено в CRM · '+(n.ready||0)+'　Опубликовано на Kufar · '+live+(n.incomplete?'　Дополнить · '+n.incomplete:'');
+        for (const tab of totals.querySelectorAll('[data-view]')) {
+          tab.querySelector('b').textContent=tab.dataset.view==='ready' ? n.ready||0 : live;
+          tab.setAttribute('aria-pressed',String(tab.dataset.view===filter));
+        }
+        totals.hidden=false;
         list.innerHTML=result.items.length?result.items.map(i=>{
           const link=listingLink(i);
           return '<div class="kufar-row"><button type="button" class="kufar-item" data-item="'+esc(i.id)+'"><span><strong>'+esc(i.title)+'</strong><small>'+
@@ -125,9 +128,10 @@ export function kufarUi({rpc, openItem, money, esc}) {
         pages.hidden=result.total<=pageSize;
         prev.disabled=offset===0;next.disabled=offset+pageSize>=result.total;
         pages.querySelector('[data-page]').textContent=(offset+1)+'–'+(offset+result.items.length)+' из '+result.total;
-      }catch(e){if(current===generation&&list.isConnected&&dlg.open){list.textContent='';error.textContent=errorText(e);retry.hidden=false;}}
+      }catch(e){if(current===generation&&list.isConnected&&dlg.open){list.textContent='';totals.hidden=true;error.textContent=errorText(e);retry.hidden=false;}}
     }
     function apply(){search=form.elements.query.value.trim();filter=form.elements.filter.value;offset=0;return refresh();}
+    totals.querySelectorAll('[data-view]').forEach(tab=>tab.onclick=()=>{form.elements.filter.value=tab.dataset.view;apply();});
     form.onsubmit=e=>{e.preventDefault();apply();};form.elements.filter.onchange=apply;
     prev.onclick=()=>{offset=Math.max(0,offset-pageSize);refresh();};next.onclick=()=>{offset+=pageSize;refresh();};
     bind(dlg,'retry',refresh);

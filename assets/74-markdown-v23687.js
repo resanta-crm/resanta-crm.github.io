@@ -63,7 +63,7 @@ function canUseKufar() {
 }
 let kufarModule;
 function getKufar() {
- if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-ad-preview',document.baseURI).href)
+ if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-verified-links',document.baseURI).href)
   .then(m=>m.kufarUi({rpc,openItem,money,esc}))
   .catch(e=>{kufarModule=null;throw e});
  return kufarModule;
@@ -88,7 +88,7 @@ function injectStyle(){
  .kufar-item span{min-width:0;overflow-wrap:anywhere}
  .kufar-row .kufar-live-link{display:inline-block;margin:0 12px 10px}
  .kufar-pane .crm-workspace-heading h4{margin:0}.kufar-pane .crm-workspace-heading{margin-bottom:6px}
- .kufar-note{font-size:13px;color:var(--sub,#536477);margin:6px 0}.kufar-totals{font-weight:700}
+ .kufar-note{font-size:13px;color:var(--sub,#536477);margin:6px 0}.kufar-totals{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.kufar-totals [aria-pressed="true"]{font-weight:700;outline:2px solid var(--a,#155ca0)}
  #markdown-kufar-dialog [hidden]{display:none}
  .kufar-row b{white-space:nowrap}.kufar-row small{display:block;color:#546476;margin-top:3px}
  .kufar-preview{margin-top:12px}.kufar-preview > summary{font-weight:650}
