@@ -63,7 +63,7 @@ function canUseKufar() {
 }
 let kufarModule;
 function getKufar() {
- if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-extension-status',document.baseURI).href)
+ if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-kufar-sync-v2',document.baseURI).href)
   .then(m=>m.kufarUi({rpc,openItem,money,esc,signed}))
   .catch(e=>{kufarModule=null;throw e});
  return kufarModule;
