@@ -63,7 +63,7 @@ function canUseKufar() {
 }
 let kufarModule;
 function getKufar() {
- if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-chat-photo',document.baseURI).href)
+ if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229-ad-preview',document.baseURI).href)
   .then(m=>m.kufarUi({rpc,openItem,money,esc}))
   .catch(e=>{kufarModule=null;throw e});
  return kufarModule;
@@ -77,21 +77,27 @@ async function rpc(name,args={}){
 function injectStyle(){
  if($('markdown-style-v23687'))return;
  const st=document.createElement('style');st.id='markdown-style-v23687';st.textContent=`
- #markdown-kufar-dialog{width:min(560px,calc(100vw - 28px));max-height:90dvh;box-sizing:border-box;overflow:auto;padding:20px;border:1px solid #d5dfe8;border-radius:14px;color:var(--text,#1b2634)}
+ #markdown-kufar-dialog{position:fixed;inset:0;margin:auto;height:fit-content;width:min(620px,calc(100vw - 28px));max-height:90vh;max-height:90dvh;box-sizing:border-box;overflow:auto;padding:20px;border:1px solid #d5dfe8;border-radius:14px;color:var(--text,#1b2634)}
  #markdown-kufar-dialog::backdrop{background:rgba(15,23,42,.53)}
- .kufar-head,.kufar-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .kufar-head,.kufar-item{display:flex;align-items:center;justify-content:space-between;gap:12px}
  .kufar-head h2{margin:0;font-size:19px}
  #markdown-kufar-dialog .md-btn{padding:9px 14px;border:1px solid #cdd9e4;border-radius:8px;background:#fff;cursor:pointer}
- .kufar-row{background:white;border:1px solid #dbe2ea;border-radius:8px;width:100%;margin-bottom:6px;padding:12px;color:inherit;text-align:left;cursor:pointer}
+ .kufar-row{background:var(--card,#fff);border:1px solid #dbe2ea;border-radius:8px;margin-bottom:6px}
+ .kufar-item{background:transparent;border:0;border-radius:inherit;width:100%;padding:12px;color:inherit;text-align:left;cursor:pointer;font:inherit}
+ .kufar-item:hover,.kufar-item:focus-visible{background:var(--ab,#e7f1fa)}
+ .kufar-item span{min-width:0;overflow-wrap:anywhere}
+ .kufar-row .kufar-live-link{display:inline-block;margin:0 12px 10px}
+ .kufar-pane .crm-workspace-heading h4{margin:0}.kufar-pane .crm-workspace-heading{margin-bottom:6px}
+ .kufar-note{font-size:13px;color:var(--sub,#536477);margin:6px 0}.kufar-totals{font-weight:700}
+ #markdown-kufar-dialog [hidden]{display:none}
  .kufar-row b{white-space:nowrap}.kufar-row small{display:block;color:#546476;margin-top:3px}
- #markdown-kufar-dialog details,.kufar-pane details{margin-top:12px}
+ .kufar-preview{margin-top:12px}.kufar-preview > summary{font-weight:650}
  #markdown-kufar-dialog summary,.kufar-pane summary{cursor:pointer;color:#135b8b}
  #markdown-kufar-dialog label,.kufar-pane label{display:grid;gap:4px;margin:9px 0}
  #markdown-kufar-dialog input,#markdown-kufar-dialog select,.kufar-pane select,.kufar-pane input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cdd9e4;border-radius:6px}
  .kufar-filters{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
  .kufar-filters label{flex:1 1 155px;min-width:0}.kufar-filters button{margin-bottom:9px}
  .kufar-pages{display:flex;gap:10px;justify-content:center;align-items:center;margin:10px 0}.kufar-pages[hidden]{display:none}
- .kufar-pane .kufar-check{display:flex;align-items:center;gap:8px}.kufar-pane .kufar-check input{width:auto}
  .kufar-pictures figure{margin:0}.kufar-pictures figcaption{font-size:11px}
  .kufar-pictures{display:flex;gap:6px;flex-wrap:wrap}.kufar-pictures img{width:80px;height:80px;object-fit:contain}
  .kufar-description{white-space:pre-line}.kufar-error{color:#982f20}.kufar-error:empty{display:none}
@@ -237,7 +243,7 @@ function render(){
  root.innerHTML='<div class="md-top"><div class="crm-workspace-heading"><div class="page-title">Уценка</div>'+
    help('Возвраты, сервис и отчёт 1С','<p>Возвраты клиентов и сервиса, состояние товара, цена и задачи на продажу.</p>'+importStatusHtml())+
    help('Фотографии и гарантия','<p>Уценённый товар сохраняет гарантию. Фото и описание состояния видят все сотрудники.</p><p>'+(isPayushin()?'Вы утверждаете скидку и план продажи.':'Цену и скидку утверждает Александр Паюшин.')+'</p>')+'</div>'
-  +'<div style="display:flex;gap:7px;flex-wrap:wrap">'+(isPayushin()?'<button class="btn-secondary" id="md-control-v23691">🛡 Контроль продаж'+(n(control.alerts)?' <b>🔴 '+n(control.alerts)+'</b>':'')+'</button>':'')+(canUseKufar()?'<button type="button" class="btn-secondary" id="md-kufar-hub">Kufar · изделия с фото</button>':'')+'<button class="btn-secondary" id="md-export-v236159" title="Сформировать свежий Excel только по товару, который сейчас в продаже">⬇ Свежий Excel · В продаже</button><button class="btn-secondary" id="md-refresh-v23687" title="Перечитать CRM и проверить последний импорт из 1С">↻ Обновить</button></div></div>'
+  +'<div style="display:flex;gap:7px;flex-wrap:wrap">'+(isPayushin()?'<button class="btn-secondary" id="md-control-v23691">🛡 Контроль продаж'+(n(control.alerts)?' <b>🔴 '+n(control.alerts)+'</b>':'')+'</button>':'')+(canUseKufar()?'<button type="button" class="btn-secondary" id="md-kufar-hub">Объявления Kufar</button>':'')+'<button class="btn-secondary" id="md-export-v236159" title="Сформировать свежий Excel только по товару, который сейчас в продаже">⬇ Свежий Excel · В продаже</button><button class="btn-secondary" id="md-refresh-v23687" title="Перечитать CRM и проверить последний импорт из 1С">↻ Обновить</button></div></div>'
   +'<div class="md-stats">'+tabs.map(x=>'<button class="md-chip '+(S.filter===x[0]?'active':'')+'" aria-pressed="'+(S.filter===x[0])+'" data-md-filter="'+x[0]+'">'+x[1]+' <b>'+x[2]+'</b></button>').join('')+'</div>'
   +'<div class="md-tools">'+month+'<input class="md-search" id="md-search-v23687" enterkeyhint="search" aria-label="Поиск по товару" value="'+attr(S.search)+'" placeholder="Артикул, название или серийный номер"><button type="button" class="btn-secondary md-search-go" id="md-search-go-v23695">Найти</button><span style="font-size:12px;color:var(--sub)">Найдено: '+S.total+'</span></div>'
   +'<div id="md-list">'+(S.rows.length?'<div class="md-grid">'+S.rows.map(card).join('')+'</div>':'<div class="card" style="text-align:center;padding:28px;color:var(--sub)">По выбранному фильтру позиций нет.</div>')+pages+'</div>';
@@ -284,7 +290,7 @@ function render(){
    setTimeout(()=>{const b=$('md-refresh-v23687');if(b)b.textContent='↻ Обновить'},1400);
   }
  };
- const hub=$('md-kufar-hub');if(hub)hub.onclick=async()=>{try{await (await getKufar()).hub()}catch(e){alert('Не удалось открыть очередь Kufar. '+(e.message||e))}};
+ const hub=$('md-kufar-hub');if(hub)hub.onclick=async()=>{try{await (await getKufar()).hub()}catch(e){alert('Не удалось открыть список изделий для Kufar. '+(e.message||e))}};
  const ctl=$('md-control-v23691');if(ctl)ctl.onclick=()=>openSalesControl('alerts');
  const exp=$('md-export-v236159');if(exp)exp.onclick=exportExcel;
  updateNavDot();loadCovers();if(isPayushin())loadControlSummary(false);
@@ -447,7 +453,7 @@ async function detailHtml(data){
  +'<div class="md-box"><h4>✅ Задача и продажа экземпляра</h4>'+assHtml+'</div>'
  +'</div></div>';
 }
-async function openItem(id){
+async function openItem(id,{kufarPreview=false}={}){
  ensureDom();if(S.current!==id)S.photoUnit=0;S.current=id;
  const modal=$('markdown-modal-v23687'),body=$('markdown-detail-v23687');modal.classList.add('open');body.innerHTML='<div style="padding:30px;text-align:center">Загружаю карточку…</div>';
  if(isPayushin()&&!S.managers){try{S.managers=await rpc('markdown_get_managers_v1',{})}catch(e){console.warn(V,e);S.managers=[]}}
@@ -463,7 +469,7 @@ async function openItem(id){
   if(S.current!==my)return;
   S.detail=data;body.innerHTML=html;
   const panel=$('md-kufar-item');
-  if(panel)getKufar().then(k=>k.mount(panel,data)).catch(e=>{if(panel.isConnected)panel.textContent='Не удалось загрузить Kufar. '+(e.message||e)});
+  if(panel)getKufar().then(k=>k.mount(panel,data,kufarPreview)).catch(e=>{if(panel.isConnected)panel.textContent='Не удалось загрузить Kufar. '+(e.message||e)});
  }catch(e){if(S.current!==my)return;body.innerHTML='<div style="color:#991B1B">Не удалось открыть карточку: '+esc(e?.message||e)+'</div>'}
 }
 async function refreshDetail(){if(S.current)await openItem(S.current)}
