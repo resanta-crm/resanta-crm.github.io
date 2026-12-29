@@ -280,11 +280,12 @@ function render(){
   if(S.manager!==selected||S.month!==s.r.from.slice(0,7))return;
   for(const button of el.querySelectorAll('.rd-day[data-date]')){
    const day=button.dataset.date,stats=fact.days?.[day];
-   if(day>fact.period.cutoff||!stats||(!stats.planned&&!stats.actual))continue;
+   if(day>fact.period.cutoff||!stats||(!stats.planned&&!stats.actual&&!stats.excused))continue;
    let line=button.querySelector('[data-rd-fact-day]');
    if(!line){line=document.createElement('small');line.dataset.rdFactDay='1';button.appendChild(line);}
-   line.textContent=stats.planned?'Факт ТТ '+stats.covered+'/'+stats.planned+(stats.actual>stats.covered?' · +'+(stats.actual-stats.covered)+' вне плана':''):'Факт ТТ '+stats.actual+' вне плана';
-   line.style.color=stats.covered>=stats.planned?'#166534':'#8a4d00';
+   line.textContent=stats.planned?'Факт ТТ '+stats.covered+'/'+stats.planned+(stats.actual>stats.covered?' · +'+(stats.actual-stats.covered)+' вне плана':''):stats.actual?'Факт ТТ '+stats.actual+' вне плана':'Нет ТТ к выполнению';
+   if(stats.excused)line.textContent+=' · исключено '+stats.excused;
+   line.style.color=!stats.planned?'var(--sub,#53657a)':stats.covered>=stats.planned?'#166534':'#8a4d00';
   }
  }});
 }

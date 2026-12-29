@@ -176,7 +176,7 @@ function dayChecks(row,dayKey,asOf){
  if(!live&&(!current||row.sessions.length)&&row.planned>row.covered)notes.push('Сверить оставшиеся ТТ · '+(row.planned-row.covered));
  if(row.sessions.length>1)notes.push('Несколько GPS-сеансов');
  if(notes.length)return notes;
- return [!row.sessions.length&&!row.planned?'Нет данных о маршруте':live?'День продолжается':'Нет отмеченных вопросов'];
+ return [!row.sessions.length&&!row.planned?(row.excused?'Нет ТТ к выполнению':'Нет данных о маршруте'):live?'День продолжается':'Нет отмеченных вопросов'];
 }
 function mapHref(date,manager,session){
  const base='./assets/gps-viewer-v2360.html?v=day10';
@@ -188,7 +188,7 @@ function dayRows(result){
   const segments=sessions.length>1?'<small>Сеансы · '+sessions.map(s=>'<a href="'+mapHref(result.day,row.manager,s)+'" target="_blank" rel="noopener noreferrer">'+at(s.start)+'</a>').join(' · ')+'</small>':'';
   return '<tr data-day-row><td><a data-day-map-link href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="'+
    esc('Открыть карту · '+row.manager+' · '+result.day)+'">'+esc(row.manager)+'</a>'+segments+'</td><td>'+at(row.started)+'</td><td>'+
-   at(row.arrival)+'</td><td>'+(row.planned==null?'Нет данных':row.planned?num(row.covered)+' из '+num(row.planned):'Нет плана')+'</td><td>'+
+   at(row.arrival)+'</td><td>'+(row.planned==null?'Нет данных':row.planned?num(row.covered)+' из '+num(row.planned):row.excused?'Нет ТТ к выполнению':'Нет плана')+(row.excused?'<small>Исключено по отсутствию · '+num(row.excused)+'</small>':'')+'</td><td>'+
    at(row.last_fix)+'</td><td>'+dayChecks(row,result.day,result.as_of).map(esc).join('<br>')+'</td></tr>';
  }).join('');
 }

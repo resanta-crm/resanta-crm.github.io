@@ -12,7 +12,8 @@ test('monthly summary uses the selected manager, counts unique planned stores, a
  const db={rpc:async(name,p)=>{
   calls.push({name,p});
   return {data:{uid:'actor',period:{from:p.p_month,to:month+'-31',cutoff:month+'-31',manager:p.p_manager},
-   planned_points:3,covered_points:1,offplan_points:2,manager_rows:[{manager:'МПП',actual:3,planned:3,covered:1}],
+   original_planned_points:4,excused_points:1,planned_points:3,covered_points:1,offplan_points:2,manager_rows:[{manager:'МПП',actual:3,planned:3,covered:1}],
+   excused_outlets:p.p_detail?[{client:'Учебный В',due:month+'-02',manager:'МПП'}]:undefined,
    outlets:p.p_detail?[{client:'Учебный А',due:month+'-02',visited:month+'-03',manager:'МПП'},
     {client:'<Учебный Б>',due:month+'-04',visited:null,manager:'МПП'}]:undefined}};
  }};
@@ -26,5 +27,8 @@ test('monthly summary uses the selected manager, counts unique planned stores, a
  assert.equal(calls.filter(x=>x.p.p_detail).length,1);assert.match(host.innerHTML,/&lt;Учебный Б&gt;/);
  host.onchange({target:{matches:s=>s==='[data-mc-status]',value:'due'}});
  assert.match(list.innerHTML,/Учебный Б/);assert.doesNotMatch(list.innerHTML,/Учебный А/);
+ assert.doesNotMatch(list.innerHTML,/Учебный В/);
  assert.match(list.innerHTML,/#day=2026-08-04&amp;worker=/);
+ host.onchange({target:{matches:s=>s==='[data-mc-status]',value:'excused'}});
+ assert.match(list.innerHTML,/Учебный В/);assert.doesNotMatch(list.innerHTML,/Учебный [АБ]/);
 });

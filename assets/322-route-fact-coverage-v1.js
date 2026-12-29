@@ -5,7 +5,7 @@ if(w.RESANTA_ROUTE_FACT_COVERAGE_V1)return;
 const cache=new Map(),flights=new Map(),mounts=new WeakMap(),TTL=60000,START='2026-08-01';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n=v=>Number.isFinite(Number(v))?Number(v):0;
-const percent=(actual,plan)=>n(plan)>0?Math.round(n(actual)/n(plan)*100)+'%':'—';
+const percent=(actual,plan)=>n(plan)>0?(100*n(actual)/n(plan)).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'—';
 const day=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v))?v.slice(8,10)+'.'+v.slice(5,7)+'.'+v.slice(0,4):'—';
 const actor=()=>{try{return currentProfile?.role==='boss'?String(currentProfile.id||currentUser?.id||''):''}catch(_){return''}};
 const dbx=()=>{try{return typeof db!=='undefined'?db:w.db}catch(_){return w.db}};
@@ -30,16 +30,17 @@ function panel(html){return '<section class="rfc-panel"><div class="rfc-head"><h
 function render(x,showManagers=false){
  const p=x.period||{},planned=n(x.planned_points),covered=n(x.covered_points),due=n(x.due_points),dueCovered=n(x.due_covered_points),actual=n(x.actual_points),offplan=n(x.offplan_points);
  const current=p.cutoff<p.to,remaining=Math.max(0,due-dueCovered);
- const cards=metric('Посещено по утверждённому плану',covered+' / '+planned+' · '+percent(covered,planned),'Уникальные клиентские ТТ за весь выбранный период',true)+
+ const denominator=n(x.excused_points)?'Утверждено '+n(x.original_planned_points)+' ТТ · исключено по отпуску или больничному '+n(x.excused_points):'Уникальные клиентские ТТ за весь выбранный период';
+ const cards=metric('Посещено по плану к выполнению',covered+' / '+planned+' · '+percent(covered,planned),denominator,true)+
   (current?metric('Выполнение плана к '+day(p.cutoff),dueCovered+' / '+due+' · '+percent(dueCovered,due),'Осталось посетить по сроку: '+remaining):metric('Не посещено из плана',remaining+' ТТ','За выбранный период'))+
   metric('Посещено всего',actual+' ТТ','Включая вне утверждённого плана: '+offplan);
- const manager=(x.manager_rows||[]).map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+(n(r.planned)?n(r.covered)+' / '+n(r.planned):'Нет утверждённых ТТ')+'</td><td>'+esc(percent(r.covered,r.planned))+'</td><td>'+n(r.actual)+'</td></tr>').join('');
+ const manager=(x.manager_rows||[]).map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+(n(r.planned)?n(r.covered)+' / '+n(r.planned):r.excused?'Нет ТТ к выполнению':'Нет утверждённых ТТ')+(r.excused?' · исключено '+n(r.excused):'')+'</td><td>'+esc(percent(r.covered,r.planned))+'</td><td>'+n(r.actual)+'</td></tr>').join('');
  const missing=(x.missing_due||[]).map(r=>'<div class="rfc-row"><b>'+esc(r.client||'Торговая точка')+'</b><div class="rfc-sub">'+esc([r.manager,r.city,r.address,day(r.first_due)].filter(Boolean).join(' · '))+'</div></div>').join('');
  return panel('<p class="rfc-sub">Период '+day(p.from)+' — '+day(p.to)+' · факт по '+day(p.cutoff)+'</p><div class="rfc-grid">'+cards+'</div>'+
   '<p class="rfc-sub">Отчётов о физических визитах '+n(x.physical_reports)+' · подтверждено '+n(x.confirmed_reports)+' · требуют подтверждения '+n(x.unconfirmed_reports)+(n(x.unresolved_reports)?' · без однозначной ТТ '+n(x.unresolved_reports):'')+'</p>'+
   '<details'+(showManagers?' open':'')+'><summary>По менеджерам</summary><div class="rfc-scroll"><table><thead><tr><th>Менеджер</th><th>Факт / план</th><th>Покрытие</th><th>Всего ТТ</th></tr></thead><tbody>'+manager+'</tbody></table></div></details>'+
-  '<details><summary>Не посещены по утверждённому плану к дате · '+remaining+'</summary><div class="rfc-list">'+(missing||'<p class="rfc-sub">Все точки со сроком в выбранном периоде посещены.</p>')+'</div></details>'+
-  '<details><summary>Как считается</summary><p class="rfc-sub">По утверждённым клиентским торговым точкам. Повторные визиты по одному адресу считаются один раз за период. Звонки, офисные дни и сетевые передачи учитываются отдельно. Посещение подтверждается сохранённым отчётом и GPS или решением руководителя. До 19.08 действовал прежний регламент по сохранённым визитам.</p></details>');
+  '<details><summary>Не посещены по утверждённому плану к дате · '+remaining+'</summary><div class="rfc-list">'+(missing||'<p class="rfc-sub">'+(due?'Все точки со сроком в выбранном периоде посещены.':'К этой дате нет ТТ к выполнению.')+'</p>')+'</div></details>'+
+  '<details><summary>Как считается</summary><p class="rfc-sub">Если все даты визита к ТТ пришлись на зарегистрированный отпуск или больничный, из плана исключаются только ТТ без подтверждённого посещения. Если оставалась рабочая дата, срок считается по первой такой дате. Повторные визиты по одному адресу считаются один раз за период. Звонки, офисные дни и сетевые передачи учитываются отдельно. Посещение подтверждается сохранённым отчётом и GPS или решением руководителя. До 19.08 действовал прежний регламент по сохранённым визитам.</p></details>');
 }
 async function read(p,who,force){
  const key=keyFor(p,who),hit=cache.get(key);

@@ -35,7 +35,8 @@ function summary(state){
   if(!x)return '<tr><td>'+title+'</td><td colspan="5">'+(x===null?'Не удалось загрузить. Нажмите «Обновить».':'Загружаем…')+'</td></tr>';
   const partial=x.period.cutoff<x.period.to,remaining=x.planned_points-x.covered_points;
   return '<tr><td><button type="button" data-mc-month="'+m+'" aria-expanded="'+(state.selected===m)+'">'+title+'</button>'+
-   (partial?'<small>Факт по '+day(x.period.cutoff)+'</small>':'')+'</td><td>'+x.planned_points+'</td><td>'+x.covered_points+'</td><td>'+
+   (partial?'<small>Факт по '+day(x.period.cutoff)+'</small>':'')+'</td><td>'+x.planned_points+
+   (x.excused_points?'<small>Утверждено '+x.original_planned_points+' · исключено '+x.excused_points+'</small>':'')+'</td><td>'+x.covered_points+'</td><td>'+
    pct(x.covered_points,x.planned_points)+'</td><td>'+remaining+'</td><td>'+x.offplan_points+'</td></tr>';
  }).join('');
 }
@@ -44,20 +45,22 @@ function mapLink(date,manager){
 }
 function outletList(state){
  const cutoff=state.detail.period.cutoff,query=state.search.trim().toLocaleLowerCase('ru');
- const visible=state.detail.outlets.filter(o=>(state.status==='all'||(state.status==='visited'?!!o.visited:!o.visited&&(state.status==='due'?o.due<=cutoff:o.due>cutoff)))&&
+ const excused=state.status==='excused',outlets=excused?state.detail.excused_outlets||[]:state.detail.outlets;
+ const visible=outlets.filter(o=>(excused||state.status==='all'||(state.status==='visited'?!!o.visited:!o.visited&&(state.status==='due'?o.due<=cutoff:o.due>cutoff)))&&
   (!query||[o.client,o.city,o.address,o.manager].join(' ').toLocaleLowerCase('ru').includes(query)));
- return '<p class="rfc-sub">Торговых точек · '+visible.length+'</p>'+(visible.length?'<div class="mc-list"><table><thead><tr><th>Торговая точка</th><th>Менеджер</th><th>Первая дата плана</th><th>Первый визит в месяце</th></tr></thead><tbody>'+
+ return '<p class="rfc-sub">Торговых точек · '+visible.length+'</p>'+(visible.length?'<div class="mc-list"><table><thead><tr><th>Торговая точка</th><th>Менеджер</th><th>'+(excused?'Первая дата плана':'Дата к выполнению')+'</th><th>'+(excused?'Статус':'Первый визит в месяце')+'</th></tr></thead><tbody>'+
   visible.map(o=>'<tr><td>'+esc(o.client||'Торговая точка')+'<small>'+esc([o.city,o.address].filter(Boolean).join(', '))+'</small></td><td>'+esc(o.manager)+'</td><td>'+mapLink(o.due,o.manager)+'</td><td>'+
-  (o.visited?mapLink(o.visited,o.manager):o.due>cutoff?'Срок впереди':'Визит не подтверждён')+'</td></tr>').join('')+'</tbody></table></div>':'');
+  (excused?'Исключена по отсутствию':o.visited?mapLink(o.visited,o.manager):o.due>cutoff?'Срок впереди':'Визит не подтверждён')+'</td></tr>').join('')+'</tbody></table></div>':'');
 }
 function detail(state){
  if(!state.selected)return '';
  const x=state.detail,m=state.selected;
  let body=x?'<p>'+x.covered_points+' из '+x.planned_points+' ТТ по плану месяца · '+pct(x.covered_points,x.planned_points)+'</p>':'';
+ if(x?.excused_points)body+='<p>Утверждено '+x.original_planned_points+' ТТ. Исключено по отпуску или больничному · '+x.excused_points+'.</p>';
  if(x&&x.period.cutoff<x.period.to)body+='<p>К '+day(x.period.cutoff)+' срок наступил у '+x.due_points+' ТТ. Посещено из них '+x.due_covered_points+' ('+pct(x.due_covered_points,x.due_points)+').</p>';
  if(x)body+='<div class="mc-scroll"><table><thead><tr><th>Менеджер</th><th>Посещено из плана</th><th>Выполнение</th><th>Вне плана</th></tr></thead><tbody>'+
-  x.manager_rows.map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+r.covered+' из '+r.planned+'</td><td>'+pct(r.covered,r.planned)+'</td><td>'+(r.actual-r.covered)+'</td></tr>').join('')+'</tbody></table></div>'+
-  '<div class="mc-controls"><label>Точки плана <select data-mc-status>'+[['all','Все'],['visited','Посещены'],['due','Визит не подтверждён к сроку'],['future','Срок впереди']].map(([key,title])=>
+  x.manager_rows.map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+r.covered+' из '+r.planned+(r.excused?'<small>Исключено · '+r.excused+'</small>':'')+'</td><td>'+pct(r.covered,r.planned)+'</td><td>'+(r.actual-r.covered)+'</td></tr>').join('')+'</tbody></table></div>'+
+  '<div class="mc-controls"><label>Точки плана <select data-mc-status>'+[['all','В плане к выполнению'],['visited','Посещены'],['due','Визит не подтверждён к сроку'],['future','Срок впереди'],['excused','Исключены по отсутствию · '+(x.excused_points||0)]].map(([key,title])=>
    '<option value="'+key+'"'+(key===state.status?' selected':'')+'>'+title+'</option>').join('')+'</select></label><label>Поиск <input data-mc-search type="search" value="'+esc(state.search)+'" placeholder="Клиент, город или адрес"></label></div><div data-mc-list>'+outletList(state)+'</div>';
  return '<section class="mc-detail"><h4>'+esc(monthName(m))+' '+m.slice(0,4)+'</h4>'+(body||'<p role="status">'+(state.detailError?'Расшифровка недоступна. Нажмите «Обновить».':'Загружаем торговые точки…')+'</p>')+'</section>';
 }
@@ -67,8 +70,8 @@ function paint(host,state){
  host.innerHTML='<section class="rfc-panel mc"><div class="mc-controls"><h3>Покрытие ТТ по месяцам</h3><label>Год <select data-mc-year>'+years.map(y=>'<option'+(String(y)===state.year?' selected':'')+'>'+y+'</option>').join('')+
   '</select></label><button type="button" data-mc-refresh>Обновить</button></div><p class="rfc-sub">'+esc(state.manager==='all'?'Все доступные менеджеры':state.manager)+
   ' · уникальные ТТ в утверждённом плане каждого менеджера за месяц</p><div class="mc-scroll"><table><thead><tr>'+
-  ['Месяц','План, ТТ','Посещено из плана','Выполнение','Осталось из плана','Посещено вне плана'].map(h=>'<th scope="col">'+h+'</th>').join('')+
-  '</tr></thead><tbody>'+summary(state)+'</tbody></table></div><p class="rfc-sub">До 19.08.2026 действовал прежний порядок подтверждения по сохранённому отчёту.</p>'+detail(state)+'</section>';
+  ['Месяц','План к выполнению, ТТ','Посещено из плана','Выполнение','Осталось из плана','Посещено вне плана'].map(h=>'<th scope="col">'+h+'</th>').join('')+
+  '</tr></thead><tbody>'+summary(state)+'</tbody></table></div><p class="rfc-sub">Если все даты визита к ТТ пришлись на зарегистрированный отпуск или больничный, из плана исключаются только точки без подтверждённого посещения. До 19.08.2026 действовал прежний порядок подтверждения по сохранённому отчёту.</p>'+detail(state)+'</section>';
 }
 async function loadDetails(host,state,month,force){
  const token=++state.detailVersion;state.selected=month;state.detail=null;state.detailError=false;state.search='';state.status='all';paint(host,state);
