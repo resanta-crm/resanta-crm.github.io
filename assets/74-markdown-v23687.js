@@ -56,6 +56,19 @@ const dbx=()=>{try{return typeof db!=='undefined'?db:window.db}catch(_){return w
 const active=()=>{try{return typeof crmActivePage==='function'?crmActivePage()==='markdown':$('page-markdown')?.classList.contains('active')}catch(_){return false}};
 const isPayushin=()=>String(profile()?.email||'').toLowerCase()==='payushin_ar@resanta.ru';
 
+function canUseKufar() {
+ const p=profile();
+ return p?.region==='Витебск' && (!p.access_scope || p.access_scope==='standard') &&
+  ['boss','manager','service_manager','office_manager'].includes(p.role);
+}
+let kufarModule;
+function getKufar() {
+ if (!kufarModule) kufarModule=import(new URL('assets/markdown-kufar-pilot.mjs?v=20261229',document.baseURI).href)
+  .then(m=>m.kufarUi({rpc,openItem,money,esc,serviceUrl:()=>dbx().supabaseUrl}))
+  .catch(e=>{kufarModule=null;throw e});
+ return kufarModule;
+}
+
 async function rpc(name,args={}){
   const d=dbx();if(!d)throw new Error('База CRM ещё не готова');
   const {data,error}=await d.rpc(name,args);
@@ -64,6 +77,19 @@ async function rpc(name,args={}){
 function injectStyle(){
  if($('markdown-style-v23687'))return;
  const st=document.createElement('style');st.id='markdown-style-v23687';st.textContent=`
+ #markdown-kufar-dialog{width:min(560px,calc(100vw - 28px));max-height:90dvh;box-sizing:border-box;overflow:auto;padding:20px;border:1px solid #d5dfe8;border-radius:14px;color:var(--text,#1b2634)}
+ #markdown-kufar-dialog::backdrop{background:rgba(15,23,42,.53)}
+ .kufar-head,.kufar-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .kufar-head h2{margin:0;font-size:19px}
+ #markdown-kufar-dialog .md-btn{padding:9px 14px;border:1px solid #cdd9e4;border-radius:8px;background:#fff;cursor:pointer}
+ .kufar-row{background:white;border:1px solid #dbe2ea;border-radius:8px;width:100%;margin-bottom:6px;padding:12px;color:inherit;text-align:left;cursor:pointer}
+ .kufar-row b{white-space:nowrap}.kufar-row small{display:block;color:#546476;margin-top:3px}
+ #markdown-kufar-dialog details,.kufar-pane details{margin-top:12px}
+ #markdown-kufar-dialog summary,.kufar-pane summary{cursor:pointer;color:#135b8b}
+ #markdown-kufar-dialog label,.kufar-pane label{display:grid;gap:4px;margin:9px 0}
+ #markdown-kufar-dialog input,.kufar-pane select,.kufar-pane input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #cdd9e4;border-radius:6px}
+ .kufar-pictures{display:flex;gap:6px;flex-wrap:wrap}.kufar-pictures img{width:80px;height:80px;object-fit:contain}
+ .kufar-description{white-space:pre-line}.kufar-error{color:#982f20}.kufar-error:empty{display:none}
  #page-markdown .md-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px}
  #page-markdown .md-stats{display:flex;gap:7px;overflow-x:auto;padding-bottom:3px;margin-bottom:10px}
  #page-markdown .md-chip{border:1px solid var(--border);background:#fff;border-radius:999px;padding:7px 10px;white-space:nowrap;font-size:11px;cursor:pointer}
@@ -206,7 +232,7 @@ function render(){
  root.innerHTML='<div class="md-top"><div class="crm-workspace-heading"><div class="page-title">Уценка</div>'+
    help('Возвраты, сервис и отчёт 1С','<p>Возвраты клиентов и сервиса, состояние товара, цена и задачи на продажу.</p>'+importStatusHtml())+
    help('Фотографии и гарантия','<p>Уценённый товар сохраняет гарантию. Фото и описание состояния видят все сотрудники.</p><p>'+(isPayushin()?'Вы утверждаете скидку и план продажи.':'Цену и скидку утверждает Александр Паюшин.')+'</p>')+'</div>'
-  +'<div style="display:flex;gap:7px;flex-wrap:wrap">'+(isPayushin()?'<button class="btn-secondary" id="md-control-v23691">🛡 Контроль продаж'+(n(control.alerts)?' <b>🔴 '+n(control.alerts)+'</b>':'')+'</button>':'')+'<button class="btn-secondary" id="md-export-v236159" title="Сформировать свежий Excel только по товару, который сейчас в продаже">⬇ Свежий Excel · В продаже</button><button class="btn-secondary" id="md-refresh-v23687" title="Перечитать CRM и проверить последний импорт из 1С">↻ Обновить</button></div></div>'
+  +'<div style="display:flex;gap:7px;flex-wrap:wrap">'+(isPayushin()?'<button class="btn-secondary" id="md-control-v23691">🛡 Контроль продаж'+(n(control.alerts)?' <b>🔴 '+n(control.alerts)+'</b>':'')+'</button>':'')+(canUseKufar()?'<button type="button" class="btn-secondary" id="md-kufar-hub">Пилот Kufar · Витебск</button>':'')+'<button class="btn-secondary" id="md-export-v236159" title="Сформировать свежий Excel только по товару, который сейчас в продаже">⬇ Свежий Excel · В продаже</button><button class="btn-secondary" id="md-refresh-v23687" title="Перечитать CRM и проверить последний импорт из 1С">↻ Обновить</button></div></div>'
   +'<div class="md-stats">'+tabs.map(x=>'<button class="md-chip '+(S.filter===x[0]?'active':'')+'" aria-pressed="'+(S.filter===x[0])+'" data-md-filter="'+x[0]+'">'+x[1]+' <b>'+x[2]+'</b></button>').join('')+'</div>'
   +'<div class="md-tools">'+month+'<input class="md-search" id="md-search-v23687" enterkeyhint="search" aria-label="Поиск по товару" value="'+attr(S.search)+'" placeholder="Артикул, название или серийный номер"><button type="button" class="btn-secondary md-search-go" id="md-search-go-v23695">Найти</button><span style="font-size:12px;color:var(--sub)">Найдено: '+S.total+'</span></div>'
   +'<div id="md-list">'+(S.rows.length?'<div class="md-grid">'+S.rows.map(card).join('')+'</div>':'<div class="card" style="text-align:center;padding:28px;color:var(--sub)">По выбранному фильтру позиций нет.</div>')+pages+'</div>';
@@ -253,6 +279,7 @@ function render(){
    setTimeout(()=>{const b=$('md-refresh-v23687');if(b)b.textContent='↻ Обновить'},1400);
   }
  };
+ const hub=$('md-kufar-hub');if(hub)hub.onclick=async()=>{try{await (await getKufar()).hub()}catch(e){alert('Не удалось открыть пилот Kufar. '+(e.message||e))}};
  const ctl=$('md-control-v23691');if(ctl)ctl.onclick=()=>openSalesControl('alerts');
  const exp=$('md-export-v236159');if(exp)exp.onclick=exportExcel;
  updateNavDot();loadCovers();if(isPayushin())loadControlSummary(false);
@@ -364,6 +391,7 @@ function saleEventStatus(e){
 async function detailHtml(data){
  const i=data.item||{},photos=Array.isArray(data.photos)?data.photos:[],assign=Array.isArray(data.assignments)?data.assignments:[],sales=Array.isArray(data.sale_events)?data.sale_events:[];
  const photoUrls=await Promise.all(photos.map(async p=>({...p,signed_url:await signed(p.storage_path)})));
+ data.previewPhotos=photoUrls;
  const stage=i.review_status||'collecting';
  const counts={overall:0,defect:0,label:0};
  photos.forEach(p=>{if(Object.prototype.hasOwnProperty.call(counts,p.photo_type))counts[p.photo_type]++});
@@ -410,7 +438,7 @@ async function detailHtml(data){
  +'<div class="md-box"><h4>📷 Фото экземпляра '+esc(i.instance_code||'')+'</h4><div class="md-formgrid"><input type="hidden" id="md-photo-unit-v236158" value="1"><label>Тип фото<select id="md-photo-type-v23687"><option value="overall">Общий вид</option><option value="defect">Дефект / состояние</option><option value="label">Шильдик / артикул</option><option value="box">Упаковка</option><option value="other">Другое</option></select></label><label>Комментарий<input id="md-photo-comment-v23687" placeholder="Что видно на фото"></label></div><div class="md-actions"><button class="md-btn primary" onclick="crmMarkdownCameraV23687()">📷 Снять на телефон</button><button class="md-btn" onclick="crmMarkdownGalleryV23687()">🖼 Выбрать из галереи</button></div><div style="margin-top:9px">'+photosHtml+'</div></div>'
  +'</div><div>'
  +'<div class="md-box"><h4>💵 Цена экземпляра</h4><div style="font-size:12px">Мелкий опт 2 с НДС: <b>'+money(i.base_price)+'</b></div><div style="font-size:20px;font-weight:900;color:#166534;margin-top:5px">'+(i.discount_set_at?money(i.final_price):'Цена ещё не утверждена')+'</div>'+(i.discount_set_at?'<div style="font-size:11px;color:var(--sub)">Скидка '+n(i.discount_pct).toFixed(1)+'% · '+esc(i.discount_set_by||'')+'</div>':'')+'</div>'
- +pricing+assignBox
+ +(canUseKufar()?'<div id="md-kufar-item"></div>':'')+pricing+assignBox
  +'<div class="md-box"><h4>✅ Задача и продажа экземпляра</h4>'+assHtml+'</div>'
  +'</div></div>';
 }
@@ -426,8 +454,12 @@ async function openItem(id){
   ]);
   if(S.current!==my)return;
   data.sale_events=Array.isArray(sales)?sales:[];
-  S.detail=data;body.innerHTML=await detailHtml(data);
- }catch(e){body.innerHTML='<div style="color:#991B1B">Не удалось открыть карточку: '+esc(e?.message||e)+'</div>'}
+  const html=await detailHtml(data);
+  if(S.current!==my)return;
+  S.detail=data;body.innerHTML=html;
+  const panel=$('md-kufar-item');
+  if(panel)getKufar().then(k=>k.mount(panel,data)).catch(e=>{if(panel.isConnected)panel.textContent='Не удалось загрузить Kufar. '+(e.message||e)});
+ }catch(e){if(S.current!==my)return;body.innerHTML='<div style="color:#991B1B">Не удалось открыть карточку: '+esc(e?.message||e)+'</div>'}
 }
 async function refreshDetail(){if(S.current)await openItem(S.current)}
 async function saveCondition(){
@@ -527,7 +559,7 @@ function reportSale(id,target){
  const m=ensureSaleModal(),body=$('markdown-sale-body-v23691');
  body.innerHTML='<div class="md91-head"><div><div style="font-size:18px;font-weight:900">🧾 Продать конкретный экземпляр</div><div style="font-size:11px;color:var(--sub)">'+esc(i.nomenclature)+' · '+esc(i.article)+' · <b>'+esc(i.instance_code||'')+'</b></div></div><button class="md91-close" type="button" id="md-sale-close-v23691">×</button></div>'
   +'<div class="card" style="padding:10px;margin-bottom:10px;font-size:11px"><b>Экземпляр:</b> '+esc(i.instance_code||'')+' · №'+esc(i.instance_no||1)+'<br><b>Цена:</b> '+money(i.final_price)+'<br><b>Количество:</b> 1 шт.<br><span style="color:#92400E">После заявки именно эта карточка сразу исчезнет из «В продаже». Остальные экземпляры того же артикула останутся нетронутыми. 1С подтвердит уменьшение общего остатка следующим отчётом.</span></div>'
-  +'<input id="md-sale-qty-v23691" type="hidden" value="1"><div class="md91-grid"><label class="md91-field">Канал продажи<select id="md-sale-channel-v23691"><option value="crm_client">Клиент CRM</option><option value="retail_other">Розница / другой клиент</option></select></label></div>'
+  +'<input id="md-sale-qty-v23691" type="hidden" value="1"><div class="md91-grid"><label class="md91-field">Канал продажи<select id="md-sale-channel-v23691"><option value="crm_client">Клиент CRM</option><option value="retail_other">Розница / другой клиент</option>'+(S.detail?.kufar?'<option value="kufar">Kufar</option>':'')+'</select></label></div>'
   +'<div id="md-sale-client-block-v23691" style="margin-top:9px"><label class="md91-field">Клиент CRM<input id="md-sale-client-search-v23691" placeholder="Начните вводить название клиента" autocomplete="off"></label><div class="md91-results" id="md-sale-client-results-v23691" style="display:none"></div></div>'
   +'<div id="md-sale-other-block-v23691" style="margin-top:9px;display:none"><label class="md91-field">Кому продали<input id="md-sale-other-name-v23691" placeholder="Например: розница, физлицо, другой клиент"></label></div>'
   +'<label class="md91-field" style="margin-top:9px">Комментарий<textarea id="md-sale-comment-v23691" placeholder="Номер заказа/накладной или пояснение. Для розницы/другого клиента обязательно."></textarea></label>'
