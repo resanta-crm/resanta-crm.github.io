@@ -96,7 +96,7 @@ function openGpsUrl(href){
 }
 function openGps(id){
  if(!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(String(id)))return false;
- return openGpsUrl('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-yandex-day');
+ return openGpsUrl('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-gps-timing');
 }
 document.addEventListener('click',e=>{
  if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;

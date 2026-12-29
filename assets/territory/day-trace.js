@@ -69,7 +69,44 @@ function deviations(trace,legs){
   }
   return result
 }
-const api={observations,deviations,metres}
+// Review continuous stationary samples only. A gap cannot establish time spent at a stop.
+function reviewStops(day){
+  const rows=day.display_route_points?.length?day.display_route_points:day.scopedTrack||[]
+  const known=[]
+  const add=(start,end,lat,lng)=>{if(start&&end&&Number.isFinite(lat)&&Number.isFinite(lng))known.push({start,end,xy:[lat,lng]})}
+  for(const s of day.physical_stops||[]){
+    if(['planned_tt','home','start_zone'].includes(s.classification))add(Date.parse(s.start_at),Date.parse(s.end_at),s.lat,s.lng)
+  }
+  for(const p of day.planned_points||[]){
+    if(!p.coordinate_conflict&&!p.gps_warning&&(p.dayFact?.visited&&p.dayFact.evidence||['confirmed','gps_only','gps_and_report'].includes(p.state))){
+      const e=p.dayFact?.evidence
+      add(Date.parse(p.stop_start_at)||e?.start*1000,Date.parse(p.stop_end_at)||e?.end*1000,p.lat,p.lng)
+    }
+  }
+  const result=[]
+  let first,last
+  function finish(){
+    if(first&&last.t-first.t>1800000){
+      const nearby=(day.offplan_gps_stops||[]).find(s=>Date.parse(s.start_at)<=last.t&&Date.parse(s.end_at)>=first.t&&metres(first.xy,[s.lat,s.lng])<=100)
+      result.push({...nearby,lat:first.xy[0],lng:first.xy[1],start_at:new Date(first.t).toISOString(),
+        end_at:new Date(last.t).toISOString(),minutes:(last.t-first.t)/60000})
+    }
+    first=last=null
+  }
+  for(const row of rows){
+    const scoped=Array.isArray(row)
+    const xy=scoped?row.slice(0,2):[row?.lat,row?.lng],t=scoped?row[2]*1000:Date.parse(row?.t||row?.recorded_at)
+    if(!xy.every(Number.isFinite)||!Number.isFinite(t)||Math.abs(xy[0])>90||Math.abs(xy[1])>180||
+       !scoped&&(row.valid===false||row.is_mock||row.time_repaired||!Number.isFinite(row.accuracy)||row.accuracy<0||row.accuracy>50)||
+       known.some(k=>k.start<=t&&t<=k.end&&metres(xy,k.xy)<=150)){finish();continue}
+    if(first&&(t<last.t||t-last.t>180000||metres(xy,first.xy)>50))finish()
+    if(!first)first={xy,t}
+    last={xy,t}
+  }
+  finish()
+  return result
+}
+const api={observations,deviations,metres,reviewStops}
 if(typeof module!=='undefined'&&module.exports)module.exports=api
 else root.crmDayTrace=api
 })(typeof window==='undefined'?globalThis:window)

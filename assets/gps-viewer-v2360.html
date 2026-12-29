@@ -9,14 +9,14 @@
 <script src="./vendor/supabase-js-2.121.0.js"></script>
 <link rel="stylesheet" href="./vendor/leaflet-1.9.4.css">
 <script src="./vendor/leaflet-1.9.4.js"></script>
-<script src="./territory/day-trace.js?v=4"></script>
+<script src="./territory/day-trace.js?v=5"></script>
 <script src="./territory/day-basemap.js?v=5"></script>
 <script src="./territory/yandex-tiles.js?v=1"></script>
 <script src="./territory/yandex-basemap.js?v=2"></script>
 <script src="./territory/day-map.js?v=7"></script>
 <script src="./territory/route-bases.js?v=1"></script>
 <script src="./territory/outlet-profile.js?v=2"></script>
-<script src="./territory/watch.js?v=7"></script>
+<script src="./territory/watch.js?v=8"></script>
 <style>
 :root{--a:#185FA5;--bg:#F8FAFC;--border:#E5E7EB;--text:#111827;--sub:#6B7280;--r:#991B1B;--am:#92400E;--g:#166534}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
@@ -36,6 +36,7 @@ header b{font-size:18px}header span{font-size:12px;color:var(--sub)}main{max-wid
 details.diag{border:1px solid var(--border);border-radius:12px;background:#fff;margin-bottom:14px}details.diag>summary{cursor:pointer;padding:14px 16px;font-weight:800}details.diag .inside{padding:0 16px 16px}
 @media(max-width:760px){main{padding:10px}#map{min-height:480px}.kpis{grid-template-columns:1fr 1fr}.visit{grid-template-columns:38px 1fr}.visit>div:last-child{grid-column:2}}
 body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:pointer}.legend[open] span{display:inline-block;margin:5px 10px 0 0}
+#gpsTiming{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0}#gpsTiming:empty{display:none}#gpsTiming dt{color:#53657a;font-size:12px}#gpsTiming dd{margin:3px 0;color:#253649;font-weight:650;font-variant-numeric:tabular-nums}
 </style>
 <script src="./316-gps-track-display-v1.js?v=20261217-chronological-track"></script>
 <link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
@@ -61,6 +62,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
       <div style="flex:1"></div>
       <button id="refresh" class="btn primary">Обновить сейчас</button>
     </div>
+    <dl id="gpsTiming" aria-label="Время по Минску"></dl>
     <nav id="gd-days" aria-label="Последние дни менеджера"></nav>
     <div id="day-detail-status" role="status" class="muted"></div>
     <div class="kpis" style="margin-top:14px">
@@ -119,14 +121,14 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
     <div id="offplanList" class="inside"></div>
   </details>
   <details id="gps-stop-review" class="diag hide">
-    <summary>Остановки для разбора <span id="gps-stop-total"></span></summary>
+    <summary>Стоянки для разбора · более 30 минут <span id="gps-stop-total"></span></summary>
     <div id="v2365gpscard" class="inside hide"><div id="v2365gpslist"></div></div>
   </details>
 
   <details class="diag">
     <summary>✦ Диагностика GPS</summary>
     <div class="inside">
-      <div id="gpsTiming" class="muted"></div><div id="diagSummary" class="muted"></div>
+      <div id="diagSummary" class="muted"></div>
 
       <div id="stopList" style="margin-top:8px"></div>
     </div>
@@ -147,8 +149,8 @@ function setStatus(text,kind='info',retry=false){
 function closeGpsView(){if(parent!==window)parent.postMessage({type:'resanta-gps-close'},location.origin);else window.close();}
 function workDate(v){return /^\d{4}-\d{2}-\d{2}$/.test(String(v))?new Date(v+'T12:00:00Z').toLocaleDateString('ru-RU',{timeZone:'UTC'}):String(v||'');}
 function km(v){return((Number(v)||0)/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' км';}
-function dt(v){if(!v)return'—';return new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});}
-function tm(v){if(!v)return'—';return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}
+function dt(v){if(!v)return'—';return new Date(v).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Minsk'});}
+function tm(v){if(!v)return'—';return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Minsk'});}
 function dist(v){const n=Number(v);if(!Number.isFinite(n))return'';return n<1000?Math.round(n)+' м':(n/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:2})+' км';}
 function validCoord(v){return v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));}
 function coord(lat,lng){return validCoord(lat)&&validCoord(lng)?[Number(lat),Number(lng)]:null;}
@@ -209,6 +211,12 @@ function visitPresentation(p,a){
   if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Есть отчёт, геозона ТТ не выверена':'Геозона ТТ не выверена',note:'Уточните положение магазина в карточке этой ТТ, чтобы CRM могла сопоставить визит с GPS.'};
   return{cls:a?.workday_status==='active'?'st-muted':'st-bad',title:pendingText(a),note:'Нет отчёта и подтверждения по GPS'};
 }
+function visitArrival(p){
+  if(p.coordinate_conflict||p.gps_warning)return null;
+  if(p.stop_start_at&&['gps_only','gps_and_report','confirmed'].includes(p.state))return p.stop_start_at;
+  const e=p.dayFact?.evidence;
+  return p.dayFact?.visited&&e?.start&&e?.end?new Date(e.start*1000).toISOString():null;
+}
 function renderVisits(a){
   const plans=Array.isArray(a.planned_points)?a.planned_points:[];
   const missing=plans.filter(p=>String(p.state||'')==='no_coordinates'||!coord(p.lat,p.lng)).length;
@@ -217,11 +225,13 @@ function renderVisits(a){
    if(!plans.length){$('visits').innerHTML='<div class="muted">На этот день плановых ТТ нет.</div>';return;}
   $('visits').innerHTML=plans.map(p=>{
     const st=visitPresentation(p,a);
+    const arrival=visitArrival(p);
+    const timing=[arrival?'У ТТ по GPS '+tm(arrival):'Прибытие по GPS не установлено',p.visit_created_at?'Отчёт '+tm(p.visit_created_at):''].filter(Boolean).join(' · ');
     const where=[p.city,p.address].filter(Boolean).join(', ');
     return `<div class="visit">
       <div class="num">${esc(p.sort_order||'?')}</div>
       <div><div style="font-weight:800">${esc(p.client_name||'Клиент')}</div><div class="muted">${esc(where||'Адрес не заполнен')}</div></div>
-      <div><div class="${st.cls}">${esc(st.title)}</div><div class="muted" style="margin-top:4px">${esc(st.note)}</div></div>
+      <div><div class="${st.cls}">${esc(st.title)}</div><div class="muted" style="margin-top:4px">${esc(st.note)}</div><div class="muted">${esc(timing)}</div></div>
     </div>`;
   }).join('');
 }
@@ -239,24 +249,27 @@ function renderOffplan(a){
 }
 function renderDiagnostics(a){
   const stops=Array.isArray(a.physical_stops)?a.physical_stops:[];
-  $('diagSummary').textContent='GPS-точек: '+(a.valid_points||0)+' валидных / '+(a.raw_points||0)+' сырых · физических остановок ≥5 минут: '+stops.length+'. Эти цифры диагностические и не являются количеством клиентов.';
+  $('diagSummary').textContent='GPS-точек: '+(a.valid_points||0)+' валидных / '+(a.raw_points||0)+' сырых · физических остановок ≥5 минут: '+stops.length+'. Интервалы показывают первую и последнюю отметки группы. Внутри возможны перерывы в записи. Время по Минску.'+(a.generated_at?' Сводка рассчитана '+dt(a.generated_at)+'.':'');
   if(!stops.length){$('stopList').innerHTML='<div class="muted">Физических остановок ≥5 минут пока не найдено.</div>';return;}
   $('stopList').innerHTML=stops.map(s=>{
     const original=String(s.classification||'unidentified');const cls=original==='technical'?'unidentified':original;
     const css=cls==='planned_tt'?'st-ok':cls==='home'?'st-ok':cls==='offplan'?'st-warn':cls==='start_zone'?'st-warn':'muted';
-    const label=cls==='unidentified'?'❔ Неопознанная GPS-стоянка · требуется разбор':(s.classification_label||'GPS-стоянка');
+    const label=cls==='unidentified'?'Неопознанная GPS-стоянка · назначение неизвестно':(s.classification_label||'GPS-стоянка');
     const detail=cls==='unidentified'?'Причина не подтверждена директором. Нельзя автоматически считать технической или нарушением.':(s.classification_detail||'');
     return `<div class="stop"><b>Остановка ${s.seq}</b> · ${tm(s.start_at)}—${tm(s.end_at)} · <b>${Number(s.minutes||0).toFixed(0)} мин</b> · <span class="${css}">${esc(label)}</span><div class="muted">точек: ${s.samples||0} · средняя точность ±${Number(s.avg_accuracy||0).toFixed(0)} м${detail?' · '+esc(detail):''}</div><button type="button" class="btn cca-gps-action" data-cca-stop="${Number(s.seq)}">Дать поручение</button></div>`;
   }).join('');
 }
 function render(a){
+  a.review_stops=crmDayTrace.reviewStops(a);
   aggregate=a;$('content').classList.remove('hide');$('status').classList.add('hide');
   $('title').textContent=(a.manager_name||'Менеджер')+' · '+workDate(a.work_date);
-  const depart=a.actual_departure_at?tm(a.actual_departure_at):'—';
-  const enabled=a.gps_enabled_at?tm(a.gps_enabled_at):'—';
-  const departNote=a.departure_basis==='confirmed_home_zone'?' · 🏠 Дом подтверждён':a.departure_basis==='suggested_start_zone'?' · 📍 стартовая зона ожидает подтверждения':'';
+  const departureKnown=['confirmed_home_zone','suggested_start_zone'].includes(a.departure_basis)&&a.actual_departure_at;
+  const depart=departureKnown?tm(a.actual_departure_at)+(a.departure_basis==='confirmed_home_zone'?' · по домашней зоне':' · по предполагаемой стартовой зоне'):'время не установлено';
+  const arrivals=(a.planned_points||[]).map(visitArrival).filter(Boolean).sort((x,y)=>Date.parse(x)-Date.parse(y));
   $('meta').textContent=a.workday_status==='active'?'Рабочий день открыт':a.workday_status==='completed'?'Рабочий день завершён':a.planned_count?'План на день':'Рабочий день не зарегистрирован';
-  $('gpsTiming').textContent='GPS включён: '+enabled+' · фактический выезд: '+depart+departNote+' · последняя GPS '+dt(a.source_last_point_at)+' · данные обновлены '+dt(a.generated_at);
+  const times=[['Начало GPS-сеанса',tm(a.gps_enabled_at)],['Выезд по GPS',depart],['Первая остановка у плановой ТТ',arrivals.length?tm(arrivals[0]):'Не установлена'],['Последняя GPS-отметка',tm(a.source_last_point_at)]];
+  $('gpsTiming').innerHTML=a.workday_status==='planned'?'':times.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
+
   $('head').textContent=(a.manager_name||'GPS')+' · '+workDate(a.work_date);
   $('km').textContent=a.distance_m==null?'—':km(a.distance_m);
   $('visTotal').textContent=String(a.visit_total||0)+(Number(a.offplan_count)>0?' (+'+a.offplan_count+' вне плана)':'');
@@ -293,7 +306,7 @@ async function drawMap(a){
   let row
   if(type==='stop')row=(a.physical_stops||[]).find(s=>Number(s.seq)===Number(qs.get('stop_seq')))
   if(type==='case')row=(a.planned_points||[]).find(p=>String(p.route_plan_id)===qs.get('route_plan_id'))
-  if(type==='review')row=(a.offplan_gps_stops||[]).find(s=>s.start_at===qs.get('review_start')&&String(s.end_at||'')===String(qs.get('review_end')||''))
+  if(type==='review')row=[...(a.review_stops||[]),...(a.offplan_gps_stops||[])].find(s=>s.start_at===qs.get('review_start')&&String(s.end_at||'')===String(qs.get('review_end')||''))
   if(!row&&workday&&!a.director_version)return
   focused=true
   const xy=row&&coord(row.lat,row.lng)
@@ -303,7 +316,7 @@ async function drawMap(a){
 function dayHref(date,answer){
   const params=new URLSearchParams({day:date})
   if(answer.role!=='self')params.set('worker',answer.worker)
-  return location.pathname+'?v=day9#'+params
+  return location.pathname+'?v=day10#'+params
 }
 function recentDays(answer){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
@@ -487,9 +500,11 @@ $('focusPlan').addEventListener('click',focusPlan)
 $('toggleStops').addEventListener('click',toggleStops)
 
 document.addEventListener('click',event=>{
+  const show=event.target.closest('[data-gps-review-map]');
+  if(show){const stop=aggregate?.review_stops?.[Number(show.dataset.gpsReviewMap)];if(stop){$('map').scrollIntoView({block:'center'});map?.focus([stop.lat,stop.lng],'Стоянка по GPS',tm(stop.start_at)+'–'+tm(stop.end_at))}return}
   const b=event.target.closest('[data-cca-stop],[data-cca-review]');if(!b||!aggregate)return;
   if(b.hasAttribute('data-cca-review')){
-    const review=(aggregate.offplan_gps_stops||[])[Number(b.dataset.ccaReview)];if(!review?.start_at)return;
+    const review=(aggregate.review_stops||[])[Number(b.dataset.ccaReview)];if(!review?.start_at)return;
     const href='/assets/gps-viewer-v2360.html?v=20261217b&workday='+encodeURIComponent(workday)+
       '&focus=review&review_start='+encodeURIComponent(review.start_at)+'&review_end='+encodeURIComponent(review.end_at||'');
     window.crmContextAssignmentsV1?.openDraft({section:'gps-control',href,
@@ -519,6 +534,6 @@ document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=9&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=10&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
 </body>
 </html>

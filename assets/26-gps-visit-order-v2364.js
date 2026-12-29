@@ -69,12 +69,12 @@ if(!child){
   function open(id,silent){
     if(!id||silent===true)return;
     if(window.crmMobileGpsOpenV1?.(id))return;
-    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-yandex-day&_='+Date.now(),'_blank');
+    const w=window.open('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-gps-timing&_='+Date.now(),'_blank');
     if(!w)return;
     const inject=()=>{try{
       if(w.closed||w.location.origin!==location.origin)return false;
       const d=w.document;if(d.querySelector('script[data-v2365]'))return true;
-      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=20261229-yandex-day&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
+      const s=d.createElement('script');s.src='./26-gps-visit-order-v2364.js?child=1&v=20261229-gps-timing&_='+Date.now();s.dataset.v2365='1';d.head.appendChild(s);return true;
     }catch(_){return false}};
     try{w.addEventListener('load',inject,{once:true})}catch(_){}
     let n=0;const t=setInterval(()=>{n++;if(inject()||w.closed||n>40)clearInterval(t)},200);
@@ -105,7 +105,7 @@ function build(a){
   // Report-only visits and unidentified stops remain visible, without a numbered visit.
   for(const p of (a.planned_points||[])){
     if(!visited(p))continue;
-    const t=p.stop_start_at||p.visit_created_at||p.stop_end_at||null;
+    const t=p.stop_start_at||(p.dayFact?.evidence?.start?new Date(p.dayFact.evidence.start*1000).toISOString():null);
     x.push({k:key('p',p),t,ms:t?new Date(t).getTime():Infinity,n:p.client_name||'Клиент',
       c:coord(p.lat,p.lng)||coord(p.report_gps_lat,p.report_gps_lng),p,kind:'p',confirmed:true});
   }
@@ -156,16 +156,29 @@ function ui(){
 
 function renderGpsOnly(a){
   ui();
-  const rows=Array.isArray(a.offplan_gps_stops)?a.offplan_gps_stops:[];
+  const rows=compact?(a.review_stops||[]):(a.offplan_gps_stops||[]);
   const card=document.getElementById('v2365gpscard'),list=document.getElementById('v2365gpslist');
   if(!card||!list)return;
   const disclosure=document.getElementById('gps-stop-review');
-  disclosure?.classList.toggle('hide',!rows.length);
-  const total=document.getElementById('gps-stop-total');if(total)total.textContent=rows.length?'· '+rows.length:'';
+  const showEmpty=compact&&!rows.length&&a.workday_status!=='planned';
+  disclosure?.classList.toggle('hide',!rows.length&&!showEmpty);
+  const total=document.getElementById('gps-stop-total');
+  if(showEmpty){
+    const fixes=a.display_route_points?.length||a.scopedTrack?.length||0;
+    if(total)total.textContent=fixes>1?'· 0':'· мало данных';
+    card.classList.remove('hide');
+    list.textContent=fixes>1?'По полученным координатам непрерывная стоянка свыше 30 минут для разбора не подтверждена.':'Недостаточно GPS-отметок для проверки длительности стоянок.';
+    return;
+  }
+  if(total)total.textContent=rows.length?'· '+rows.length:'';
   if(!rows.length){card.classList.add('hide');list.innerHTML='';return;}
   card.classList.remove('hide');
   list.innerHTML=rows.map((g,index)=>{
     const x=ge(g),no=g.seq?'№'+g.seq+' · ':'',time=(g.start_at?tm(g.start_at):'—')+(g.end_at?'—'+tm(g.end_at):''),mins=Number(g.minutes||0).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    if(compact){
+      const reason=g.ambiguous?'Несколько торговых точек рядом':g.client_name?'Рядом с ТТ · '+esc(g.client_name):'Назначение стоянки неизвестно';
+      return '<div class="v2365gps"><b>'+esc(time)+' · '+mins+' мин</b><div>'+reason+'</div><small>GPS оставался в радиусе 50 м. Причину уточняет руководитель.</small><div><button class="btn" data-gps-review-map="'+index+'">Показать на карте</button> '+(workday?'<button class="btn cca-gps-action" data-cca-review="'+index+'">Дать поручение</button>':'')+'</div></div>';
+    }
     const assign=g.start_at?'<button type="button" class="btn cca-gps-action" data-cca-review="'+index+'">Дать поручение</button>':'';
     if(g.ambiguous){
       const cand=(g.candidates||[]).map(c=>'<div class="v2365cand">• '+esc(c.client_name||'Клиент')+(c.address?' — '+esc(c.address):'')+(c.distance_m!=null?' · '+esc(dist(c.distance_m)):'')+'</div>').join('');
@@ -176,7 +189,7 @@ function renderGpsOnly(a){
   const search=new URLSearchParams(location.search);
   if(search.get('focus')==='review'){
     const index=rows.findIndex(g=>g.start_at===search.get('review_start')&&String(g.end_at||'')===String(search.get('review_end')||''));
-    const target=index>=0?list.querySelector('[data-cca-review="'+index+'"]').closest('.v2365gps'):null;
+    const target=index>=0?list.querySelector('[data-cca-review="'+index+'"]')?.closest('.v2365gps'):null;
     if(target){disclosure.open=true;target.classList.add('cca-focused');target.scrollIntoView({block:'center'});}
   }
 }

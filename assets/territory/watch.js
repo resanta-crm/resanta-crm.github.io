@@ -186,7 +186,12 @@ function assess(p,data){
   return {assigned,near,visited,reported,missed,check,state,evidence,duration:logged?.duration||evidence?.minutes,task}
 }
 
-if(typeof module!=='undefined')module.exports={catalog,reconcile,predict,nearTrack,assess,openingWindow,coveredShift}
+function wholeShiftSlots(plan,start,end){
+  if(!plan.length||!plan.every(r=>r.planned_start&&r.planned_end))return false
+  const slots=plan.map(r=>[minutes(r.planned_start),minutes(r.planned_end),Number(r.planned_minutes)]).sort((a,b)=>a[0]-b[0])
+  return slots[0][0]===start&&slots.at(-1)[1]===end&&slots.every(([from,to,stay],i)=>stay>0&&to-from===stay&&(!i||slots[i-1][1]===from))
+}
+if(typeof module!=='undefined')module.exports={catalog,reconcile,predict,nearTrack,assess,openingWindow,coveredShift,wholeShiftSlots}
 
 else (()=>{
 const rootPath='./territory/'
@@ -449,8 +454,10 @@ function mount(body,io){
    if(!order)return message(messageText)
    const diff=base.drive-order.drive,changed=String(base.order)!==String(order.order)
    const slack=settings.end-order.finish
-   return '<div class="gd-summary"><strong>'+(future&&(draftIds||data.itinerary?.order?.length)?'Выбранный порядок':changed?'Рекомендуемый порядок':'Порядок плана подходит')+'</strong><span>'+round(order.km)+' км · '+order.drive+' мин в дороге'+(diff>0?' · на '+diff+' мин меньше':'')+'</span><b class="'+(slack<0||order.late?'gd-risk':'gd-ok')+'">'+(slack<0?'За пределами смены '+(-slack)+' мин':'Запас до конца смены '+slack+' мин')+'</b>'+
-     (order.over||order.late?'<span>Согласуйте время или перенос части визитов.</span>':'')+chip(compare?'Закрыть сравнение':'Сравнить порядок визитов','compare')+'</div>'+
+   const slots=wholeShiftSlots(data.plan,settings.start,settings.end)&&rows.reduce((n,r)=>n+r.stay,0)===settings.end-settings.start
+   return '<div class="gd-summary"><strong>'+(future&&(draftIds||data.itinerary?.order?.length)?'Выбранный порядок':changed?'Рекомендуемый порядок':'Порядок плана подходит')+'</strong><span>'+round(order.km)+' км · '+order.drive+' мин в дороге'+(diff>0?' · на '+diff+' мин меньше':'')+'</span><b class="'+(slack<0||order.late?'gd-risk':'gd-ok')+'">'+(slack<0?(slots?'В плане нет времени на дорогу · расчётный дефицит '+(-slack)+' мин':'Расчётное окончание '+clock(order.finish)+' · на '+(-slack)+' мин позже '+clock(settings.end)):'Запас до конца смены '+slack+' мин')+'</b>'+
+     (slots?'<span>Вся смена распределена между ТТ. Если использовать каждый слот целиком, маршрут закончится в '+clock(order.finish)+'. Уточните длительность визитов.</span>':'')+
+     (order.over||order.late?'<span>Расчёт всего маршрута с начала дня. Согласуйте перенос части визитов или другое окно.</span>':'')+chip(compare?'Закрыть сравнение':'Сравнить порядок визитов','compare')+'</div>'+
      (compare?'<div class="gd-compare"><small>'+(!shiftEdited&&shiftFromPlan?'Границы дня из плана':'Границы расчёта')+' · '+clock(settings.start)+'–'+clock(settings.end)+'</small><b>План CRM</b><p>'+esc(brief(base))+'</p>'+base.order.map(i=>rows[i].idx).join(' → ')+'<p><b>Порядок для поездки</b></p>'+esc(brief(order))+'<ol>'+order.order.map((k,i)=>'<li>'+esc(rows[k].name)+' · '+clock(order.eta[i])+'</li>').join('')+'</ol><small>Без текущих пробок.</small></div>':'')
  }
  function updateList(){
@@ -756,10 +763,10 @@ function personal(data){
    const fact=r.xy?assess({xy:r.xy,ids,planId:r.id,point:r.point,history:visits.filter(v=>ids.includes(v.client_id)||v.route_plan_id===r.id),
      events:data.events.filter(e=>e.ref===ref)},data):null
    return {route_plan_id:r.id,client_name:r.name,sort_order:r.idx,lat:r.xy?.[0],lng:r.xy?.[1],address:r.address,city:r.city,
-     state:!r.xy?'no_coordinates':fact?.visited?'gps_and_report':'pending',dayFact:fact}
+     state:!r.xy?'no_coordinates':fact?.visited?'gps_and_report':'pending',visit_created_at:data.visit_times?.[visits.find(v=>v.route_plan_id===r.id)?.id]?.at,dayFact:fact}
  })
  return {manager_name:data.worker,work_date:data.day,workday_status:data.workday?.status||'planned',
-   distance_m:data.workday?.distance_m,raw_points:data.workday?.raw_points,valid_points:data.gps.length,
+   gps_enabled_at:data.workday?.started_at,distance_m:data.workday?.distance_m,raw_points:data.workday?.raw_points,valid_points:data.gps.length,
    source_last_point_at:data.workday?.last_point_at,planned_points:plans,planned_count:plans.length,scopedTrack:data.gps,
    planned_report_count:plans.filter(p=>p.dayFact?.reported).length,visit_total:visits.length,
    offplan_visits:visits.filter(v=>!plans.some(p=>p.route_plan_id===v.route_plan_id)).map(v=>({lat:v.gps_lat,lng:v.gps_lng,

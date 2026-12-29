@@ -131,7 +131,7 @@ function stopDetails(payload){
  const list=all.filter(x=>matches(x,stopScope)).slice(0,60);
  const labels={investigate:'На разборе',technical_verified:'Техническая подтверждена',work_related:'Рабочая',home_related:'Дом / старт',no_issue:'Без замечаний',forgot_end_day:'Забыл завершить GPS-день · закрыто'};
  const tabs=[['new','Новые'],['open','На проверке'],['closed','Закрытые'],['all','История']];
- return '<p class="g-muted">Закрытые управленческие случаи доступны в истории; исходный GPS-день и трек сохраняются.</p>'+
+ return '<p class="g-muted">Здесь доступны прежние решения и GPS-остановки от 5 минут. Стоянки для разбора свыше 30 минут показаны в карточке дня.</p>'+
  '<div class="g-tabs">'+tabs.map(([id,title])=>'<button type="button" data-g360-stop-scope="'+id+'" '+(stopScope===id?'class="g-primary"':'')+'>'+title+' · '+num(all.filter(x=>matches(x,id)).length)+'</button>').join('')+'</div>'+
  (list.length?list.map(x=>{
   const id=x.workday_id+'|'+x.seq,closed=stopClosed(x);
@@ -152,7 +152,7 @@ function stopDetails(payload){
  }).join(''):'<p class="g-muted">В выбранном статусе стоянок нет.</p>');
 }
 function render(){
- const el=mount();if(!el)return false;const dayReview=el.querySelector('[data-g360-day-review]');const f=filters,k=data?.kpi||{};
+ const el=mount();if(!el)return false;const dayReview=el.querySelector('[data-g360-day-review]');const f=filters,k=data?.kpi||{};const diagnosticsOpen=el.querySelector('[data-g360-diagnostics]')?.open===true;
  const managers=data?.managers||[];
  const options='<option value="all">Все менеджеры</option>'+MANAGERS.map(x=>
   '<option value="'+esc(x)+'" '+(f.manager===x?'selected':'')+'>'+esc(x)+'</option>').join('');
@@ -163,25 +163,24 @@ function render(){
  '<button type="button" class="g-primary" data-g360-load '+(busy?'disabled':'')+'>'+(busy?'Загружаю…':'Показать')+'</button>'+
  '<button type="button" data-g360-export>Excel</button></div></div>'+
  '<div class="g-nav"><button type="button" data-g360-details="visits">Спорные ТТ</button>'+
- '<button type="button" data-g360-details="stops">Стоянки и решения</button>'+
+ '<button type="button" data-g360-details="stops">История стоянок и решений</button>'+
  (data&&w.RESANTA_GPS_DAY_REVIEW_V1?'<button type="button" data-g360-show-days="all">Рабочие дни</button>'+
   '<button type="button" data-g360-show-days="early">Ранние завершения</button>':'')+'</div>';
  if(notice)html+='<div class="'+(notice.startsWith('✓')?'g-brief':'g-warn')+'" role="status">'+esc(notice)+'</div>';
  if(!data){el.innerHTML=html+'<section class="g-box"><h3>Проверяю GPS-сводку…</h3><p class="g-muted">Данные берутся из сохранённых GPS-треков. Исходные данные не меняются.</p></section>';return true}
- html+='<div class="g-grid" id="g360-summary">'+
- card('Записей маршрута в GPS',k.planned,'Маршрутные записи за завершённые GPS-дни, включая повторные точки.')+
- card('Записей с отчётом',k.reports,pct(k.reports,k.planned)+' записей GPS-дней имеют отчёт. Фактическое покрытие уникальных ТТ показано ниже.')+
+ html+='<div data-g360-fact-coverage></div><details class="g-box" data-g360-diagnostics'+(diagnosticsOpen?' open':'')+'><summary><b>Детали завершённых GPS-дней</b></summary><p class="g-muted">Здесь учитываются записи маршрута. Текущий день и уникальные ТТ показаны в сводке за период.</p><div class="g-grid" id="g360-summary">'+
+ card('Записей маршрута в GPS',k.planned,'Согласованные торговые точки за завершённые рабочие дни. Повторные записи одной ТТ учитываются отдельно.')+
+ card('Записей с отчётом',k.reports,pct(k.reports,k.planned)+' записей GPS-дней имеют отчёт. Покрытие уникальных ТТ показано вверху.')+
  card('На разбор руководителю',openReview(),'Спорные визиты за завершённые дни. До 500 м от выбранной ТТ допустимо при надёжной GPS-отметке отчёта.','visits')+
  card('Нет координат ТТ',k.no_coordinates,'Точки, для которых менеджеру нужно подтвердить положение на карте.','coords')+'</div>'+
- '<div data-g360-fact-coverage></div>'+
  '<section class="g-box"><h3>Менеджеры · детализация по нажатию</h3>'+
  '<div class="g-scroll"><table><thead><tr><th>Менеджер</th><th>GPS-записи / с отчётом</th>'+
- '<th>На разбор</th><th>Нет координат</th><th>Стоянки без причины</th><th></th></tr></thead><tbody>'+
- managers.map(x=>'<tr><td><b>'+esc(x.manager_name)+'</b></td><td>'+num(x.planned)+' / '+num(x.reports)+'</td>'+
+ '<th>На разбор</th><th>Нет координат</th><th>Неопознанные GPS-остановки от 5 мин</th><th></th></tr></thead><tbody>'+
+ managers.map(x=>'<tr><td><b>'+esc(x.manager_name)+'</b></td><td>'+(n(x.planned)||n(x.reports)?num(x.planned)+' / '+num(x.reports):'Нет записей плана за завершённые GPS-дни')+'</td>'+
  '<td>'+num(managerOpen(x))+'</td><td>'+num(x.no_coordinates)+'</td>'+
  '<td>'+num(x.unidentified_stops)+'</td>'+
  '<td><button type="button" data-g360-manager="'+esc(x.manager_name)+'">Подробнее →</button></td></tr>').join('')+
- '</tbody></table></div></section>';
+ '</tbody></table></div></section></details>';
  if(w.RESANTA_GPS_DAY_REVIEW_V1)html+='<section class="g-box" data-g360-day-review></section>';
  html+='<section class="g-box"'+(detailMode==='closed'?' hidden':'')+'>'+
  '<div id="g360-detail" class="g-detail" '+(detailMode==='closed'?'hidden':'')+'>'+
@@ -190,7 +189,7 @@ function render(){
  '<button type="button" data-g360-close>Свернуть</button></div>'+
  (detailMode==='stops'?stopDetails(data):visitDetails(data))+'</div></section>';
  el.innerHTML=html;
- w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-g360-fact-coverage]'),{from:data.period.from,to:data.period.to,manager:data.period.manager||f.manager});
+ w.RESANTA_ROUTE_FACT_COVERAGE_V1?.attach(el.querySelector('[data-g360-fact-coverage]'),{from:data.period.from,to:data.period.to,manager:data.period.manager||f.manager},{showManagers:true});
  const slot=el.querySelector('[data-g360-day-review]');
  if(slot){
   if(dayReview)slot.replaceWith(dayReview);

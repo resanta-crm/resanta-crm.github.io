@@ -19,7 +19,7 @@ function dateValue(){return document.getElementById('gps-control-date')?.value||
 function filterValue(id){return document.getElementById(id)?.value||'all';}
 function ageSec(v){const t=v?new Date(v).getTime():NaN;return Number.isFinite(t)?Math.max(0,Math.round((Date.now()-t)/1000)):Infinity;}
 function ageText(v){const s=ageSec(v);if(!Number.isFinite(s))return'нет GPS';if(s<60)return s+' сек назад';if(s<3600)return Math.round(s/60)+' мин назад';return Math.round(s/3600)+' ч назад';}
-function serviceAgeSec(w){return ageSec(w?.last_point_at||w?.started_at);}
+function serviceAgeSec(w){return ageSec(w?.last_point_at);}
 function gpsTruth(w){
   if(w?.status!=='active')return{cls:'ok',text:'● рабочий день завершён',serviceBroken:false,needsCheck:false,age:serviceAgeSec(w)};
   const s=serviceAgeSec(w);
@@ -27,16 +27,16 @@ function gpsTruth(w){
   // heartbeat from the Android process. A stale point can mean offline queue,
   // expired session, disabled location or a stopped service; do not invent
   // a confirmed Android service failure.
-  if(w.native_tracking!==true)return{cls:'bad',text:'● запись Android не подтверждена',serviceBroken:true,needsCheck:true,age:s};
-  if(!Number.isFinite(s)||s>GPS_SERVICE_STALE_SEC)return{cls:'warn',text:'● нет новых GPS-данных',serviceBroken:false,needsCheck:true,age:s};
-  if(s<=120)return{cls:'ok',text:'● координаты поступают',serviceBroken:false,needsCheck:false,age:s};
-  return{cls:'warn',text:'● задержка передачи GPS',serviceBroken:false,needsCheck:false,age:s};
+  if(!w.last_point_at&&ageSec(w.started_at)<=GPS_SERVICE_STALE_SEC)return{cls:'warn',text:'ожидаем первую GPS-отметку',awaiting:true,serviceBroken:false,needsCheck:false,age:s};
+  if(!Number.isFinite(s)||s>GPS_SERVICE_STALE_SEC)return{cls:'warn',text:'Нет свежей GPS-отметки',serviceBroken:false,needsCheck:true,age:s};
+  if(s<=120)return{cls:'ok',text:'Координаты поступают',serviceBroken:false,needsCheck:false,age:s};
+  return{cls:'warn',text:'Задержка GPS',serviceBroken:false,needsCheck:false,age:s};
 }
 function km(v){const n=Number(v)||0;return(n/1000).toLocaleString('ru-RU',{minimumFractionDigits:1,maximumFractionDigits:1})+' км';}
-function clock(v){if(!v)return'—';try{return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}catch(_){return'—';}}
+function clock(v){if(!v)return'—';try{return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Minsk'});}catch(_){return'—';}}
 function duration(a,b){const x=new Date(a).getTime(),y=b?new Date(b).getTime():Date.now();if(!Number.isFinite(x)||!Number.isFinite(y))return'';const m=Math.max(0,Math.round((y-x)/60000));return Math.floor(m/60)+' ч '+(m%60)+' мин';}
 function dist(v){const n=Number(v);if(!Number.isFinite(n))return'';return n<1000?Math.round(n)+' м':(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' км';}
-function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&dayCard=20261229g&workday='+encodeURIComponent(String(id||''));}
+function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&dayCard=20261229h&workday='+encodeURIComponent(String(id||''));}
 function openViewer(id,silent){if(!id||silent===true)return;if(window.crmMobileGpsOpenV1?.(id))return;window.open(viewerUrl(id),'_blank','noopener');}
 window.crmOpenGpsViewerV2360=openViewer;
 
@@ -68,13 +68,13 @@ function renderKpi(rows){
   const planTotal=rows.reduce((s,x)=>s+(Number(x.planned_count)||0),0);
   const needsCheck=activeRows.filter(x=>gpsTruth(x).needsCheck).length;
   root.innerHTML=
-    '<div class="kpi"><div class="kpi-label">Сейчас в пути</div><div class="kpi-value '+(activeRows.length?'ok':'')+'">'+activeRows.length+'</div></div>'+
+    '<div class="kpi"><div class="kpi-label">Открытых рабочих дней</div><div class="kpi-value '+(activeRows.length?'ok':'')+'">'+activeRows.length+'</div></div>'+
     '<div class="kpi"><div class="kpi-label">Клиентов посещено</div><div class="kpi-value">'+totalVisits+'</div></div>'+
     '<div class="kpi"><div class="kpi-label">План выполнен</div><div class="kpi-value">'+planVisited+' / '+planTotal+'</div></div>'+
-    '<div class="kpi"><div class="kpi-label">Нет GPS более 5 мин</div><div class="kpi-value '+(needsCheck?'bad':'ok')+'">'+needsCheck+'</div></div>';
+    '<div class="kpi"><div class="kpi-label">GPS требует проверки</div><div class="kpi-value '+(needsCheck?'bad':'ok')+'">'+needsCheck+'</div></div>';
 }
 function currentPlace(w){
-  if(w.status==='active'&&gpsTruth(w).age>GPS_SERVICE_STALE_SEC)return '<b>Местоположение неизвестно</b><div style="font-size:10px;color:var(--sub);margin-top:3px">последняя GPS · '+esc(ageText(w.last_point_at))+'</div>';
+  if(w.status==='active'&&(!w.last_point_at||gpsTruth(w).age>GPS_SERVICE_STALE_SEC))return '<b>Текущее положение неизвестно</b><div style="font-size:10px;color:var(--sub);margin-top:3px">Последняя отметка · '+esc(clock(w.last_point_at))+'</div>';
   const name=String(w.near_client_name||'').trim(),d=Number(w.near_client_distance_m);
   if(name)return '<b>'+esc(name)+'</b><div style="font-size:10px;color:var(--sub);margin-top:3px">рядом · '+esc(dist(d))+'</div>';
   return '<b>'+esc(ageText(w.last_point_at))+'</b><div style="font-size:10px;color:var(--sub);margin-top:3px">последняя GPS</div>';
@@ -84,22 +84,22 @@ function renderRows(rows){
   if(!rows.length){
     const manager=filterValue('gps-control-manager'),day=dateValue();
     const link=manager&&manager!=='all'&&/^\d{4}-\d{2}-\d{2}$/.test(day)?
-      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day9#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
+      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day10#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
     root.innerHTML='<div style="padding:18px;text-align:center;color:var(--sub)">За выбранную дату зарегистрированных рабочих дней нет. '+link+'</div>';return;
   }
-  root.innerHTML='<table class="gps-route-table"><thead><tr><th>Менеджер</th><th>Статус</th><th>Рабочий день</th><th>Где сейчас</th><th>Пробег</th><th>Визиты</th><th>План</th><th>Контроль</th><th></th></tr></thead><tbody>'+
+  root.innerHTML='<table class="gps-route-table"><thead><tr><th>Менеджер</th><th>Статус</th><th>Рабочий день</th><th>Последнее положение</th><th>Пробег</th><th>Визиты</th><th>План</th><th>Контроль</th><th></th></tr></thead><tbody>'+
     rows.map(w=>{
       const live=w.status==='active',t=gpsTruth(w),planned=Number(w.planned_count)||0,planVisited=Number(w.plan_visited_count)||0;
       const total=Number(w.visit_total)||0,off=Number(w.offplan_count)||0,warn=Number(w.gps_warning_count)||0,pending=Math.max(0,planned-planVisited);
-      let control=t.needsCheck?'<div class="'+(t.serviceBroken?'bad':'warn')+'" style="font-size:11px;font-weight:800">'+(t.serviceBroken?'⚠ Запись Android не подтверждена':'⚠ Проверить передачу GPS')+'</div>':t.cls==='warn'?'<span class="warn" style="font-size:11px;font-weight:700">GPS с задержкой</span>':'<span class="ok" style="font-size:11px;font-weight:700">Без отклонений</span>';
+      let control=t.needsCheck?'<span class="warn">Проверить передачу GPS</span>':t.awaiting?'<span>Ожидание первой отметки</span>':t.cls==='warn'?'<span class="warn">GPS с задержкой</span>':'<span class="ok">Без отклонений</span>';
       if(warn||off){
         control+=(warn?'<div class="warn" style="font-size:11px;font-weight:700;margin-top:3px">⚠ GPS визитов к проверке: '+warn+'</div>':'')+
                 (off?'<div style="font-size:11px;color:#1D4ED8;font-weight:700;margin-top:3px">↗ Вне плана: '+off+'</div>':'');
       }
-      const statusBadge=live?(t.needsCheck?'<span class="tag tag-r">'+(t.serviceBroken?'Запись не подтверждена':'Нет свежих GPS-данных')+'</span>':t.cls==='warn'?'<span class="tag tag-m">в пути · задержка GPS</span>':'<span class="gps-live-pill">в пути · GPS поступает</span>'):'<span class="tag tag-m">завершён</span>';
-      const serviceDetail=t.needsCheck
-        ?'<div class="'+(t.serviceBroken?'bad':'warn')+'" style="font-size:10px;margin-top:4px;font-weight:800">'+esc(t.text.replace(/^●\s*/,''))+' · последняя GPS '+esc(ageText(w.last_point_at||w.started_at))+'</div>'
-        :'<div class="'+t.cls+'" style="font-size:10px;margin-top:4px;font-weight:700">'+esc(t.text)+'</div>';
+      const statusBadge=live?'<span class="'+(t.cls==='ok'?'gps-live-pill':'tag tag-m')+'">'+esc(t.text)+'</span>':'<span class="tag tag-m">завершён</span>';
+      const serviceDetail=live?'<div style="font-size:10px;color:var(--sub);margin-top:4px">'+
+        (w.last_point_at?'Отметка '+esc(clock(w.last_point_at))+' · '+esc(ageText(w.last_point_at)):'Первой отметки пока нет')+
+        (t.needsCheck&&w.last_sync_at?' · синхронизация '+esc(clock(w.last_sync_at)):'')+'</div>':'';
       return '<tr>'+
         '<td><b>'+esc(w.manager_name)+'</b></td>'+
         '<td>'+statusBadge+serviceDetail+'</td>'+

@@ -50,8 +50,8 @@ function mount(host,options){
   const row=active();
   if(!row){form.innerHTML='';return;}
   const previous=row.review;
-  const facts=[['Начало GPS-сеанса',at(row.gps_started_at)],['Первый подтверждённый визит',at(row.first_arrival)],
-   ['Последний подтверждённый визит',at(row.last_arrival)],['Окончание по графику маршрута',at(row.scheduled_end_at)],
+  const facts=[['Начало GPS-сеанса',at(row.gps_started_at)],['Первый подтверждённый визит',row.first_arrival?at(row.first_arrival):'Нет подтверждённого времени'],
+   ['Последний подтверждённый визит',row.last_arrival?at(row.last_arrival):'Нет подтверждённого времени'],['Окончание по графику маршрута',at(row.scheduled_end_at)],
    ['День завершён менеджером',row.declared_end_at?at(row.declared_end_at):'Отметки нет']];
   form.innerHTML='<p class="g-muted">'+(row.office_day?'Офисный день · ':'')+'ТТ по маршруту '+Number(row.plans||0)+'</p>'+
    '<dl class="g-day-facts">'+facts.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+

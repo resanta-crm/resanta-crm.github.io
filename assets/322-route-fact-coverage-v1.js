@@ -27,17 +27,17 @@ function metric(title,value,sub,accent=false){
  return '<div class="rfc-card'+(accent?' rfc-accent':'')+'"><b>'+esc(title)+'</b><strong>'+esc(value)+'</strong><div class="rfc-sub">'+esc(sub)+'</div></div>';
 }
 function panel(html){return '<section class="rfc-panel"><div class="rfc-head"><h3>Фактическое покрытие ТТ</h3><button type="button" data-rfc-refresh>Обновить</button></div>'+html+'</section>';}
-function render(x){
+function render(x,showManagers=false){
  const p=x.period||{},planned=n(x.planned_points),covered=n(x.covered_points),due=n(x.due_points),dueCovered=n(x.due_covered_points),actual=n(x.actual_points),offplan=n(x.offplan_points);
  const current=p.cutoff<p.to,remaining=Math.max(0,due-dueCovered);
  const cards=metric('Посещено по утверждённому плану',covered+' / '+planned+' · '+percent(covered,planned),'Уникальные клиентские ТТ за весь выбранный период',true)+
   (current?metric('Выполнение плана к '+day(p.cutoff),dueCovered+' / '+due+' · '+percent(dueCovered,due),'Осталось посетить по сроку: '+remaining):metric('Не посещено из плана',remaining+' ТТ','За выбранный период'))+
   metric('Посещено всего',actual+' ТТ','Включая вне утверждённого плана: '+offplan);
- const manager=(x.manager_rows||[]).map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+n(r.covered)+' / '+n(r.planned)+'</td><td>'+esc(percent(r.covered,r.planned))+'</td><td>'+n(r.actual)+'</td></tr>').join('');
+ const manager=(x.manager_rows||[]).map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+(n(r.planned)?n(r.covered)+' / '+n(r.planned):'Нет утверждённых ТТ')+'</td><td>'+esc(percent(r.covered,r.planned))+'</td><td>'+n(r.actual)+'</td></tr>').join('');
  const missing=(x.missing_due||[]).map(r=>'<div class="rfc-row"><b>'+esc(r.client||'Торговая точка')+'</b><div class="rfc-sub">'+esc([r.manager,r.city,r.address,day(r.first_due)].filter(Boolean).join(' · '))+'</div></div>').join('');
  return panel('<p class="rfc-sub">Период '+day(p.from)+' — '+day(p.to)+' · факт по '+day(p.cutoff)+'</p><div class="rfc-grid">'+cards+'</div>'+
   '<p class="rfc-sub">Отчётов о физических визитах '+n(x.physical_reports)+' · подтверждено '+n(x.confirmed_reports)+' · требуют подтверждения '+n(x.unconfirmed_reports)+(n(x.unresolved_reports)?' · без однозначной ТТ '+n(x.unresolved_reports):'')+'</p>'+
-  '<details><summary>По менеджерам</summary><div class="rfc-scroll"><table><thead><tr><th>Менеджер</th><th>Факт / план</th><th>Покрытие</th><th>Всего ТТ</th></tr></thead><tbody>'+manager+'</tbody></table></div></details>'+
+  '<details'+(showManagers?' open':'')+'><summary>По менеджерам</summary><div class="rfc-scroll"><table><thead><tr><th>Менеджер</th><th>Факт / план</th><th>Покрытие</th><th>Всего ТТ</th></tr></thead><tbody>'+manager+'</tbody></table></div></details>'+
   '<details><summary>Не посещены по утверждённому плану к дате · '+remaining+'</summary><div class="rfc-list">'+(missing||'<p class="rfc-sub">Все точки со сроком в выбранном периоде посещены.</p>')+'</div></details>'+
   '<details><summary>Как считается</summary><p class="rfc-sub">По утверждённым клиентским торговым точкам. Повторные визиты по одному адресу считаются один раз за период. Звонки, офисные дни и сетевые передачи учитываются отдельно. Посещение подтверждается сохранённым отчётом и GPS или решением руководителя. До 19.08 действовал прежний регламент по сохранённым визитам.</p></details>');
 }
@@ -65,9 +65,9 @@ function attach(el,period,options={}){
  const active=()=>mounts.get(el)===token&&el.isConnected!==false&&actor()===who;
  el.onclick=e=>{if(e.target.closest?.('[data-rfc-refresh]')){e.preventDefault();attach(el,p,{...options,force:true});}};
  const hit=cache.get(keyFor(p,who));
- if(hit&&Date.now()-hit.at<TTL&&!options.force){el.innerHTML=render(hit.value);options.onData?.(hit.value);return;}
+ if(hit&&Date.now()-hit.at<TTL&&!options.force){el.innerHTML=render(hit.value,options.showManagers);options.onData?.(hit.value);return;}
  el.innerHTML=panel('<p class="rfc-sub" role="status">Сверяю утверждённый план и фактические визиты…</p>');
- read(p,who,Boolean(options.force)).then(x=>{if(active()){el.innerHTML=render(x);options.onData?.(x);}})
+ read(p,who,Boolean(options.force)).then(x=>{if(active()){el.innerHTML=render(x,options.showManagers);options.onData?.(x);}})
   .catch(()=>{if(active())el.innerHTML=panel('<p class="rfc-sub" role="alert">Не удалось рассчитать фактическое покрытие. Повторите обновление.</p>');});
 }
 w.RESANTA_ROUTE_FACT_COVERAGE_V1=Object.freeze({attach,render});
