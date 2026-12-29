@@ -54,7 +54,7 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
         price:Number(item.price),photos,warranty:warrantyFor(detail.item)};
       const requestId=crypto.randomUUID();
       const confirmation=new Promise((resolve,reject)=>{
-        const timeout=setTimeout(()=>{window.removeEventListener('message',onMessage);reject(Error('Установите расширение «Resanta → Kufar», затем повторите.'));},1800);
+        const timeout=setTimeout(()=>{window.removeEventListener('message',onMessage);reject(Error('Расширение «Resanta → Kufar» не подключено в этом браузере.'));},1800);
         function onMessage(event){
           if(event.source!==window || event.origin!==location.origin || event.data?.requestId!==requestId)return;
           if(event.data?.type!=='resanta-kufar-ready' && event.data?.type!=='resanta-kufar-error')return;
@@ -74,9 +74,11 @@ export function kufarUi({rpc, openItem, money, esc, signed}) {
   }
   function bindFill(root){
     root.querySelectorAll('[data-kufar-fill]').forEach(button=>button.onclick=async()=>{
+      const message=button.closest('.kufar-row,.kufar-pane')?.querySelector('.kufar-progress,.kufar-error');
+      if(message)message.textContent='';
       button.disabled=true;
       try{await openKufar(button.dataset.kufarFill);}
-      catch(error){const message=button.closest('.kufar-row,.kufar-pane')?.querySelector('[role="status"],[role="alert"]');if(message)message.textContent=errorText(error);}
+      catch(error){if(message)message.textContent=errorText(error);}
       finally{button.disabled=false;}
     });
   }
