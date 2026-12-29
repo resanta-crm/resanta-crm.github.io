@@ -36,7 +36,7 @@ function km(v){const n=Number(v)||0;return(n/1000).toLocaleString('ru-RU',{minim
 function clock(v){if(!v)return'—';try{return new Date(v).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'});}catch(_){return'—';}}
 function duration(a,b){const x=new Date(a).getTime(),y=b?new Date(b).getTime():Date.now();if(!Number.isFinite(x)||!Number.isFinite(y))return'';const m=Math.max(0,Math.round((y-x)/60000));return Math.floor(m/60)+' ч '+(m%60)+' мин';}
 function dist(v){const n=Number(v);if(!Number.isFinite(n))return'';return n<1000?Math.round(n)+' м':(n/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' км';}
-function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&dayCard=20261229d&workday='+encodeURIComponent(String(id||''));}
+function viewerUrl(id){return './assets/gps-viewer-v2360.html?v=23.6.427&contextAssignments=20261217b&track=20261217&dayCard=20261229e&workday='+encodeURIComponent(String(id||''));}
 function openViewer(id,silent){if(!id||silent===true)return;if(window.crmMobileGpsOpenV1?.(id))return;window.open(viewerUrl(id),'_blank','noopener');}
 window.crmOpenGpsViewerV2360=openViewer;
 
@@ -84,7 +84,7 @@ function renderRows(rows){
   if(!rows.length){
     const manager=filterValue('gps-control-manager'),day=dateValue();
     const link=manager&&manager!=='all'&&/^\d{4}-\d{2}-\d{2}$/.test(day)?
-      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day6#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
+      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day7#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
     root.innerHTML='<div style="padding:18px;text-align:center;color:var(--sub)">За выбранную дату зарегистрированных рабочих дней нет. '+link+'</div>';return;
   }
   root.innerHTML='<table class="gps-route-table"><thead><tr><th>Менеджер</th><th>Статус</th><th>Рабочий день</th><th>Где сейчас</th><th>Пробег</th><th>Визиты</th><th>План</th><th>Контроль</th><th></th></tr></thead><tbody>'+

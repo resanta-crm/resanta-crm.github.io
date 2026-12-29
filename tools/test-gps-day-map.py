@@ -24,10 +24,25 @@ const gps=[[55.19,30.205,stamp],[55.19,30.205,stamp+60],[55.19,30.205,stamp+120]
 const clients=coords.map(([lat,lng],i)=>({lat,lng,id:'c'+i,name:'Учебный магазин '+i,last_sale:nowDay})).concat([{name:'Учебный потенциал',id:'00000000-0000-0000-0000-000000000033',lat:55.19015,lng:30.2054,status:'Потенциальный'}]);
 const answer=()=>({uid:window.account,worker:manager,day:nowDay,role,plan,clients,gps,visits:[{id:'v0',route_plan_id:'p0',client_id:'c0',date:nowDay,result:'Учебный отчёт',gps_status:'confirmed',gps_lat:55.19,gps_lng:30.205}],events:window.testEvents,visit_times:{v0:{at:new Date((stamp+180)*1000),accuracy:12}},workday:{status:'active',raw_points:5,distance_m:60}});
 const ag={manager_name:manager,work_date:nowDay,director_version:'v23.6.425',aggregation_status:'ready',workday_status:'active',raw_points:5,planned_points:plan.map(r=>({...r,route_plan_id:r.id,lat:r.route_lat,lng:r.route_lng,state:'pending'})),display_route_points:gps.map(([lat,lng,t])=>({lat,lng,t:new Date(t*1000),accuracy:12,valid:true})),physical_stops:[{seq:1,start_at:new Date(stamp*1000),end_at:new Date((stamp+300)*1000),lat:55.19,lng:30.205,minutes:5}],offplan_visits:[]};
-window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:window.account}}}}),onAuthStateChange:f=>{signing=f}},rpc:async(fn,args)=>{window.testCalls.push([fn,args]);
- if(fn.startsWith('gps_get_workday')||fn.startsWith('gps_rebuild'))return {data:ag};
+window.loadCase=new URLSearchParams(location.search).get('loadCase');
+window.supabase={createClient:()=>({auth:{getSession:async()=>{
+   if(window.loadCase==='slow-auth')await new Promise(resolve=>window.finishAuth=resolve);
+   return {data:{session:window.loadCase==='logged-out'?null:{user:{id:window.account}}}};
+ },onAuthStateChange:f=>{signing=f}},
+ from:name=>({select:fields=>({eq:(key,id)=>({maybeSingle:async()=>{
+   if(name!=='gps_workdays'||fields!=='manager_name,work_date'||key!=='id'||id!=='fixture')throw Error('Unexpected workday lookup');
+   return {data:window.loadCase==='legacy'?null:{manager_name:manager,work_date:nowDay}};
+ }})})}),rpc:async(fn,args)=>{window.testCalls.push([fn,args]);
+ if(fn.startsWith('gps_get_workday')||fn.startsWith('gps_rebuild')){
+   if(window.loadCase==='slow-details')await new Promise(resolve=>window.finishDetails=resolve);
+   return {data:ag};
+ }
  if(fn==='crm_route_watch_v1')return {data:{uid:account,monthly:[],staff:[manager],role}};
  if(fn==='crm_gps_route_day_v1'){
+  if(window.loadCase==='day-error')return {error:{code:'57014',message:'statement timeout'}};
+  if(!args.p_worker&&role!=='self')return {error:{message:'WATCH_SCOPE',code:'42501'}};
+  if(window.loadCase==='slow-day')await new Promise(resolve=>window.finishDay=resolve);
+  if(window.loadCase==='different-account')return {data:{...answer(),uid:'other-account'}};
   if(args.p_worker&&args.p_worker!==manager)return {error:{message:'WATCH_SCOPE'}};
   if(args.p_event){let e=args.p_event;testEvents.push({...e,kind:e.kind==='accept'?'order':e.kind,day:nowDay,followup:e.kind==='accept'?nowDay:e.followup,author:manager});return {data:{ok:true}}}
   return {data:answer()}}
@@ -48,6 +63,61 @@ fake=fake.replace("if(fn==='crm_route_watch_v1')", """if(fn==='crm_gps_visit_iti
  return {data:{origin:role==='self'?[55.191,30.204]:null,order:window.itineraryOrder||[],revision:window.itineraryRevision||0}}}
  if(fn==='crm_route_watch_v1')""")
 fake=fake.replace("if(age===2)","if(age<0)Object.assign(out,{visits:[],gps:[],events:[],visit_times:{},workday:null});if(age===2)")
+
+def check_day_loading(tab,role):
+ viewer=site+'/assets/gps-viewer-v2360.html?v=day7'
+ if role=='df':
+  tab.goto(viewer+'#tomorrow&visits=1')
+  tab.locator('#day-picker').wait_for()
+  assert tab.locator('#day-worker option').all_text_contents()==['Выберите менеджера','Учебный А']
+  tab.locator('#day-worker').select_option('Учебный А')
+  tab.locator('#day-picker button').click()
+  tab.locator('.gd-itinerary li').first.wait_for()
+  assert tab.locator('#day-picker').is_hidden() and 'visits=1' in tab.url
+  for case in ['slow-details','legacy']:
+   tab.goto(viewer+'&loadCase='+case+'&workday=fixture')
+   tab.locator('#visits .visit').first.wait_for()
+   assert tab.locator('#map .leaflet-pane').count()>0
+   if case=='slow-details':
+    assert 'Уточняем' in tab.locator('#day-detail-status').inner_text()
+    tab.wait_for_function('typeof window.finishDetails==="function"')
+    tab.evaluate('window.finishDetails()')
+   tab.wait_for_function("document.querySelector('#day-detail-status').textContent==='' && document.querySelector('#stopList .stop')")
+   assert tab.evaluate("testCalls.filter(([fn])=>fn.startsWith('gps_get_workday')).length") == 1
+  tab.goto(viewer+'&loadCase=slow-details&workday=fixture')
+  tab.wait_for_function('typeof window.finishDetails==="function"')
+  tab.evaluate('window.quitSession();window.finishDetails()')
+  tab.locator('#day-actions').wait_for()
+  assert tab.locator('#content').is_hidden() and not tab.locator('#visits .visit').count()
+  tab.goto(viewer+'&loadCase=day-error&workday=fixture')
+  tab.locator('#visits .visit').first.wait_for()
+  assert 'последняя сводка' in tab.locator('#day-detail-status').inner_text()
+  assert tab.locator('#map .leaflet-pane').count()>0
+  tab.goto(viewer+'#today&worker=OutsideScope')
+  tab.locator('#day-actions').wait_for()
+  assert tab.locator('#day-picker').is_hidden() and tab.locator('#content').is_hidden()
+ else:
+  tab.goto(viewer+'&loadCase=logged-out#tomorrow')
+  tab.locator('#day-actions a').wait_for()
+  assert 'войдите в CRM' in tab.locator('#status').inner_text() and tab.locator('#content').is_hidden()
+  for case in ['slow-auth','slow-day','different-account']:
+   tab.goto(viewer+'&loadCase='+case+'#tomorrow&visits=1')
+   tab.locator('#day-retry').wait_for(timeout=17000)
+   assert tab.locator('#content').is_hidden()
+   tab.evaluate("window.loadCase=null")
+   tab.locator('#day-retry').click()
+   tab.locator('.gd-itinerary li').first.wait_for(timeout=65000)
+   tab.evaluate('window.finishAuth?.();window.finishDay?.()')
+   assert tab.locator('#content').is_visible() and tab.locator('#day-actions').is_hidden()
+  tab.goto(viewer+'&loadCase=slow-day#today')
+  tab.wait_for_function('typeof window.finishDay==="function"')
+  tab.evaluate("window.loadCase=null;location.hash='tomorrow&visits=1'")
+  tab.locator('.gd-itinerary li').first.wait_for()
+  title=tab.locator('#head').inner_text()
+  tab.evaluate('window.finishDay()')
+  assert tab.locator('#head').inner_text()==title
+ print('Loading, retry and scope:',tab.context.browser.browser_type.name,role,'passed',flush=True)
+
 with sync_playwright() as pw:
  for engine,width,role in [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]:
   browser=engine.launch();ctx=browser.new_context(viewport={'width':width,'height':850},has_touch=width<600,device_scale_factor=2 if width<600 else 1)
@@ -57,6 +127,7 @@ with sync_playwright() as pw:
   tab.on('pageerror',lambda e: errors.append(str(e)))
   tab.on('request',lambda r:external.append(r.url) if not r.url.startswith(site) else None)
   tab.on('response',lambda r:failed.append([r.status,r.url.split('/')[-1]]) if r.status>=400 else None)
+  check_day_loading(tab,role)
   start=time.monotonic()
   tab.goto(site+'/assets/gps-viewer-v2360.html?v=day4#today'+('&worker=%D0%A3%D1%87%D0%B5%D0%B1%D0%BD%D1%8B%D0%B9+%D0%90' if role=='df' else ''))
   tab.wait_for_selector('.gc-label',timeout=65000);labels_at=round(time.monotonic()-start,1)
