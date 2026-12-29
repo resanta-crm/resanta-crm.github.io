@@ -1,0 +1,69 @@
+{
+  "n9076604668": {
+    "name": "Хозтоварищ",
+    "lat": 53.149457,
+    "lng": 29.179795,
+    "address": "Бобруйск, ул. Орджоникидзе, 100",
+    "goods": "Садовая техника, насосы, электроинструмент, генераторы, столярный инструмент, тепловые пушки и расходные материалы для инструмента",
+    "source": "https://hoztov.by/",
+    "branch": "https://hoztov.by/contacts/stores/",
+    "date": "2026-12-29",
+    "domain": "hoztov.by"
+  },
+  "n6777109778": {
+    "name": "Хозтоварищ",
+    "lat": 52.423996,
+    "lng": 30.971602,
+    "address": "Гомель, ул. Хмельницкого, 59",
+    "goods": "Садовая техника, насосы, электроинструмент, генераторы, столярный инструмент, тепловые пушки и расходные материалы для инструмента",
+    "source": "https://hoztov.by/",
+    "branch": "https://hoztov.by/contacts/stores/",
+    "date": "2026-12-29",
+    "domain": "hoztov.by"
+  },
+  "n6622949519": {
+    "name": "Скайпрофиль",
+    "lat": 53.151372,
+    "lng": 29.186435,
+    "address": "Бобруйск, ул. Гоголя, 166В",
+    "goods": "Кровельные материалы и профнастил",
+    "source": "https://skyprofil.by/",
+    "branch": "https://skyprofil.by/contacts/bobrujsk/",
+    "date": "2026-12-29",
+    "domain": "skyprofil.by"
+  },
+  "n6622841198": {
+    "name": "Скайпрофиль",
+    "lat": 52.43659,
+    "lng": 30.952456,
+    "address": "Гомель, ул. Хозяйственная, 21",
+    "goods": "Кровельные материалы и профнастил",
+    "source": "https://skyprofil.by/",
+    "branch": "https://skyprofil.by/contacts/",
+    "date": "2026-12-29",
+    "domain": "skyprofil.by"
+  },
+  "w197778789": {
+    "name": "ОМА",
+    "lat": 53.871521,
+    "lng": 30.359751,
+    "address": "Могилёв, ул. Габровская, 43",
+    "goods": "Строительные материалы Ceresit",
+    "source": "https://www.ceresit.by/to-buy/mogilev.html",
+    "branch": "https://www.ceresit.by/to-buy/mogilev.html",
+    "date": "2026-12-29",
+    "osmAddress": "Габраўская вуліца 43"
+  },
+  "w369653471": {
+    "name": "Практик",
+    "lat": 53.153273,
+    "lng": 29.183991,
+    "address": "Бобруйск, ул. Гоголя, 170В",
+    "goods": "Строительные материалы Ceresit",
+    "source": "https://www.ceresit.by/to-buy/mogilev.html",
+    "branch": "https://www.ceresit.by/to-buy/mogilev.html",
+    "date": "2026-12-29",
+    "osmAddress": "вуліца Гогаля 170В",
+    "legal": "Строймастер"
+  }
+}

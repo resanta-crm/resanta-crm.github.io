@@ -988,7 +988,7 @@ install();
     const tomorrow=new Date(Date.now()+27*3600000).toISOString().slice(0,10)
     const visitDay=dateSelected?selected:tomorrow
     const future=visitDay>new Date(Date.now()+3*3600000).toISOString().slice(0,10)
-    const mapLink=kind==='manager'?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day7#day='+encodeURIComponent(visitDay)+(future?'&amp;visits=1':'')+'" target="_blank" rel="noopener noreferrer">'+(future?(dateSelected?'Сформировать маршрут визитов':'Маршрут визитов на завтра'):'Карта дня')+'</a>':'';
+    const mapLink=kind==='manager'?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day8#day='+encodeURIComponent(visitDay)+(future?'&amp;visits=1':'')+'" target="_blank" rel="noopener noreferrer">'+(future?(dateSelected?'Сформировать маршрут визитов':'Маршрут визитов на завтра'):'Карта дня')+'</a>':'';
 
     roots.forEach(root=>root.innerHTML=tabs+mapLink);
   }

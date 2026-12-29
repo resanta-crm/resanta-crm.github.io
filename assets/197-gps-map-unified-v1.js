@@ -8,7 +8,7 @@ function open(workday,opts={}){
  if(!uuid.test(id)){window.alert?.('Карта не открыта: отсутствует корректный GPS-день для выбранной записи.');return false}
  const url=new URL('./assets/gps-viewer-v2360.html',window.location.href);
  url.searchParams.set('workday',id);
- url.searchParams.set('v','20261229-day-load');
+ url.searchParams.set('v','20261229-outlet-proof');
  const stop=Number(opts.stop_seq);
  if(Number.isInteger(stop)&&stop>0&&stop<10000){
    url.searchParams.set('focus','stop');url.searchParams.set('stop_seq',String(stop));
@@ -16,6 +16,7 @@ function open(workday,opts={}){
  const plan=String(opts.route_plan_id||'');
  if(uuid.test(plan)){url.searchParams.set('focus','case');url.searchParams.set('route_plan_id',plan)}
  const href=url.toString();
+ if(window.crmMobileGpsOpenUrlV1?.(href))return true;
  try{
    const popup=window.open(href,'_blank');
    if(!popup){

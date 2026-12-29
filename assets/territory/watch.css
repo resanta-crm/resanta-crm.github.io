@@ -58,3 +58,6 @@ body[data-day-role=self] .cca-gps-action{display:none!important}
 .gd-pin.gd-cluster[class*=go-]{background:white;color:var(--go);border:2px solid var(--go)}#gps-advice .gd-outlet[class*=go-]{border-left:4px solid var(--go)}.gd-kind[class*=go-]{color:var(--go)}
 
 .gd-itinerary{border:1px solid #c4d5dd;border-radius:8px;padding:10px;margin-bottom:8px}.gd-itinerary ol{padding-left:22px;margin:6px 0}.gd-itinerary li{padding:4px 0}.gd-itinerary li>div{display:inline}.gd-itinerary li span{display:inline-flex;gap:4px}.gd-itinerary button{margin:2px 0}
+.gd-proof,.gd-review{display:grid;gap:5px;margin:8px 0;overflow-wrap:anywhere}.gd-proof{padding:8px 10px;border-left:3px solid #768b97;background:#f2f6f7;color:#233c4d;font-size:14px}.gd-proof a{color:#185686}.gd-review{border-top:1px solid #d5dee4;padding-top:8px}
+@media(pointer:coarse){#gps-advice button,.gc-toolbar button,#gd-days a,.crm-mobile-gps-back{min-height:44px}}
+@media(pointer:coarse) and (max-width:1023px) and (orientation:portrait){.gd-layout{grid-template-columns:minmax(0,1fr);gap:10px}.gd-mapcol{position:static}#map.leaflet-container{height:46dvh;min-height:290px;max-height:520px}#gps-advice input,#gps-advice select,#gps-advice textarea{font-size:16px}}

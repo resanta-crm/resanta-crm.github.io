@@ -74,17 +74,40 @@ function openMenu(){
  drawMenu();
  document.getElementById('app')?.append(menu);menu.querySelector('header button').focus();
 }
-function closeGps(){if(frame)frame.src='about:blank';viewer?.remove();viewer=null;frame=null;previousFocus?.focus?.();}
-function openGps(id){
- if(!w.matchMedia('(max-width:768px)').matches&&!document.documentElement.classList.contains('native-app'))return false;
- if(!/^[a-f0-9-]{36}$/i.test(String(id)))return true;
+function closeGps(){
+ if(!viewer)return false;
+ viewer.remove();viewer=null;frame=null;previousFocus?.focus?.();previousFocus=null;return true;
+}
+function openGpsUrl(href){
+ const container=document.getElementById('app');
+ const mobile=document.documentElement.classList.contains('native-app')||w.Capacitor?.isNativePlatform?.()||
+   w.matchMedia('(max-width:768px), (display-mode:standalone)').matches||navigator.standalone||
+   ((navigator.maxTouchPoints>0||w.matchMedia('(pointer:coarse)').matches)&&w.matchMedia('(max-width:1440px)').matches);
+ if(!mobile||!container)return false;
+ let url;
+ try{url=new URL(href,document.baseURI)}catch{return false}
+ const viewerPath=new URL('./assets/gps-viewer-v2360.html',document.baseURI);
+ if(url.origin!==location.origin||url.pathname!==viewerPath.pathname||url.username||url.password)return false;
  closeGps();previousFocus=document.activeElement;
  viewer=document.createElement('section');viewer.className='crm-mobile-gps';viewer.setAttribute('role','dialog');viewer.setAttribute('aria-label','GPS-маршрут');viewer.setAttribute('aria-modal','true');
- const close=document.createElement('button');close.className='crm-mobile-gps-back';close.textContent='← К списку менеджеров';close.onclick=closeGps;
- frame=document.createElement('iframe');frame.title='Карта выбранного рабочего дня';frame.src='./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-day-load';
- viewer.append(close,frame);document.getElementById('app')?.append(viewer);close.focus();return true;
+ const close=document.createElement('button');close.type='button';close.className='crm-mobile-gps-back';close.textContent='← В CRM';close.onclick=closeGps;
+ frame=document.createElement('iframe');frame.title='Карта выбранного рабочего дня';frame.src=url.href;
+ viewer.append(close,frame);container.append(viewer);close.focus();return true;
 }
+function openGps(id){
+ if(!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(String(id)))return false;
+ return openGpsUrl('./assets/gps-viewer-v2360.html?workday='+encodeURIComponent(id)+'&v=20261229-outlet-proof');
+}
+document.addEventListener('click',e=>{
+ if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+ const a=e.target.closest?.('a[href]');
+ if(a&&openGpsUrl(a.href))e.preventDefault();
+});
 w.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===frame?.contentWindow&&e.data?.type==='resanta-gps-close')closeGps()});
+w.addEventListener('popstate',e=>{
+ if(!closeGps())return;
+ e.stopImmediatePropagation();history.pushState({crm:true},'');
+},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();closeGps()}});
 function install(){
  const bar=document.querySelector('.bottom-nav');if(!bar||document.getElementById('bn-all-sections'))return;
@@ -109,7 +132,7 @@ function install(){
  `;document.head.append(style);
  w.crmActionCounts?.paint();
 }
-w.crmMobileGpsOpenV1=openGps;w.crmMobileNavigationV1={openMenu,closeMenu,closeGps};
+w.crmMobileGpsOpenV1=openGps;w.crmMobileGpsOpenUrlV1=openGpsUrl;w.crmMobileNavigationV1={openMenu,closeMenu,closeGps};
 w.addEventListener('crm-action-counts-changed',drawMenu);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })(window);

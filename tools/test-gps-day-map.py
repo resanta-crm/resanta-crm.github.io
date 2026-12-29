@@ -118,8 +118,81 @@ def check_day_loading(tab,role):
   assert tab.locator('#head').inner_text()==title
  print('Loading, retry and scope:',tab.context.browser.browser_type.name,role,'passed',flush=True)
 
+def check_tablets(pw):
+ import gzip,json,re
+ from urllib.parse import urlparse
+ links=re.findall(r'<a\b[^>]*\bhref="\./assets/gps-viewer-v2360\.html\?[^"]+"[^>]*>[^<]+</a>',Path('index.html').read_text())
+ assert any('Маршрут визитов на завтра' in link for link in links)
+ shell=('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><div id="app">'+''.join(links)+'<nav class="bottom-nav"></nav></div>'
+        '<script src="/assets/185-mobile-navigation-v1.js"></script><script src="/assets/197-gps-map-unified-v1.js"></script>')
+ rows=[['n101',55.19145,30.2044,'Клубничка','hardware'],
+       ['n102',55.1919,30.205,'Учебный магазин насосов','hardware'],
+       ['n103',55.192,30.204,'Ремонт сотовых телефонов','hardware']]
+ blob=gzip.compress(json.dumps([rows,[],{'snapshot':'2026-12-27'}],ensure_ascii=False).encode())
+ # Real navigation entry points and viewer, isolated role sessions and synthetic coordinates.
+ for engine,width,height,role,native in [(pw.chromium,800,1280,'self',True),(pw.webkit,820,1180,'df',False),(pw.webkit,1180,820,'self',True)]:
+  browser=engine.launch();ctx=browser.new_context(viewport={'width':width,'height':height},has_touch=True,is_mobile=True)
+  ctx.add_init_script('window.fixtureRole='+json.dumps(role)+';window.Capacitor={isNativePlatform:()=>'+str(native).lower()+'}')
+  fixture=fake.replace('planned_minutes:25','planned_minutes:130') if role=='df' else fake
+  ctx.route('**/vendor/supabase-js-2.121.0.js',lambda route:route.fulfill(body=fixture,content_type='text/javascript'))
+  ctx.route('**/shops.bin*',lambda route:route.fulfill(body=blob,content_type='application/octet-stream'))
+  ctx.route('**/tablet-check',lambda route:route.fulfill(body=shell,content_type='text/html'))
+  tab=ctx.new_page();failures=[];outside=[]
+  ctx.on('request',lambda req: outside.append(req.url) if req.url.startswith('http') and urlparse(req.url).netloc!=urlparse(site).netloc else None)
+  tab.on('pageerror',lambda e:failures.append(str(e)))
+  tab.goto(site+'/tablet-check')
+  assert not tab.evaluate("crmMobileGpsOpenUrlV1('/index.html') || crmMobileGpsOpenUrlV1('https://example.invalid/assets/gps-viewer-v2360.html')")
+  link=tab.get_by_role('link',name='Маршрут визитов на завтра');link.tap()
+  frame=tab.frame_locator('.crm-mobile-gps iframe')
+  if role=='df':
+   frame.locator('#day-worker').select_option('Учебный А')
+   frame.locator('#day-picker button').tap()
+  frame.locator('.gd-summary').wait_for(timeout=65000)
+  assert len(ctx.pages)==1 and tab.locator('.crm-mobile-gps').count()==1
+  assert frame.locator('html').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+  frame.locator('.gd-search input').fill('Клубничка')
+  assert frame.locator('.gd-outlet.go-new').count()==0 and frame.locator('.gd-outlet.go-review').count()==0
+  frame.locator('[data-do=reviewPoints]').tap()
+  frame.locator('.gd-outlet.go-review').tap()
+  detail=frame.locator('.gd-detail')
+  assert 'Профиль требует проверки' in detail.inner_text() and 'конкретном ассортименте' in detail.inner_text()
+  assert detail.locator('[data-do=assign],[data-do=visit],[data-do=accept]').count()==0
+  assert 'Расходные материалы' not in detail.inner_text() and 'Ручной инструмент' not in detail.inner_text()
+  frame.locator('[data-do=reviewPoints]').tap()
+  assert detail.is_hidden()
+  frame.locator('.gd-search input').fill('Ремонт сотовых')
+  assert frame.locator('.gd-outlet,[data-do=reviewPoints]').count()==0
+  frame.locator('.gd-search input').fill('Учебный магазин насосов')
+  frame.locator('.gd-outlet.go-new').tap()
+  assert 'Насосное оборудование' in detail.locator('.gd-proof').inner_text()
+  assert detail.locator('.gd-proof a').get_attribute('referrerpolicy')=='no-referrer'
+  if role=='df':
+   detail.get_by_text('весь маршрут выйдет',exact=False).wait_for(timeout=65000)
+   detail.get_by_role('button',name='Поручить на другую дату').tap()
+   due=detail.locator('form').first.locator('input[name=followup]')
+   from datetime import date,timedelta
+   day=frame.locator('body').evaluate("()=>new URLSearchParams(location.hash.slice(1)).get('day')")
+   assert due.get_attribute('min')==due.input_value()==(date.fromisoformat(day)+timedelta(days=1)).isoformat()
+   assert detail.get_by_role('button',name='Поручить заезд',exact=True).count()==0
+  else:
+   detail.get_by_role('button',name='Заехать на презентацию').wait_for(timeout=65000)
+  assert frame.locator('body').evaluate('()=>window.testEvents.length')==0
+  tab.get_by_role('button',name='← В CRM').tap()
+  tab.locator('.crm-mobile-gps').wait_for(state='detached',timeout=8000)
+  tab.get_by_role('link',name='Карта дня · ТТ по пути').tap()
+  frame.locator('header button[onclick*="closeGpsView"]').tap()
+  tab.locator('.crm-mobile-gps').wait_for(state='detached',timeout=8000)
+  assert tab.evaluate("crmGpsOpenFocusV20261109('00000000-0000-4000-8000-000000000033',{stop_seq:3})")
+  assert 'stop_seq=3' in tab.locator('.crm-mobile-gps iframe').get_attribute('src')
+  tab.get_by_role('button',name='← В CRM').tap()
+  assert not failures and not outside,(failures,outside)
+  print(engine.name,width,height,role,'native' if native else 'browser','tablet links, profile, roles, day limits and return passed',flush=True)
+  ctx.close();browser.close()
+
 with sync_playwright() as pw:
- for engine,width,role in [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]:
+ import sys
+ check_tablets(pw)
+ for engine,width,role in ([] if '--tablets-only' in sys.argv else [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]):
   browser=engine.launch();ctx=browser.new_context(viewport={'width':width,'height':850},has_touch=width<600,device_scale_factor=2 if width<600 else 1)
   ctx.add_init_script('window.fixtureRole="'+role+'"')
   ctx.route('**/vendor/supabase-js-2.121.0.js',lambda r:r.fulfill(body=fake,content_type='text/javascript'))

@@ -194,7 +194,7 @@ function visibleDay(s){
  const cards=[...groups.values()].sort((a,b)=>Number(Boolean(b[0].is_office_day))-Number(Boolean(a[0].is_office_day)));
  const manager=S.manager==='all'?'':S.manager;
  const status=data.managerCounts?.find(entry=>entry.manager===manager);
- const dayLink=manager?'<a class="rd-map-link" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day7#day='+encodeURIComponent(d)+'&amp;worker='+encodeURIComponent(manager)+'">Карта дня</a>':'';
+ const dayLink=manager?'<a class="rd-map-link" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day8#day='+encodeURIComponent(d)+'&amp;worker='+encodeURIComponent(manager)+'">Карта дня</a>':'';
  const disabled=!manager||S.officeBusy?' disabled':'';
  const officeButton=entry=>entry.office?'<span class="rd-sub">'+h(entry.manager)+' · офисный день</span>':
   '<button type="button" data-action="office-day" data-date="'+h(d)+'" data-manager="'+h(entry.manager)+'"'+

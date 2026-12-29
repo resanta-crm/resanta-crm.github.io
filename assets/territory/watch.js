@@ -4,6 +4,7 @@
 const esc=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[k])
 const clean=s=>String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'')
 const phone=s=>String(s||'').replace(/\D/g,'').slice(-9)
+const legal=s=>clean(String(s||'').replace(/(?:^|\s)(?:ООО|ОАО|ЗАО|ЧУП|УЧП|УЧТП|ЧТУП|ИП)(?=\s|$)/gi,' '))
 const point=(y,x)=>Number(y)>=51&&Number(y)<=57&&Number(x)>=23&&Number(x)<=33?[+y,+x]:null
 const metres=(a,b)=>a&&b?Math.hypot((a[0]-b[0])*111195,(a[1]-b[1])*111195*Math.cos((a[0]+b[0])*Math.PI/360)):Infinity
 const coords=c=>point(c.lat,c.lng)
@@ -15,6 +16,7 @@ const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStar
 const minutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5))
 const outletRules=typeof module!=='undefined'&&module.exports?require('./outlet-profile.js'):window.crmOutletProfile
 function predict(p,clients){
+  if(p.profile&&!p.profile.eligible)return {score:null,rank:'Профиль уточняется',brands:'',offer:'',reason:p.profile.reason,advice:'Уточнить ассортимент по карточке магазина.'}
   const words=[p.name,p.tag,p.goods].join(' ').toLowerCase().replace(/ё/g,'е')
   const interests=(p.profile||outletRules.profile(p)).groups
   const tokens=s=>new Set(s.toLowerCase().split(/[^а-яa-z0-9]+/).filter(w=>w.length>=4))
@@ -37,7 +39,8 @@ function reconcile(p,clients){
   for(const c of clients){
     const dist=metres(p.xy,c.xy)
     const tax=/^[0-9a-zа-я]{9}$/i.test(clean(p.tax))&&clean(p.tax)===clean(c.tax)
-    const name=clean(p.name).length>=4&&[c.shop,c.name].some(v=>clean(v)===clean(p.name))
+    const name=clean(p.name).length>=4&&[c.shop,c.name].some(v=>clean(v)===clean(p.name))||
+      !!p.verified?.legal&&legal(p.verified.legal)===legal(c.name)
     const tel=phone(p.phone).length===9&&phone(c.phone)===phone(p.phone)
     const address=c.address&&p.address&&clean(p.address).length>5&&(clean(p.address)===clean(c.address)||clean(p.address)===clean((c.city||'')+c.address))
     if(dist>160&&!tax&&!name&&!tel&&!address)continue
@@ -48,7 +51,7 @@ function reconcile(p,clients){
   const exact=matches.filter(m=>m.strong)
   return {same:exact.length===1?exact[0].c:null,matches}
 }
-function catalog(data,shops,center,radius,include=()=>true){
+function catalog(data,shops,center,radius,include=()=>true,snapshot=''){
   const points=[],byId=new Map(),add=p=>{points.push(p);byId.set(p.ref,p)}
   const clients=data.clients.map(c=>({...c,xy:point(c.gps_lat,c.gps_lng)||coords(c)}))
   for(const c of clients){
@@ -59,23 +62,23 @@ function catalog(data,shops,center,radius,include=()=>true){
     const type=/закрыт|потерян|утерян/i.test(c.status)?'lost':c.last_sale||/действующ|активн/i.test(c.status)?'active':/потенциал/i.test(c.status)?'lead':'check'
     add({...c,ref:id,name:c.shop||c.name,linked:[c],type,source:'CRM · '+today()})
   }
-  for(const [ref,y,x,title,tag,address,hours,number,site,tax,image,brand,goods] of shops){
+  for(const [ref,y,x,title,tag,address,hours,number,site,tax,image,brand,goods,verified] of shops){
     if(metres(center,[y,x])>radius||!include([y,x]))continue
-    const p={ref,name:title||'Точка без названия',xy:[y,x],tag,address,hours,phone:number,site,tax,image,brand,goods,source:'OSM · 27.12.2026'}
+    const p={ref,name:title||'Точка без названия',xy:[y,x],tag,address:verified?.address||address,hours,phone:number,site,tax,image,brand,goods,verified,source:'OpenStreetMap'+(snapshot?' · '+snapshot.split('-').reverse().join('.'):'')}
     p.profile=outletRules.profile(p)
-    if(!p.profile.eligible)continue
+    if(!p.profile.eligible&&!p.profile.review)continue
     const {same,matches}=reconcile(p,clients)
     const owner=same&&byId.get(same.point?'m'+same.point:'c'+same.id)
     if(owner&&!owner.osm){
       owner.osm=ref
-      for(const field of ['tag','address','hours','phone','site','image','brand','goods','tax'])owner[field] ||=p[field]
+      for(const field of ['tag','address','hours','phone','site','image','brand','goods','tax','verified'])owner[field] ||=p[field]
       owner.source+=' · '+p.source
       continue
     }
     const duplicate=points.find(q=>q.tag===tag&&clean(q.name)===clean(title)&&metres(q.xy,p.xy)<30)
     if(duplicate)continue
     p.matches=matches.filter(m=>m.reasons.some(v=>!/^\d+ м$/.test(v))||metres(p.xy,m.c.xy)<=25)
-    p.type=p.matches.length||!title?'check':'lead'
+    p.type=p.matches.length||!title||!p.profile.eligible?'check':'lead'
     add(p)
   }
   for(const e of data.events){
@@ -179,7 +182,7 @@ function assess(p,data){
   const closed=data.workday?.status==='completed'||!!data.workday?.ended_at
   const check=!!(assigned||near<=data.radius||reported||visited)
   const missed=!!(assigned&&closed&&!reported&&!visited&&data.traceComplete)
-  const state=visited?'Визит подтверждён':reported?'Есть отчёт · сверить GPS':best?'Остановка рядом · нужен отчёт':near<=100?(drovePast(p.xy,data.gps)?'Проехал рядом':'GPS рядом · визит не подтверждён'):closed&&!data.traceComplete?'Недостаточно данных GPS':missed?'Требует проверки':task?'Заезд запланирован':assigned?'По плану':'Предложено'
+  const state=visited?'Визит подтверждён':reported?'Есть отчёт · сверить GPS':best?'Остановка рядом · нужен отчёт':near<=100?(drovePast(p.xy,data.gps)?'Проехал рядом':'GPS рядом · визит не подтверждён'):closed&&!data.traceComplete?'Недостаточно данных GPS':missed?'Требует проверки':task?'Заезд запланирован':assigned?'По плану':p.appearance?.key==='review'?'Ожидает сверки':'Предложено'
   return {assigned,near,visited,reported,missed,check,state,evidence,duration:logged?.duration||evidence?.minutes,task}
 }
 
@@ -216,17 +219,18 @@ function brief(x){
  const drive=round(x.km)+' км · '+x.drive+' мин'
  return drive+' · до '+clock(x.finish)+(x.over?' (+'+x.over+' мин)':'')+(x.late?' · вне окон '+x.late+' мин':'')
 }
-let inventory,loadingDirectory
+let inventory,loadingDirectory,snapshotDate=''
 function directory(){
  if(!loadingDirectory)loadingDirectory=readDirectory().catch(e=>{loadingDirectory=null;throw e})
  return loadingDirectory
 }
 async function readDirectory(){
  if(inventory)return inventory
- const r=await fetch(rootPath+'shops.bin?v=profile1')
+ const r=await fetch(rootPath+'shops.bin?v=evidence2')
  if(!r.ok||!window.DecompressionStream)throw Error('Для офлайн-карты обновите браузер и проверьте доступность справочника.')
  const listing=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()
- inventory=[...listing,[]]
+ inventory=[listing[0],listing[1],[]]
+ snapshotDate=listing[2]?.snapshot||''
  return inventory
 }
 let loadingHomes
@@ -268,7 +272,7 @@ function mount(body,io){
  const agent=io.worker,day=io.day,uid=io.uid
  const isLead=()=>['df','dfs'].includes(io.role)
  let data,auth={role:io.role},rows=[],items=[],zones=[],center,selected,base,order,corridor=[]
- let screen='day',search='',area=6000,units=4,band=500,extra=25,compare=false
+ let screen='day',search='',area=6000,units=4,band=500,extra=25,compare=false,showReview=false
  let settings={start:540,end:1080,reserve:20},sequence=0,active=true,worker,task,queue=Promise.resolve()
  let shiftFromPlan=false,shiftEdited=false
  let draftIds=null,itineraryBusy=false
@@ -319,7 +323,7 @@ function mount(body,io){
    const last=data.gps.at(-1),age=last?Date.now()/1000-last[2]:Infinity
    const fresh=day===today()&&data.workday?.status==='active'&&age>=-30&&age<=1800
    const include=xy=>metres(center,xy)<=area||away(xy)<=band||fresh&&metres(last,xy)<=band||within(xy,actual)&&nearTrack(xy,data.gps)<=100
-   items=catalog(data,shops,center,900000,include)
+   items=catalog(data,shops,center,900000,include,snapshotDate)
    for(const p of items){
      p.away=away(p.xy);p.label=tag(p);p.fact=assess(p,data)
      p.fromLast=fresh?metres(last,p.xy):Infinity
@@ -330,10 +334,11 @@ function mount(body,io){
  }
  function planned(p){return rows.some(r=>r.point&&p.point?r.point===p.point:r.client&&p.ids.includes(r.client)&&(!p.point||metres(r.xy,p.xy)<60))}
  function possible(){
-   return mapItems().filter(p=>!p.profile.excluded&&(p.appearance.key==='new'||p.linked?.length&&p.type!=='active'||p.fact.assigned||p.fact.reported))
+   return mapItems().filter(p=>p.appearance.key!=='review'&&!p.profile.excluded&&(p.appearance.key==='new'||p.linked?.length&&p.type!=='active')||p.fact.assigned||p.fact.reported)
  }
+ function nearbyReview(p){return p.appearance.key==='review'&&!planned(p)&&(p.atLast||p.away<=band)&&!p.fact.assigned&&!p.fact.reported}
  function mapItems(){
-   return items.filter(p=>!planned(p)&&(p.fact.assigned||p.fact.reported||p.fact.near<=100||(p.atLast||p.away<=band)&&(p.linked?.length||p.profile.eligible)))
+   return items.filter(p=>!planned(p)&&(p.fact.assigned||p.fact.reported||(p.appearance.key==='review'?showReview&&nearbyReview(p):p.fact.near<=100||(p.atLast||p.away<=band)&&(p.linked?.length||p.profile.eligible))))
      .sort((a,b)=>Number(a.fact.visited||a.fact.reported)-Number(b.fact.visited||b.fact.reported)||Number(b.fact.assigned)-Number(a.fact.assigned)||
        Number(b.atLast)-Number(a.atLast)||(a.atLast&&b.atLast?a.fromLast-b.fromLast:0)||a.away-b.away||b.ai.score-a.ai.score)
  }
@@ -450,10 +455,15 @@ function mount(body,io){
  }
  function updateList(){
    const el=$('.gd-list');if(!el)return
-   const list=possible().filter(p=>!search||clean([p.name,p.address,p.city,p.label].join(' ')).includes(clean(search)))
-   el.innerHTML=list.slice(0,listLimit).map(p=>'<button class="gd-outlet go-'+p.appearance.key+'" data-do="card" data-id="'+esc(p.ref)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.label)+' · '+esc(p.fact.state)+'</small><span>'+esc([detours.has(p.ref)&&proximity(p),detourText(p)].filter(Boolean).join(' · '))+'</span></button>').join('')+
+   const matchesSearch=p=>!search||clean([p.name,p.address,p.city,p.label].join(' ')).includes(clean(search))
+   const list=possible().filter(matchesSearch)
+   const review=items.filter(nearbyReview).filter(matchesSearch).sort((a,b)=>a.away-b.away)
+   const row=p=>'<button class="gd-outlet go-'+p.appearance.key+'" data-do="card" data-id="'+esc(p.ref)+'"><b>'+esc(p.name)+'</b><small>'+esc(p.label)+(p.appearance.key==='review'?'':' · '+esc(p.fact.state))+'</small><span>'+esc([detours.has(p.ref)&&proximity(p),detourText(p)].filter(Boolean).join(' · '))+'</span></button>'
+   el.innerHTML=list.slice(0,listLimit).map(row).join('')+
      (list.length>listLimit?chip('Показать ещё · '+(list.length-listLimit),'more'):'')+
-     (!list.length?message(search?'Точки с таким названием не найдены.':corridor.length?'Подходящих точек рядом не найдено.':'Точек по пути с подтверждённым положением пока нет.'):'')
+     (!list.length?message(search?'Среди рекомендаций совпадений нет.':corridor.length?'Подходящих точек рядом не найдено.':'Точек по пути с подтверждённым положением пока нет.'):'')+
+     (review.length?'<div class="gd-review">'+chip((showReview?'Скрыть':'Проверить профиль')+' · '+review.length,'reviewPoints','',showReview)+
+       (showReview?message('Точки для сверки ассортимента или совпадения с CRM.')+review.slice(0,listLimit).map(row).join('')+(review.length>listLimit?chip('Показать ещё для сверки','more'):''):'')+'</div>':'')
  }
  function paint(){
    const choices=mapItems(),d=detours.get(selected?.ref)
@@ -471,7 +481,7 @@ function mount(body,io){
    updateDetail();paint()
    if(!p.zone)void suggest(p)
    const el=$('.gd-detail')
-   if(el&&matchMedia('(max-width:760px)').matches)el.scrollIntoView({block:'nearest'})
+   if(el&&matchMedia('(max-width:760px), (pointer:coarse)').matches)el.scrollIntoView({block:'nearest'})
  }
  function evidence(p){
    const f=p.fact,e=f.evidence
@@ -480,19 +490,40 @@ function mount(body,io){
      (e&&Number.isFinite(e.start)&&Number.isFinite(e.end)?'<small>Остановка у точки · '+stamp(e.start)+'–'+stamp(e.end)+' · '+e.minutes+' мин</small>':f.duration?'<small>Остановка у точки · '+f.duration+' мин</small>':'')+
      (f.reported||f.visited?'<small>Есть отчёт по этой точке</small>':'')+'</p>'
  }
+ function profileEvidence(p){
+   const profile=p.profile,source=p.verified,ref=/^([nw])(\d+)$/.exec(p.osm||p.ref)
+   const links=[]
+   if(source?.source)links.push(anchor(source.source,'Каталог или дилер'))
+   if(source?.branch&&source.branch!==source.source)links.push(anchor(source.branch,'Адрес магазина'))
+   if(ref)links.push(anchor('https://www.openstreetmap.org/'+(ref[1]==='n'?'node/':'way/')+ref[2],'Запись на карте'))
+   const lines=(profile.evidence||[]).map(e=>'<span>'+esc(e.source)+' · '+esc(e.value)+'</span>').join('')
+   return '<div class="gd-proof"><b>'+(profile.eligible?'Основание подбора':'Основание для сверки')+'</b>'+
+     (lines||'<span>'+esc(profile.reason)+'</span>')+(profile.groups.length?'<span>Профиль · '+esc(profile.groups.map(g=>g[0]).join(', '))+'</span>':'')+
+     (p.appearance.key==='new'?'<small>В доступных карточках CRM совпадений не найдено.</small>':'')+
+     (source?.date?'<small>Источник сверен '+esc(source.date.split('-').reverse().join('.'))+'</small>':'')+
+     (links.length?'<small>'+links.join(' · ')+'</small>':'')+'</div>'
+ }
+ function canSchedule(p){return !!p&&!p.zone&&!p.profile.excluded&&(!!p.linked?.length||p.appearance.key==='new')&&!planned(p)}
+ function repeatVisit(p){return !!p&&!p.zone&&!p.profile.excluded&&(!!p.linked?.length||p.appearance.key==='new')&&
+   (day<today()||data.workday?.ended_at||data.workday?.status==='completed')&&(planned(p)||p.fact.assigned||p.fact.reported||p.fact.visited)}
+ function fitsDay(p){const d=detours.get(p.ref);return !!d?.result&&d.fits&&!data.workday?.ended_at&&data.workday?.status!=='completed'&&day>=today()}
+ function orderDate(p){
+   if(day<today())return today()
+   return fitsDay(p)?day:new Date(Date.parse(day+'T12:00:00Z')+86400000).toISOString().slice(0,10)
+ }
  function updateDetail(){
    const el=$('.gd-detail');if(!el)return
    if(!selected){el.hidden=true;el.replaceChildren();return}
    el.hidden=false
    const p=selected
    if(p.zone){el.innerHTML=card(p);return}
-   const d=detours.get(p.ref),openDay=!data.workday?.ended_at&&data.workday?.status!=='completed'&&day>=today()
-   const available=!d||(!d.error&&!d.pending&&d.fits)
-   const actions=!p.profile?.excluded&&(p.linked?.length||p.appearance?.key==='new')&&!planned(p)&&!p.fact.task&&!p.fact.visited&&!p.fact.reported&&openDay&&(isLead()||available)?(isLead()?chip('Поручить заезд','assign'):chip('Заехать на презентацию','accept')):isLead()&&!openDay?chip('Поручить повторный заезд','assign'):''
+   const d=detours.get(p.ref),candidate=canSchedule(p),fits=fitsDay(p)
+   const actions=isLead()&&repeatVisit(p)?chip('Поручить повторный заезд','assign'):
+     candidate&&!d?.pending&&!p.fact.task&&!p.fact.visited&&!p.fact.reported?(isLead()?chip(fits?'Поручить заезд':'Поручить на другую дату','assign'):fits?chip('Заехать на презентацию','accept'):''):''
    el.innerHTML='<div class="gd-kind go-'+p.appearance.key+'">'+esc(p.label)+chip('Закрыть','close')+'</div><h3>'+esc(p.name)+'</h3>'+
      '<p>'+esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')+'</p>'+
-     (d?.result?'<b>После точки № '+d.after+' · '+clock(d.time)+'</b><p>Дорога '+round(d.km)+' км · '+d.drive+' мин дополнительно<br>На визит '+d.stay+' мин · '+(d.slack<0?'не хватает '+(-d.slack)+' мин':'останется '+d.slack+' мин')+'</p>'+(!d.fits?message('Заезд выходит за согласованные условия дня.'):''):message(detourText(p)))+
-     (!p.hours&&!planned(p)?'<small>Часы работы уточните перед заездом.</small>':'')+(p.profile.groups.length?'<small>Профиль · '+esc(p.profile.groups.map(g=>g[0]).join(', '))+'</small>':p.linked?.length?'<small>Основание · карточка клиента CRM</small>':'')+evidence(p)+actions+(!isLead()&&day<=today()?chip('Записать результат презентации','visit'):'')+
+     (d?.result?'<b>После точки № '+d.after+' · '+clock(d.time)+'</b><p>Дорога '+round(d.km)+' км · '+d.drive+' мин дополнительно<br>На визит '+d.stay+' мин · '+(d.slack<0?'весь маршрут выйдет за конец смены на '+(-d.slack)+' мин':'останется '+d.slack+' мин')+'</p>'+(!d.fits?message('Заезд выходит за согласованные условия дня.'):''):message(detourText(p)))+
+     (!p.hours&&candidate?'<small>Часы работы уточните перед заездом.</small>':'')+profileEvidence(p)+evidence(p)+actions+(!isLead()&&day<=today()&&(candidate||p.fact.assigned||planned(p))?chip('Записать результат презентации','visit'):'')+
      (formKind?editor(p,formKind==='order'?['order']:['visit','reason'],formKind==='visit'):'')+
      '<details><summary>Карточка, история и оценка</summary>'+card(p,true)+'</details>'
  }
@@ -523,9 +554,10 @@ function mount(body,io){
    return events.slice().reverse().map(e=>`<div class="tw-row"><span><b>${esc(e.day)} · ${esc(labels[e.kind])}</b> ${esc(e.note)}<small>${esc(e.author)} ${e.followup?'→ '+esc(e.followup):''} ${e.duration?e.duration+' мин остановки с отчётом':''}</small></span></div>`).join('')
  }
  function editor(p,kinds,presentation=false){
+   const due=kinds.length===1&&kinds[0]==='order'?orderDate(p):''
    return `<form class="tw-form"><label>${presentation?'Итог визита':'Запись'}<select name="kind" ${presentation?'data-presentation="1"':''}>${kinds.map(k=>`<option value="${k}">${presentation?(k==='visit'?'Презентация проведена':'Заезд не состоялся'):labels[k]}</option>`).join('')}</select></label>
     <label>Результат, причина или основание<textarea name="note" rows="2" required maxlength="950"></textarea></label>
-    <div class="tw-flex">${input('followup','Срок / следующий шаг',kinds.length===1&&kinds[0]==='order'?(day<today()?today():day):'','date','name="followup" min="'+today()+'"')}<button class="btn-primary" type="submit">Сохранить</button></div>
+    <div class="tw-flex">${input('followup','Срок / следующий шаг',due,'date','name="followup" min="'+(due||today())+'"')}<button class="btn-primary" type="submit">Сохранить</button></div>
     <small>Поручение требует срока. Проверку и подтверждение руководитель регистрирует вручную с обоснованием. Автоматических санкций нет.</small></form>`
  }
  function card(p,full=false){
@@ -541,14 +573,13 @@ function mount(body,io){
    const feedback=p.events.filter(e=>e.kind==='reason'||e.kind==='review')
    const allowed=isLead()?['review',...(feedback.some(e=>e.day===day)?['confirm']:[])]:['card','reason']
    return (full?'':header)+`<p>${status[p.type]} · ${esc(agent)} · ${esc(p.fact.state)} ${Number.isFinite(near)?' · GPS '+Math.round(near)+' м':''}</p>
-   <div class="tw-kpi">${text('Приоритет',ai.rank+' · '+ai.score)+text('Продажа 1С',p.last_sale)+text('Отклонение',p.away<Infinity?Math.round(p.away)+' м':null)+text('УНП',p.tax)}</div>
+   <div class="tw-kpi">${text('Приоритет',ai.score==null?ai.rank:ai.rank+' · '+ai.score)+text('Продажа 1С',p.last_sale)+text('Отклонение',p.away<Infinity?Math.round(p.away)+' м':null)+text('УНП',p.tax)}</div>
    <p>${esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')} · ${p.xy.map(x=>Number(x).toFixed(5)).join(', ')}<br>${esc(p.phone||'Телефон уточняется')} · ${esc(p.hours||'Часы уточняются')}<br>${anchor(p.site,'Сайт')} · ${anchor(p.image,'Фото')} · ${esc(p.source)}</p>
    ${p.linked?.length?message('Карточки CRM: '+p.linked.map(c=>c.name).join(' · ')):''}
    ${compare?'<b>Возможное совпадение</b><div>'+compare+'</div>':''}
-   ${message('Ассортимент по источнику: '+(p.goods||p.tag||'нет данных')+(p.brand?' · '+p.brand:''))}
-   <details><summary>Локальная оценка · ${ai.score}/100</summary>
+   ${ai.score==null?'':`<details><summary>Локальная оценка · ${ai.score}/100</summary>
    <p>${esc(ai.brands||'Уточнить профиль')} · ${esc(ai.offer||'Согласовать ассортимент')}<br>${esc(ai.advice)}</p>
-   ${message(ai.reason+'. Оценка по профилю, полноте контактов и сходству с клиентами. Предложение требует проверки спроса и наличия.')}</details>
+   ${message(ai.reason+'. Оценка по профилю, полноте контактов и сходству с клиентами. Предложение требует проверки спроса и наличия.')}</details>`}
    <details open><summary>Контакты и поручения</summary>
    ${eventLog(p.events)}${recent||(!p.events.length?message('Нет истории за выбранный период.'):'')}</details>
    ${editor(p,allowed)}`
@@ -635,6 +666,7 @@ function mount(body,io){
    }
    if(act==='compare'){compare=!compare;render()}
    if(act==='more'){listLimit+=12;updateList()}
+   if(act==='reviewPoints'){showReview=!showReview;if(!showReview&&selected?.appearance?.key==='review'){selected=null;formKind='';map.select(null,false)}updateList();updateDetail();paint()}
    if(act==='card')show(items.find(p=>p.ref===id))
    if(act==='close'){selected=null;formKind='';map.select(null,false);updateDetail();paint()}
    if(act==='zone')show(zones.find(z=>z.ref===id))
@@ -647,15 +679,15 @@ function mount(body,io){
    }
    if(act==='pickday'&&/^\d{4}-\d{2}-\d{2}$/.test(id))io.goDay(id)
    if(act==='print')window.print()
-   if(act==='assign'||act==='visit'){formKind=act==='assign'?'order':'visit';updateDetail();$('.gd-detail textarea')?.focus()}
-   if(act==='accept'&&selected){b.disabled=true;await save(selected,'accept',null,null);if(b.isConnected)b.disabled=false}
+   if(act==='assign'&&isLead()&&(canSchedule(selected)||repeatVisit(selected))||act==='visit'&&!isLead()&&selected&&day<=today()&&(canSchedule(selected)||selected.fact.assigned||planned(selected))){formKind=act==='assign'?'order':'visit';updateDetail();$('.gd-detail textarea')?.focus()}
+   if(act==='accept'&&!isLead()&&canSchedule(selected)&&fitsDay(selected)){b.disabled=true;await save(selected,'accept',null,null);if(b.isConnected)b.disabled=false}
  }
  body.onsubmit=async e=>{
    e.preventDefault()
    if(!selected||!same()||saving)return
    const form=e.target,fields=new FormData(form),kind=fields.get('kind'),note=String(fields.get('note')||'').trim(),when=fields.get('followup')||null
    if(!note||kind==='confirm'&&note.length<12){feedback('Введите результат или основание проверки.');return}
-   if(kind==='order'&&!when){feedback('Укажите дату заезда.');return}
+   if(kind==='order'&&(!isLead()||!(canSchedule(selected)||repeatVisit(selected))||!when||when<orderDate(selected))){feedback('Выберите доступную дату заезда.');return}
    if(kind==='confirm'&&!confirm('Вручную подтвердить результат проверки за '+day+'?'))return
    const button=form.querySelector('button[type="submit"]');button.disabled=true
    const presentation=form.querySelector('[data-presentation]')
