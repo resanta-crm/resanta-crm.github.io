@@ -61,3 +61,10 @@ body[data-day-role=self] .cca-gps-action{display:none!important}
 .gd-proof,.gd-review{display:grid;gap:5px;margin:8px 0;overflow-wrap:anywhere}.gd-proof{padding:8px 10px;border-left:3px solid #768b97;background:#f2f6f7;color:#233c4d;font-size:14px}.gd-proof a{color:#185686}.gd-review{border-top:1px solid #d5dee4;padding-top:8px}
 @media(pointer:coarse){#gps-advice button,.gc-toolbar button,#gd-days a,.crm-mobile-gps-back{min-height:44px}}
 @media(pointer:coarse) and (max-width:1023px) and (orientation:portrait){.gd-layout{grid-template-columns:minmax(0,1fr);gap:10px}.gd-mapcol{position:static}#map.leaflet-container{height:46dvh;min-height:290px;max-height:520px}#gps-advice input,#gps-advice select,#gps-advice textarea{font-size:16px}}
+
+.gc-map-source{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;margin:3px 0 7px;font-size:12px;color:#425969}.gc-map-source b{color:#243b49}
+.gy-wrap{position:relative;isolation:isolate}.gy-wrap>iframe{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden;background:white}
+.gy-visible>iframe{visibility:visible}.gy-visible #map.leaflet-container{background:transparent;clip-path:polygon(0 0,calc(100% - 170px) 0,calc(100% - 170px) 44px,100% 44px,100% calc(100% - 40px),0 calc(100% - 40px))}
+.gy-visible .leaflet-tile-pane,.gy-visible .leaflet-cartoNames-pane,.gy-visible.gy-moving .leaflet-map-pane{visibility:hidden}.gy-visible .leaflet-control-scale{margin-bottom:42px}
+.gy-tiles-visible .leaflet-tile-pane,.gy-tiles-visible .leaflet-cartoNames-pane{visibility:hidden}
+.gy-tiles-visible .gy-credits{display:flex;align-items:center;margin:0;background:#fffc}.gy-credits img{vertical-align:middle}.gy-credits a{color:#224c75}.gy-credits a:first-child{padding:9px}

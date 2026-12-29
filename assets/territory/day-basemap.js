@@ -1,8 +1,8 @@
 /* Named Belarus basemap. Geographic labels live above road strokes and below CRM pins. */
 (function(){
 'use strict'
-const merc=y=>Math.log(Math.tan(Math.PI/4+y*Math.PI/360))
 function create(map){
+  const merc=y=>map.options.crs.project(L.latLng(y,0)).y
   const worker=new Worker('./territory/street-tiles.js?v=4'),pending=new Map()
   const labelPane=map.createPane('cartoNames')
   labelPane.style.zIndex=430;labelPane.style.pointerEvents='none'

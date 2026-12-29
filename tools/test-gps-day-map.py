@@ -37,6 +37,7 @@ window.supabase={createClient:()=>({auth:{getSession:async()=>{
    if(window.loadCase==='slow-details')await new Promise(resolve=>window.finishDetails=resolve);
    return {data:ag};
  }
+ if(fn==='crm_gps_licensed_basemap_v1')return {data:null};
  if(fn==='crm_route_watch_v1')return {data:{uid:account,monthly:[],staff:[manager],role}};
  if(fn==='crm_gps_route_day_v1'){
   if(window.loadCase==='day-error')return {error:{code:'57014',message:'statement timeout'}};
@@ -189,7 +190,7 @@ def check_tablets(pw):
   print(engine.name,width,height,role,'native' if native else 'browser','tablet links, profile, roles, day limits and return passed',flush=True)
   ctx.close();browser.close()
 
-with sync_playwright() as pw:
+def run(pw):
  import sys
  check_tablets(pw)
  for engine,width,role in ([] if '--tablets-only' in sys.argv else [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]):
@@ -267,4 +268,7 @@ with sync_playwright() as pw:
   assert not failed,failed
   print(engine.name,width,role,'passed, first names',labels_at,'sec; 3 dates, no external traffic',flush=True)
   ctx.close();browser.close()
-server.shutdown()
+
+if __name__=='__main__':
+ with sync_playwright() as pw: run(pw)
+ server.shutdown()

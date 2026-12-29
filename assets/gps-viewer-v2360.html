@@ -10,8 +10,10 @@
 <link rel="stylesheet" href="./vendor/leaflet-1.9.4.css">
 <script src="./vendor/leaflet-1.9.4.js"></script>
 <script src="./territory/day-trace.js?v=4"></script>
-<script src="./territory/day-basemap.js?v=4"></script>
-<script src="./territory/day-map.js?v=6"></script>
+<script src="./territory/day-basemap.js?v=5"></script>
+<script src="./territory/yandex-tiles.js?v=1"></script>
+<script src="./territory/yandex-basemap.js?v=2"></script>
+<script src="./territory/day-map.js?v=7"></script>
 <script src="./territory/route-bases.js?v=1"></script>
 <script src="./territory/outlet-profile.js?v=2"></script>
 <script src="./territory/watch.js?v=7"></script>
@@ -37,7 +39,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
 </style>
 <script src="./316-gps-track-display-v1.js?v=20261217-chronological-track"></script>
 <link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
-<link rel="stylesheet" href="./territory/watch.css?v=6">
+<link rel="stylesheet" href="./territory/watch.css?v=7">
 </head>
 <body data-gps-compact>
 <header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="cca-help-button cca-gps-action" type="button" title="Как дать поручение" onclick="alert('Откройте остановки для разбора, выберите конкретную остановку и нажмите «Дать поручение». Ссылка и дата попадут в личный чат сотрудника.')">?</button><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
@@ -79,6 +81,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
     </div>
     <div class="gd-layout"><div class="gd-mapcol">
       <div class="gc-location"><strong id="gd-locality"></strong><small id="gd-area"></small></div>
+      <div class="gc-map-source" role="status"><b id="gd-provider">Проверяем подключение Яндекс Карт…</b><span id="gd-provider-note"></span></div>
       <div id="gd-map-tools">
         <div class="gc-toolbar" role="group" aria-label="Слои маршрута">
           <button type="button" data-layer="both" aria-pressed="true">План и факт</button>
@@ -101,7 +104,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
         <p>Отмечаем серию GPS длиной от 45 секунд дальше 200 м от дороги с запасом на погрешность 50 м. Во время разрыва путь неизвестен.</p>
         <label><input id="gd-diff-toggle" type="checkbox" checked> Подсветить на карте</label><div id="gd-diff-list"></div>
       </details>
-      <small id="streetStatus" role="status"></small><small class="gd-source">Карта Беларуси · © OpenStreetMap contributors · <a href="./territory/NOTICE.txt" target="_blank" rel="noopener">О данных карты</a></small>
+      <small id="streetStatus" role="status"></small><small class="gd-source">Дороги для расчёта и открытый справочник ТТ · © OpenStreetMap contributors · <a href="./territory/NOTICE.txt" target="_blank" rel="noopener">О данных</a> · <a href="https://yandex.ru/legal/maps_termsofuse/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Условия использования Яндекс Карт</a></small>
     </div><aside class="tw-body" id="gps-advice" aria-label="Рекомендации и торговые точки">Загружаем рекомендации…</aside></div>
   </div>
 
@@ -270,6 +273,7 @@ function resetDay(){
   $('content').classList.add('hide')
   $('day-picker').classList.add('hide');$('day-worker').replaceChildren();$('day-detail-status').textContent=''
   for(const id of ['visits','stopList','offplanList','v2365gpslist','v2364bar','title','meta','diagSummary','gpsTiming','coordWarning','km','visTotal','pf','warnings','offplanTotal','gps-stop-total'])$(id)?.replaceChildren()
+  $('gd-provider').textContent='Проверяем подключение Яндекс Карт…';$('gd-provider-note').textContent='';
   $('gd-days').replaceChildren();$('streetStatus').textContent='';delete document.body.dataset.dayRole
   $('head').textContent='GPS-контроль'
 }
@@ -299,7 +303,7 @@ async function drawMap(a){
 function dayHref(date,answer){
   const params=new URLSearchParams({day:date})
   if(answer.role!=='self')params.set('worker',answer.worker)
-  return location.pathname+'?v=day8#'+params
+  return location.pathname+'?v=day9#'+params
 }
 function recentDays(answer){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
@@ -349,6 +353,14 @@ async function workdayHeader(signal){
   const cached=await getAggregate(false,signal)
   if(!cached?.manager_name||!cached.work_date)throw Error('Выбранный рабочий день недоступен.')
   return {manager_name:cached.manager_name,work_date:cached.work_date,cached}
+}
+function checkMapProvider(day,worker,force,signal){
+  if(!map)return
+  void map.checkBasemap(async()=>{
+    const result=await readDayRequest(()=>db.rpc('crm_gps_licensed_basemap_v1',{p_day:day,p_worker:worker}),signal,'Картографическое подключение недоступно.',6500)
+    if(result.error)throw Error('Картографическое подключение недоступно.')
+    return result.data
+  },force)
 }
 async function loadWorkdayDetails(answer,cached,force,token,signal,onReady){
   const note=$('day-detail-status')
@@ -401,7 +413,7 @@ async function boot(force=false,quiet=false){
         if(token!==dayToken)return
         if(saved?.manager_name!==requested||saved.work_date!==day)throw e
         controller?.destroy();controller=null;map?.clearAdvice()
-        render(saved);recentDays({day,worker:requested,role:roster.role})
+        render(saved);recentDays({day,worker:requested,role:roster.role});checkMapProvider(day,requested,!quiet,signal)
         document.body.dataset.dayRole=roster.role
         $('day-detail-status').textContent='Показана последняя сводка. Чтобы повторить загрузку рекомендаций, нажмите «Обновить сейчас».'
         return
@@ -417,6 +429,7 @@ async function boot(force=false,quiet=false){
     if(answer?.uid!==viewerUid||!answer.worker||answer.day!==day||(requested&&answer.worker!==requested))throw Error('Не удалось подтвердить доступ к выбранному маршруту.')
     const a=crmGpsTerritory.personal(answer)
     render(a);primaryShown=true
+    checkMapProvider(answer.day,answer.worker,!quiet,signal)
     document.body.dataset.dayRole=answer.role
     recentDays(answer)
     let adviceReady=false
@@ -506,6 +519,6 @@ document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=8&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=9&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
 </body>
 </html>
