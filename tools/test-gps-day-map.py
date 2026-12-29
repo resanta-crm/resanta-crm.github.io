@@ -43,6 +43,11 @@ fake=fake.replace("return {data:answer()}","""let out=answer();out.day=args.p_da
  out.gps=[[55.19,30.205,t],[55.19,30.2051,t+30],[55.235,30.26,t+800],[55.2351,30.2602,t+830],[55.2352,30.2603,t+860]];
  out.visits=[];out.workday={status:'completed',raw_points:5,distance_m:300}}
  return {data:out}""")
+fake=fake.replace("if(fn==='crm_route_watch_v1')", """if(fn==='crm_gps_visit_itinerary_v1'){
+ if(args.p_order){window.itineraryOrder=args.p_order;window.itineraryRevision=(window.itineraryRevision||0)+1}
+ return {data:{origin:role==='self'?[55.191,30.204]:null,order:window.itineraryOrder||[],revision:window.itineraryRevision||0}}}
+ if(fn==='crm_route_watch_v1')""")
+fake=fake.replace("if(age===2)","if(age<0)Object.assign(out,{visits:[],gps:[],events:[],visit_times:{},workday:null});if(age===2)")
 with sync_playwright() as pw:
  for engine,width,role in [(pw.chromium,1360,'df'),(pw.chromium,393,'self'),(pw.webkit,390,'self')]:
   browser=engine.launch();ctx=browser.new_context(viewport={'width':width,'height':850},has_touch=width<600,device_scale_factor=2 if width<600 else 1)
@@ -66,9 +71,13 @@ with sync_playwright() as pw:
   tab.locator('[data-layer=both]').click()
   tab.locator('#gd-outlet-toggle').click();assert tab.locator('#map .gd-new,#map .gd-crm,#map .gd-cluster').count()==0
   tab.locator('#gd-outlet-toggle').click()
+  tab.locator('.gd-search input').fill('Ремонт сотовых телефонов')
+  assert tab.locator('.gd-outlet').count()==0
   tab.locator('.gd-search input').fill('Учебный потенциал')
   found=tab.locator('.gd-outlet').filter(has_text='Учебный потенциал').first
   tab.wait_for_function("document.querySelector('.gd-outlet')?.innerText.includes('От последней GPS-отметки')")
+  assert 'из CRM' in found.inner_text()
+  assert 'go-crm-lead' in found.get_attribute('class')
   found.click()
   tab.wait_for_function("document.querySelector('.gd-detail').innerText.includes('На визит')",timeout=60000)
   if role=='self':
@@ -95,6 +104,18 @@ with sync_playwright() as pw:
   assert tab.locator('#gd-diff-list button').count()==0
   assert 'Нет надёжных' in tab.locator('#mapStatus').inner_text()
   assert tab.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+  if role=='self':
+   tab.goto(site+'/assets/gps-viewer-v2360.html?v=day5#tomorrow&visits=1')
+   tab.wait_for_selector('.gd-itinerary [data-do=saveOrder]',timeout=65000)
+   assert 'Подтверждённый старт' in tab.locator('.gd-itinerary').inner_text()
+   assert tab.locator('.gd-itinerary li').count()==5
+   names=tab.locator('.gd-itinerary li b').all_text_contents()
+   tab.locator('.gd-itinerary [data-do=visitDown]').first.click()
+   tab.wait_for_function("args=>document.querySelector('.gd-itinerary [data-do=saveOrder]') && document.querySelector('.gd-itinerary li b').textContent===args",arg=names[1],timeout=65000)
+   tab.locator('.gd-itinerary [data-do=saveOrder]').click()
+   tab.wait_for_function("document.querySelector('.gd-itinerary').innerText.includes('Порядок менеджера сохранён')")
+   assert tab.evaluate("testCalls.filter(q=>q[0]==='crm_gps_visit_itinerary_v1'&&q[1].p_order).length")==1
+   assert not tab.evaluate("testEvents.length")
   assert not errors,errors
   assert not external,external
   assert not failed,failed

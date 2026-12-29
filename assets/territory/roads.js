@@ -123,6 +123,13 @@ async function network(points){
 function evaluate(order,arcs,stops,c){
   let t=c.start,km=0,drive=0,wait=0,late=0,penalty=0,prev=null
   const legs=[],eta=[]
+  let startLeg=null
+  if(c.approach){
+    const first=c.approach[order[0]]
+    if(!first)return null
+    const driveIn=Math.ceil(first.min*(1+c.reserve/100))
+    startLeg={drive:driveIn,km:first.km,line:first.publicLine||[]};drive+=driveIn;km+=first.km;t+=driveIn
+  }
   for(const i of order){
     const p=stops[i]
     if(prev!=null){
@@ -138,7 +145,7 @@ function evaluate(order,arcs,stops,c){
     prev=i
   }
   const over=Math.max(t-c.end,0)
-  return {order,km,drive,wait,finish:t,late,over,eta,legs,cost:[late+over,t,drive,km,penalty]}
+  return {order,km,drive,wait,finish:t,late,over,eta,legs,startLeg,originUnavailable:!!c.originUnavailable,cost:[late+over,t,drive,km,penalty]}
 }
 function better(x,y){
   if(!x)return false
@@ -151,7 +158,7 @@ function solve(stops,arcs,config){
   const original=calc(sequence)
   if(!original)throw Error('Нет связного пути по открытым дорогам. Сверьте адреса.')
   let best=original
-  const free=sequence.filter(i=>i>0&&i<sequence.length-1&&!stops[i].fixed)
+  const free=sequence.filter(i=>(config.openEnds||i>0&&i<sequence.length-1)&&!stops[i].fixed)
   function check(list){const test=calc(list);if(better(test,best))best=test}
   if(free.length<=7){
     const list=sequence.slice()
@@ -208,7 +215,29 @@ else self.onmessage=async({data})=>{
       }
       self.postMessage({legs,partial:missing>0});return
     }
-    const arcs=await network(stops.map(p=>p.xy))
-    self.postMessage(order?{extra:insert(stops,arcs,config,order)}:solve(stops,arcs,config))
+    const points=stops.map(p=>p.xy)
+    let arcs
+    if(config.origin){
+      try{
+        const networkWithStart=await network([...points,config.origin])
+        const approach=networkWithStart[points.length].slice(0,points.length)
+        if(approach.every(Boolean)){
+          config.approach=approach.map(leg=>{
+            const leave=leg.line.findIndex(p=>distance(p,config.origin)>200)
+            return {min:leg.min,km:leg.km,publicLine:leave>=0?leg.line.slice(leave):[]}
+          });arcs=networkWithStart
+        }
+        else config.originUnavailable=true
+      }catch{config.originUnavailable=true}
+    }
+    arcs ||=await network(points)
+    if(order){self.postMessage({extra:insert(stops,arcs,config,order)});return}
+    const result=solve(stops,arcs,config)
+    if(data.preference){
+      const chosen=evaluate(data.preference,arcs,stops,config)
+      if(!chosen)throw Error('Для выбранного порядка нет связной дороги.')
+      result.best=chosen
+    }
+    self.postMessage(result)
   }catch(e){self.postMessage({error:e.message})}
 }

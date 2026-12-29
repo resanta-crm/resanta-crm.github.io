@@ -56,7 +56,7 @@ function create(){
     for(const p of items){
       if(!valid(p.xy)||!bounds.contains(p.xy))continue
       const pos=view.latLngToContainerPoint(p.xy)
-      const group=p.ref===selectedRef?null:groups.find(g=>!g.selected&&pos.distanceTo(g.pos)<radius)
+      const group=p.ref===selectedRef?null:groups.find(g=>g.points[0].appearance.key===p.appearance.key&&!g.selected&&pos.distanceTo(g.pos)<radius)
       if(group){group.points.push(p);continue}
       groups.push({points:[p],pos,selected:p.ref===selectedRef})
     }
@@ -64,19 +64,19 @@ function create(){
     for(const {points:group,pos} of groups){
       const p=group[0]
       if(group.length>1){
-        const label=group.length+' ТТ'
+        const label=group.length+' '+p.appearance.cluster
         const offsets=[[0,0],[0,-24],[27,14],[-27,14],[0,29]]
         const at=offsets.map(([x,y])=>L.point(pos.x+x,pos.y+y)).find(q=>occupied.every(c=>Math.abs(q.x-c.x)>32||Math.abs(q.y-c.y)>20))||pos
         occupied.push(at)
         const anchor=view.containerPointToLatLng(at)
-        pin([anchor.lat,anchor.lng],'gd-cluster',label,'Торговые точки рядом · '+group.length,outlets,()=>{
+        pin([anchor.lat,anchor.lng],'gd-cluster go-'+p.appearance.key,label,p.label+' · '+group.length,outlets,()=>{
           if(zoom<17)view.setView(p.xy,Math.min(18,zoom+2))
           else chooseAt(p.xy,group,q=>q.name+' · '+q.label,onSelect)
-        })?.bindTooltip('Торговые точки рядом · '+group.length)
+        })?.bindTooltip(escape(p.label)+' · '+group.length)
         continue
       }
       const kind=p.label||'Торговая точка'
-      const mark=pin(p.xy,p.linked?.length?'gd-crm':'gd-new',p.linked?.length?'К':'+',p.name+' · '+kind,outlets,()=>onSelect?.(p))
+      const mark=pin(p.xy,(p.linked?.length?'gd-crm':'gd-new')+' go-'+p.appearance.key,p.appearance.mark,p.name+' · '+kind,outlets,()=>onSelect?.(p))
       mark?.bindTooltip(escape(p.name)+' · '+escape(kind),{permanent:p.ref===selectedRef,direction:'top',offset:[0,-10]})
     }
     view.fire('daypinschange')
@@ -135,7 +135,7 @@ function create(){
   }
   function extent(){
     const lines=observed.runs.filter(run=>run.length>1)
-    return [...plan,...(lines.length?lines.flat():observed.points)]
+    return [...plan,...(state.base?.startLeg?.line||[]),...(lines.length?lines.flat():observed.points)]
   }
   function drawActual(){
     trace.clearLayers();if(cursor){cursor.remove();cursor=null}
@@ -165,8 +165,8 @@ function create(){
         .bindTooltip(escape(z.title)).on('click',()=>state.onZone(z)).addTo(lines)
     }
     if(mode!=='gps'){
-      for(const leg of state.base?.legs||[])L.polyline(leg.line,{pane:'savedRoads',color:'#4975b4',weight:mode==='both'?8:5,opacity:.76,interactive:false}).addTo(lines)
-      if(state.compare)for(const leg of state.order?.legs||[])L.polyline(leg.line,{pane:'savedRoads',color:'#633e98',weight:3,dashArray:'8 7',interactive:false}).addTo(lines)
+      for(const leg of [state.base?.startLeg,...(state.base?.legs||[])].filter(l=>l?.line?.length))L.polyline(leg.line,{pane:'savedRoads',color:'#4975b4',weight:mode==='both'?8:5,opacity:.76,interactive:false}).addTo(lines)
+      if(state.compare)for(const leg of [state.order?.startLeg,...(state.order?.legs||[])].filter(l=>l?.line?.length))L.polyline(leg.line,{pane:'savedRoads',color:'#633e98',weight:3,dashArray:'8 7',interactive:false}).addTo(lines)
     }
     if(showOutlets)for(const leg of state.detour||[])L.polyline(leg.line,{pane:'outsidePlan',color:'#8a4c88',weight:4,dashArray:'5 6',interactive:false}).addTo(lines)
     by('gd-rec-key').hidden=!state.compare||mode==='gps'
@@ -239,7 +239,7 @@ function create(){
     },
     select(p,pan=true){selectedRef=p?.ref||null;if(p&&pan)focus(p.xy,p.name,p.label||p.fact?.state);drawOutlets()},
     here(){const p=observed.points.at(-1);if(p){if(mode==='plan'){mode='both';redraw()}showFix(observed.points.length-1);focus(p,'Последняя отметка GPS',time(p[2]))}},
-    showPlan(){fit(plan)},showRoute(){fit(extent())},
+    showPlan(){fit([...plan,...(state.base?.startLeg?.line||[])])},showRoute(){fit(extent())},
     toggle(){showStops=!showStops;if(showStops)stops.addTo(view);else stops.remove();return showStops},
     clearAdvice(){state={};selectedRef=null;lines.clearLayers();outlets.clearLayers();drawPlan(historyRows);updateComparison()},
     destroy(){observer?.disconnect();controls.onclick=slider.oninput=by('gd-diff-toggle').onchange=null;reports.open=false;by('gd-diff-list').replaceChildren();stopStreets();view.remove()}

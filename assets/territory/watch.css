@@ -52,3 +52,9 @@ body[data-day-role=self] .cca-gps-action{display:none!important}
 @media(max-width:760px){.gc-toolbar{gap:4px}.gc-toolbar button,#gd-days a{min-height:36px;padding:6px 8px}#map.leaflet-container{height:48vh;min-height:300px}#gd-playback button{min-height:40px}}
 
 .gc-location{display:flex;align-items:baseline;gap:3px 12px;flex-wrap:wrap}.gc-location small{font-size:12px;color:#516370}.gc-location:not(:empty){margin-bottom:4px}
+
+.go-new{--go:#bc2535}.go-crm-lead{--go:#215c9e}.go-crm-active{--go:#26714f}.go-crm-lost{--go:#ad530d}.go-review,.go-crm-check{--go:#626975}
+.gd-pin[class*=go-],.gc-pin-key i[class*=go-]{background:var(--go);color:white;border-color:white;border-radius:5px;font:bold 10px/1 system-ui}.gc-pin-key i[class*=go-]{min-width:24px;line-height:16px}
+.gd-pin.gd-cluster[class*=go-]{background:white;color:var(--go);border:2px solid var(--go)}#gps-advice .gd-outlet[class*=go-]{border-left:4px solid var(--go)}.gd-kind[class*=go-]{color:var(--go)}
+
+.gd-itinerary{border:1px solid #c4d5dd;border-radius:8px;padding:10px;margin-bottom:8px}.gd-itinerary ol{padding-left:22px;margin:6px 0}.gd-itinerary li{padding:4px 0}.gd-itinerary li>div{display:inline}.gd-itinerary li span{display:inline-flex;gap:4px}.gd-itinerary button{margin:2px 0}

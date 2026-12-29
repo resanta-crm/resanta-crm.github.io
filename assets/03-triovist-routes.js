@@ -984,7 +984,12 @@ install();
     const dates=Object.keys(counts).sort();
     const tabs='<button class="chip '+(!selected?'active':'')+'" onclick="v222SelectRouteDay(\''+kind+'\',\'\')">Весь месяц</button>'
       +dates.map(d=>'<button class="chip '+(selected===d?'active':'')+'" onclick="v222SelectRouteDay(\''+kind+'\',\''+d+'\')">'+d.slice(8,10)+'.'+d.slice(5,7)+' · '+counts[d]+'</button>').join('');
-    const mapLink=kind==='manager'&&/^\d{4}-\d{2}-\d{2}$/.test(selected)?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day4#day='+encodeURIComponent(selected)+'" target="_blank" rel="noopener noreferrer">Карта дня</a>':'';
+    const dateSelected=kind==='manager'&&/^\d{4}-\d{2}-\d{2}$/.test(selected)
+    const tomorrow=new Date(Date.now()+27*3600000).toISOString().slice(0,10)
+    const visitDay=dateSelected?selected:tomorrow
+    const future=visitDay>new Date(Date.now()+3*3600000).toISOString().slice(0,10)
+    const mapLink=kind==='manager'?'<a class="chip" href="./assets/gps-viewer-v2360.html?v=day5#day='+encodeURIComponent(visitDay)+(future?'&amp;visits=1':'')+'" target="_blank" rel="noopener noreferrer">'+(future?(dateSelected?'Сформировать маршрут визитов':'Маршрут визитов на завтра'):'Карта дня')+'</a>':'';
+
     roots.forEach(root=>root.innerHTML=tabs+mapLink);
   }
   window.v222SelectRouteDay=function(kind,date){
@@ -1381,11 +1386,7 @@ install();
   const VERSION='22.4.8';
   const MANAGERS=['Руднев','Ачинович','Шкуран'];
   const DAY_LIMIT_MINUTES=540;
-  const HOME_CITY={
-    'Руднев':{city:'Орша',lat:54.5084,lng:30.4173},
-    'Ачинович':{city:'Бобруйск',lat:53.1384,lng:29.2214},
-    'Шкуран':{city:'Мозырь',lat:52.0495,lng:29.2456}
-  };
+  const HOME_CITY=window.crmRouteBaseCities||{};
   const CITY_COORDS={
     'орша':[54.5084,30.4173],'дубровно':[54.5716,30.6910],'толочин':[54.4099,29.6955],
     'витебск':[55.1904,30.2049],'городок':[55.4627,29.9849],'бешенковичи':[55.0438,29.4552],'сенно':[54.8108,29.7066],'лиозно':[55.0247,30.7970],

@@ -11,8 +11,10 @@
 <script src="./vendor/leaflet-1.9.4.js"></script>
 <script src="./territory/day-trace.js?v=4"></script>
 <script src="./territory/day-basemap.js?v=4"></script>
-<script src="./territory/day-map.js?v=4"></script>
-<script src="./territory/watch.js?v=4"></script>
+<script src="./territory/day-map.js?v=5"></script>
+<script src="./territory/route-bases.js?v=1"></script>
+<script src="./territory/outlet-profile.js?v=1"></script>
+<script src="./territory/watch.js?v=5"></script>
 <style>
 :root{--a:#185FA5;--bg:#F8FAFC;--border:#E5E7EB;--text:#111827;--sub:#6B7280;--r:#991B1B;--am:#92400E;--g:#166534}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
@@ -35,7 +37,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
 </style>
 <script src="./316-gps-track-display-v1.js?v=20261217-chronological-track"></script>
 <link rel="stylesheet" href="./context-assignments-v1.css?v=20261217">
-<link rel="stylesheet" href="./territory/watch.css?v=4">
+<link rel="stylesheet" href="./territory/watch.css?v=5">
 </head>
 <body data-gps-compact>
 <header><b>📍 Маршрут менеджера</b><span id="head">Ресанта CRM · контроль руководителя</span><div style="flex:1"></div><button class="cca-help-button cca-gps-action" type="button" title="Как дать поручение" onclick="alert('Откройте остановки для разбора, выберите конкретную остановку и нажмите «Дать поручение». Ссылка и дата попадут в личный чат сотрудника.')">?</button><button class="btn" onclick="closeGpsView()">Закрыть</button></header>
@@ -76,7 +78,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
         </div>
         <div id="map" aria-label="Карта рабочего дня"></div>
         <div class="gd-key"><span class="gc-key-plan">Дорога по плану</span><span class="gc-key-gps">Факт GPS</span><span class="gc-key-detour">Заезд по пути</span><span id="gd-rec-key" class="gc-key-rec" hidden>Рекомендация</span></div>
-        <div class="gc-pin-key"><span><i>№</i> Плановая точка</span><span><i>+</i> Новая ТТ / на проверку</span><span><i>К</i> Точка CRM</span></div>
+        <div class="gc-pin-key"><span><i>№</i> План</span><span><i class="go-new">+ТТ</i> Новая ТТ</span><span><i class="go-crm-lead">CRM</i> Потенциальный</span><span><i class="go-crm-active">CRM</i> Действующий</span><span><i class="go-crm-lost">CRM</i> Потерянный</span><span><i class="go-review">?</i> На проверку</span></div>
         <small id="gd-track-range"></small>
         <div id="gd-playback" hidden>
           <button type="button" data-step="-1" aria-label="Предыдущая GPS-отметка">‹</button>
@@ -264,7 +266,7 @@ async function drawMap(a){
 function dayHref(date,answer){
   const params=new URLSearchParams({day:date})
   if(answer.role!=='self')params.set('worker',answer.worker)
-  return location.pathname+'?v=day4#'+params
+  return location.pathname+'?v=day5#'+params
 }
 function recentDays(answer){
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
@@ -276,6 +278,11 @@ function recentDays(answer){
     return a
   })
   $('gd-days').replaceChildren(...dayLinks)
+}
+async function itinerary(day,worker,order=null,revision=null){
+  const res=await db.rpc('crm_gps_visit_itinerary_v1',{p_day:day,p_worker:worker||null,p_order:order,p_revision:revision})
+  if(res.error)throw Error(({ITINERARY_CONFLICT:'Порядок уже изменён. Обновите день.',ITINERARY_PLAN_CHANGED:'Изменился утверждённый план. Обновите день.'})[res.error.message]||'Порядок визитов и подтверждённый старт временно недоступны.')
+  return res.data
 }
 async function scopedDay(day,worker,event=null){
   const {data,error}=await db.rpc('crm_gps_route_day_v1',{p_day:day,p_worker:worker||null,p_event:event})
@@ -304,7 +311,7 @@ async function boot(force=false,quiet=false){
       render(a);primaryShown=true
       answer=await scopedDay(a.work_date,a.manager_name)
     }else{
-      const day=routeParams.has('today')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date()):routeParams.get('day')
+      const day=routeParams.has('tomorrow')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date(Date.now()+86400000)):routeParams.has('today')?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date()):routeParams.get('day')
       if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))throw Error('Выберите рабочий день в CRM.')
       answer=await scopedDay(day,routeParams.get('worker'))
       if(token!==dayToken||answer?.uid!==viewerUid)return
@@ -319,9 +326,14 @@ async function boot(force=false,quiet=false){
       if(answer.gps.length<6000||!(Date.parse(a.source_last_point_at)>tail+90000))await drawMap({...a,scopedTrack:answer.gps})
     }
     const worker=answer.worker,day=answer.day,uid=viewerUid
+    const todayMinsk=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date())
+    if(day>=todayMinsk){
+      try{answer.itinerary=await itinerary(day,worker)}catch{answer.itinerary={unavailable:true,order:[]}}
+      if(token!==dayToken||viewerUid!==uid)return
+    }
     if(!controller){
       controller=crmGpsTerritory.mount($('gps-advice'),{worker,day,uid,role:answer.role,map,
-        valid:()=>uid===viewerUid,save:event=>{const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());return event.kind==='order'&&day<today?scopedDay(today,worker,{...event,note:'По итогам '+day+'. '+event.note}):scopedDay(day,worker,event)},
+        saveOrder:(ids,revision)=>itinerary(day,worker,ids,revision),valid:()=>uid===viewerUid,save:event=>{const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Minsk'}).format(new Date());return event.kind==='order'&&day<today?scopedDay(today,worker,{...event,note:'По итогам '+day+'. '+event.note}):scopedDay(day,worker,event)},
         refresh:()=>boot(false,false),
         roster:async()=>{const r=await db.rpc('crm_route_watch_v1',{p_worker:null,p_day:day,p_event:null});if(r.error)throw r.error;return r.data},
         goDay:date=>location.assign(dayHref(date,answer))
@@ -387,6 +399,6 @@ document.addEventListener('DOMContentLoaded',()=>boot(false,false),{once:true});
 </script>
 <script defer src="./context-assignments-v1.js?v=20261217"></script>
 <!-- Fact map: confirmed client visits have numbered pins; other stops remain unnumbered. -->
-<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=4&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
+<script src="./26-gps-visit-order-v2364.js?child=1&v=20261109-focus-v1&dayCard=5&compact=20261130&contextAssignments=20261217b" data-v2365="1"></script>
 </body>
 </html>

@@ -46,3 +46,30 @@ test('partial plans only draw roads between consecutive stops with coordinates',
   await ctx.self.onmessage({data:{knownLegs:true,stops:[a,b,null,c].map(xy=>({xy}))}})
   assert.equal(answer.partial,true);assert.equal(calls.length,1);assert.deepEqual(Array.from(calls[0]),[a,b])
 })
+const {profile,style}=require('../assets/territory/outlet-profile.js')
+const {catalog}=require('../assets/territory/watch.js')
+test('specialist retail evidence is required for discovery across all eleven channels',()=>{
+  const names=['Электроинструмент','Ручной инструмент','Строительные материалы','Хозяйственные товары','Садовая техника','Сварочное оборудование','Генераторы','Насосное оборудование','Электротовары','Климатическая техника','Крепёж и абразив']
+  for(const name of names)assert.equal(profile({name,tag:'kiosk'}).eligible,true,name)
+  for(const name of ['Ремонт сотовых телефонов','Мобильная техника','Торговый центр','Рынок','Ремонт компьютеров','Музыкальные инструменты','Техника'])assert.equal(profile({name,tag:'electronics'}).eligible,false,name)
+  assert.equal(profile({name:'Банкомат Стройрынок',tag:'atm'}).eligible,false)
+  assert.equal(profile({name:'Павильон №8',tag:'kiosk',goods:'генераторы и насосы'}).eligible,true)
+})
+test('unrelated public shops never enter the candidate catalogue and CRM identity survives reconciliation',()=>{
+  const xy=[53.1,29.2],customer={id:'a',name:'Инструменты у дома',status:'Потенциальный',lat:xy[0],lng:xy[1]}
+  const input={clients:[customer],events:[],visits:[],plan:[]}
+  const out=catalog(input,[['n1',...xy,'Ремонт сотовых телефонов','electronics'],['n2',...xy,customer.name,'hardware'],['n3',53.11,29.2,'Садовая техника','garden_machinery']],xy,3000)
+  assert.equal(out.length,2);assert.equal(out.find(p=>p.ref==='ca').appearance.key,'crm-lead')
+  assert.equal(out.find(p=>p.ref==='n3').appearance.key,'new');assert.equal(out.find(p=>p.ref==='n3').appearance.mark,'+ТТ')
+  assert.equal(style({linked:[{}],type:'lost'}).key,'crm-lost')
+})
+test('confirmed departure adds only the local road leg into the chosen first visit',()=>{
+  const {solve}=require('../assets/territory/roads.js')
+  const stops=[0,1,2].map(()=>({open:540,close:1080,stay:25,priority:1}))
+  const arcs=stops.map((_,i)=>stops.map((_,j)=>({min:i===j?0:10,km:i===j?0:5,line:[]})))
+  const settings={start:540,end:1080,reserve:20,openEnds:true,approach:[{min:25,km:18},{min:4,km:1.2},{min:19,km:10}]}
+  const {best,original}=solve(stops,arcs,settings)
+  assert.equal(original.startLeg.drive,30);assert.equal(best.order[0],1);assert.equal(best.startLeg.drive,5);assert.equal(best.drive,29)
+  assert.equal(best.eta[0],545);assert.equal(best.legs.length,2)
+  assert.equal(solve(stops,arcs,{start:540,end:1080,reserve:20}).original.startLeg,null)
+})
