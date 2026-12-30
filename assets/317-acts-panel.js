@@ -11,10 +11,9 @@ const roles = {df:'ДФ',om:'ОМ',mpp:'МПП',dfs:'ДФС'};
 const button = (cmd,label,id='',cls='') => '<button type="button" class="'+cls+'" data-do="'+cmd+'" data-id="'+h(id)+'">'+h(label)+'</button>';
 const options = (pairs,sel) => pairs.map(([key,label])=>'<option value="'+h(key)+'" '+(key===sel?'selected':'')+'>'+h(label)+'</option>').join('');
 const period = x => day(x.start)+' – '+day(x.end);
-const wrap = d.createElement('dialog');
-wrap.id='vt-recon';
-wrap.setAttribute('aria-label','Акты сверки');
-d.body.append(wrap);
+const wrap=d.getElementById('vt-recon');
+const app=d.getElementById('app');
+const onPage=()=>app?.dataset.activePage==='acts' && wrap.isConnected;
 const asset=w.vtPanelAssets;
 const actor = () => {try{return currentUser?.id && currentUser.id===currentProfile?.id ? currentUser.id : ''}catch{return ''}};
 let owner='', seq=0, data, selected, tab, month, page, filters, busy=false;
@@ -31,18 +30,23 @@ async function rpc(action,payload={}){
 function reset(){
   ++seq;
   owner='';
-  wrap.close();wrap.replaceChildren();
+  wrap.replaceChildren();
   data=null;cards=[];docs=[];byGroup=null;staff=null;selected=null;
   managerName='';reminders=null;
 }
-let managerName='',single=false;
+let managerName='',single=false,chosenRange=false;
 const names=id=>staff.get(id)?.name||'—';
 function isDue(x){
   const q=(+month.slice(5,7)-1)%3;
   return q===2 && [shift(month,-2),shift(month,-1)].includes(x.start) &&
     x.end===new Date(Date.parse(shift(x.start,1))-86400000).toISOString().slice(0,10);
 }
+function availableRanges(){
+  return Array.from(new Set(data.docs.filter(x=>!x.test&&x.version===1&&x.end<shift(month,1))
+    .map(x=>x.start+'|'+x.end))).sort((a,b)=>b.slice(-10).localeCompare(a.slice(-10))||a.localeCompare(b));
+}
 function expected(){
+  if(chosenRange)return [chosenRange.split('|')];
   const m=+month.slice(5,7);
   const closed=new Date(Date.parse(month)-86400000).toISOString().slice(0,10);
   if(m===1)return [[shift(month,-12),closed]];
@@ -50,23 +54,39 @@ function expected(){
   if(m%3===0)return [[shift(month,-2),new Date(Date.parse(shift(month,-1))-86400000).toISOString().slice(0,10)],[shift(month,-1),closed]];
   return [[shift(month,-1),closed]];
 }
-const states=['Ждём из 1С','Без подписи','Расхождение','Подписано без расхождений'];
+const states=['Нет акта из 1С','Ждём подпись','Расхождение','Закрыто'];
 function stage(due,absent){
   if(due.some(x=>x.proof && x.difference!==0))return states[2];
   if(absent.length)return states[0];
   return due.some(x=>!x.proof)?states[1]:states[3];
 }
-function nextCheck(){
-  const local=new Date(Date.now()+10800000);
-  const slot=[8,13,18].find(hour=>hour*60+17>local.getUTCHours()*60+local.getUTCMinutes());
-  return (slot?'сегодня':'завтра')+' в '+String(slot||8).padStart(2,'0')+':17 по Минску';
+const monthName=dt=>new Date(dt).toLocaleDateString('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+const ranges=()=>expected().map(([a,b])=>day(a)+' – '+day(b)).join(', ');
+function task(c){
+  if(c.progress===states[2])return 'Сверить суммы с клиентом';
+  if(c.absent.length)return 'Получить акт из 1С';
+  if(c.progress===states[3])return 'Сверка завершена';
+  return c.due.some(x=>!x.proof&&!x.contact)?'Скачать и передать клиенту':'Загрузить подписанный акт';
 }
-function openingNote(){
-  if(!data.opening||month>=data.opening)return '';
-  return '<p>Старт плана · '+day(data.opening)+'. '+button('opening','Открыть первый месяц плана')+'</p>';
+function priority(c){
+  if(c.overdue>0)return 'Просроченная задолженность · '+money(c.overdue*100)+' BYN';
+  if(c.debt>0)return 'Долг по последнему акту · '+money(c.debt*100)+' BYN';
+  return 'Без просроченной задолженности';
 }
-function receipt(){
-  return '<small>Проверка Gmail по расписанию · '+nextCheck()+'. Время отправки из 1С уточните в «Событиях рассылки».</small>';
+function guidance(c){
+  if(c.progress===states[2])return 'Откройте подписанный акт, проверьте сальдо и запросите исправленный экземпляр.';
+  if(c.absent.length)return 'За этот период в CRM ещё нет оригинала. Ответственному нужно проверить выгрузку из 1С по коду '+h(c.code||c.tax||'клиента')+'.';
+  if(c.progress===states[3])return 'Подписанный акт сохранён. История и файлы доступны ниже.';
+  return 'Скачайте акт и передайте его клиенту. Отметьте контакт, затем загрузите подписанный скан или фото и проверьте сальдо.';
+}
+const titles={'Контроль':'Сверки','Сводка':'Сводка','План':'План / факт','Документы':'История актов','ЦО':'Реестр для центрального офиса','Проверить':'Проверить привязку'};
+function help(){
+  const q=wrap.querySelector('#va-help');
+  q.hidden=!q.hidden;
+  if(q.hidden)return;
+  q.innerHTML='<p><b>Кто входит в список.</b> В список входит каждое юрлицо с продажей хотя бы раз. В первую очередь — просроченный долг, затем крупный долг и клиенты с наличными расчётами. Способ оплаты влияет только на очерёдность.</p>'+
+    '<p><b>Как провести сверку.</b> Откройте строку клиента, скачайте оригинал, передайте на подпись и отметьте контакт. Загрузите подписанный экземпляр, сверьте сумму и подтвердите личное выполнение. Тестовые документы в зачёт не входят.</p>'+
+    '<p><b>Период.</b> Выбран месяц работы. В январе сверяем предыдущий год, в апреле — первый квартал. В конце квартала сверяем первые два месяца. Календарь в плане показывает сроки по сотрудникам. Реестр для центрального офиса собирается по дате получения подписанных актов.</p>';
 }
 function prepare(){
   staff=new Map(data.staff.map(a=>[a.id,a]));
@@ -90,11 +110,11 @@ function prepare(){
     const absent=wanted.filter(([start,end])=>!real.some(x=>x.start===start && x.end===end));
     const due=real.filter(x=>wanted.some(([a,b])=>x.start===a&&x.end===b));
     const progress=stage(due,absent);
-    return {...c,all,real,latest,missing,late,state,absent,progress};
+    return {...c,all,real,latest,missing,late,state,absent,progress,due};
   });
 }
 function fail(err){
-  const messages={ACT_REGISTRY_INVALID:'Проверьте дубли, реквизиты и суммы. Заново откройте реестр.',ACT_READING:'Проверьте сумму по скану и направление задолженности.',ACT_AMOUNT:'Проверьте конечное сальдо и подтвердите сумму.',ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
+  const messages={ACT_REGISTRY_INVALID:'Проверьте дубли, реквизиты и суммы. Заново откройте реестр.',ACT_READING:'Загрузите чёткое фото и подтвердите реквизиты. Суммы считываются автоматически.',ACT_AMOUNT:'Сумму нужно распознать с фото. Загрузите чёткий скан и повторите проверку.',ACT_FILE_SIZE:'Выберите файл до 4 МБ.',ACT_FILE_TYPE:'Используйте PDF, PNG или JPEG.',ACT_CONTACT:'Проверьте дату и способ связи.',ACT_CONFIRM:'Проверьте подтверждение, порядок дат и месяц получения.',
     ACT_ALREADY_CLOSED:'Документ уже закрыт или обновлён. Обновите список.',ACT_PLAN_FIXED:'План уже сформирован. Измените норму со следующего месяца.',
     ACT_PDF_PHOTO:'Нужен PDF, JPG или PNG.',ACT_DUPLICATE_SIGNED:'Файл уже использован для другого акта.',
     ACT_LIMIT:'Укажите будущий месяц и нормы от 0 до 1000.',ACT_CONFLICT:'УНП уже связан с другой карточкой.'};
@@ -104,25 +124,34 @@ function fail(err){
 }
 async function load(id){
   const run=++seq;
-  if(!wrap.open)wrap.showModal();
-  wrap.innerHTML='<header><strong>Акты сверки</strong>'+button('close','Закрыть')+'</header><p role="alert"></p><main>Загрузка…</main>';
+  if(!onPage())return;
+  wrap.innerHTML='<header><strong>Акты сверки</strong>'+'</header><p role="alert"></p><main>Загрузка…</main>';
   try{
     today=localDate();
     const result=await rpc(id?'card':'list',{month,client:id||null});
     if(id&&result.docs.some(x=>x.proof))await asset('315-act-reading.js');
-    if(run!==seq||!wrap.open||!allowed())return;
+    if(run!==seq||!onPage()||!allowed())return;
     if(result.me!==owner)throw Error('Сеанс изменился');
     data=result; month=data.month;single=!!id;
+    if(chosenRange && !availableRanges().includes(chosenRange)&&!id)chosenRange='';
+    if(!id&&!reminders&&chosenRange===null&&!data.docs.some(x=>!x.test&&x.version===1&&expected().some(([a,b])=>x.start===a&&x.end===b))){
+      chosenRange=availableRanges().find(r=>r.slice(-10).startsWith(month.slice(0,7)))||'';
+    }
     prepare();selected=id?cards.find(c=>c.cards.includes(id)):null;
     if(id&&!selected)throw Error('Клиент недоступен');
     render();
-  }catch(e){if(run===seq){wrap.querySelector('main').textContent='';fail(e)}}
+  }catch(e){if(run===seq&&onPage()){
+    const main=wrap.querySelector('main');
+    if(main)main.innerHTML=button('refresh','Повторить');
+    fail(e);
+  }}
 }
 function start(id,ids,rep=''){
   owner=actor();
   if(!allowed())return;
   today=localDate();
   managerName=rep;
+  chosenRange=null;
   month=today.slice(0,7)+'-01'; page=0;
   reminders=ids;
   filters={text:'',status:ids?'Квартал':'',employee:'',day:''};
@@ -130,40 +159,56 @@ function start(id,ids,rep=''){
   return load(id);
 }
 w.vtPanel={reset,open:start};
+new MutationObserver(()=>{
+  if(!onPage())++seq;
+}).observe(app,{attributes:true,attributeFilter:['data-active-page']});
 function render(){
-  const tabs=['Клиенты','Контроль','План','Календарь','Документы'];
+  const tabs=['Контроль','Сводка','План','Документы'];
   if(office)tabs.push('ЦО');
   if(admin&&data.queue.length)tabs.push('Проверить');
-  const sync=data.sync;
-  const stamp=sync?'Gmail · '+new Date(sync.checked).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'})+(sync.issues?' · Ошибок: '+sync.issues:''):'Gmail · ждём проверку';
-  wrap.innerHTML='<header><div><strong>Акты сверки</strong><small>'+h(data.branch)+' · '+h(roles[data.role])+' · '+h(stamp)+'</small></div>'+
-    '<input aria-label="Месяц работы" type="month" value="'+month.slice(0,7)+'">'+button('refresh','Обновить')+
-    button('help','?')+button('close','Закрыть')+'</header><p role="alert"></p><main></main>';
+  wrap.innerHTML='<header><div><strong>Акты сверки</strong><small>'+h(data.branch)+' · '+h(roles[data.role])+'</small></div>'+
+    '<label>Месяц работы <input aria-label="Месяц работы" type="month" value="'+month.slice(0,7)+'"></label>'+
+    '<label>Период акта <select id="va-range">'+options([['','По графику'],...availableRanges().map(key=>[key,key.split('|').map(day).join(' – ')])],chosenRange)+'</select></label>'+
+    (!selected?button('upload','Загрузить акт','','primary'):'')+button('refresh','Обновить')+button('help','Справка')+'</header><div id="va-help" class="va-box" hidden></div><p role="alert"></p><main></main>';
   const main=wrap.querySelector('main');
   if(selected){main.innerHTML=detail(selected);return}
-  main.innerHTML='<nav>'+tabs.map(t=>button('tab',t+(t==='Проверить'?' ('+data.queue.length+')':''),t,t===tab?'primary':'')).join('')+'</nav><section id="vt-work"></section>';
+  main.innerHTML='<nav>'+tabs.map(t=>button('tab',titles[t]+(t==='Проверить'?' ('+data.queue.length+')':''),t,t===tab?'primary':'')).join('')+'</nav><section id="vt-work"></section>';
   work();
 }
 function work(){
   const target=wrap.querySelector('#vt-work');
-  if(tab==='План'){target.innerHTML=plan();return}
+  if(tab==='План'){
+    target.innerHTML=plan()+'<h3>Сроки по дням</h3><div class="va-line"><label>Ответственный <select id="va-person">'+options([['','Все сотрудники'],...data.staff.map(p=>[p.id,p.name])],filters.employee)+'</select></label></div><div id="va-list"></div>';
+    list();return;
+  }
   if(tab==='ЦО'){
     asset('316-act-register.js').then(()=>{
       if(target.isConnected&&allowed()&&tab==='ЦО')return w.ActRegistry.preview(target,month,rpc,button);
     }).catch(fail);return;
   }
   if(tab==='Проверить'){target.innerHTML=queue();return}
-  const scoped=cards.filter(inManager);
-  const covered=scoped.filter(c=>c.covered).length, total=scoped.length;
-  const stats=tab==='Контроль'?states.map(key=>[key,scoped.filter(c=>c.progress===key).length,key]):[['Охват за квартал',covered+' / '+total,'Подписано'],['В плане',scoped.filter(c=>c.employee).length,'План'],['Просрочено',scoped.filter(c=>c.late).length,'Просрочено'],['Без рабочего акта',scoped.filter(c=>!c.latest).length,'Нет акта']];
-  const statuses=[...states,'Нет за период','План','Подписано','Просрочено','Нет акта','На подписи','Получен','Есть подписанный','Продажи','ПДЗ','Наличные','Без наличных','Давно без сверки','Квартал'];
-  target.innerHTML=(tab==='Контроль'?'<div class="va-line"><b>Период акта · '+expected().map(([a,b])=>day(a)+' – '+day(b)).join(', ')+'</b><span>Клиентов · '+total+'</span></div>'+receipt()+openingNote():'')+'<section class="va-stats">'+stats.map(([label,val,key])=>'<button aria-pressed="'+(filters.status===key)+'" data-do="filter" data-id="'+key+'">'+label+'<strong>'+val+'</strong></button>').join('')+'</section>'+
-  (tab==='Контроль'?'<p>Охват за квартал · '+covered+' из '+total+' с подписанным актом без расхождений</p>':'<progress aria-label="Охват" max="'+(total||1)+'" value="'+covered+'"></progress>')+
-  '<div class="va-line"><input id="va-search" type="search" placeholder="Клиент, код или УНП" value="'+h(filters.text)+'">'+
+  const scoped=cards.filter(c=>inManager(c)&&(!reminders||c.cards.some(id=>reminders.includes(id))));
+  const recent=scoped.filter(c=>c.covered).length;
+  const total=scoped.length;
+  const filtersHtml='<div class="va-line va-filters"><input id="va-search" type="search" aria-label="Поиск контрагента" placeholder="Клиент, код или УНП" value="'+h(filters.text)+'">'+
   '<select id="va-manager" aria-label="Менеджер">'+options([['','Все менеджеры'],['unassigned','Не разобрано'],...Array.from(new Set(cards.map(c=>c.manager).filter(m=>m&&m!=='Не разобрано').concat(managerName&&managerName!=='unassigned'?[managerName]:[]))).sort().map(m=>[m,m])],managerName)+'</select>'+
-  '<select id="va-person" aria-label="Сотрудник">'+options([['','Все сотрудники'],...data.staff.map(p=>[p.id,p.name])],filters.employee)+'</select>'+
-  '<select id="va-status" aria-label="Статус">'+options([['','Все статусы'],...statuses.map(s=>[s,s])],filters.status)+'</select>'+
-  button('reset','Сбросить')+'</div><div id="va-list"></div>';
+  '<select id="va-person" aria-label="Кто проводит сверку">'+options([['','Все ответственные'],...data.staff.map(p=>[p.id,p.name])],filters.employee)+'</select>'+
+  '<select id="va-status" aria-label="Статус">'+options([['','Все статусы'],...states.map(s=>[s,s]),['Не закрыто','Не закрыто'],['План','Назначен по плану'],['Просрочено','Просрочен срок сверки'],['ПДЗ','Есть просроченный долг'],['Давно без сверки','Давно без сверки']],filters.status)+'</select>'+
+    button('reset','Сбросить')+'</div>';
+  if(tab==='Сводка'){target.innerHTML=rollup(scoped);return}
+  if(tab==='Контроль'){
+    const stats=states.map(key=>[key,scoped.filter(c=>c.progress===key).length,key]);
+    const opening=data.opening&&month<data.opening?button('opening','План с '+day(data.opening)):'';
+    target.innerHTML='<div class="va-line va-period"><b>Период сверки · '+ranges()+'</b>'+
+      opening+'</div>'+
+      '<section class="va-stats">'+stats.map(([label,num,key])=>'<button type="button" aria-pressed="'+(filters.status===key)+'" data-do="filter" data-id="'+key+'">'+label+'<strong>'+num+'</strong></button>').join('')+'</section>'+
+      '<div class="va-coverage"><span><b>'+total+'</b> контрагентов с продажами за всё время</span>'+
+      '<span>Сверено за квартал · '+recent+' из '+total+'</span><progress aria-label="Охват за квартал" max="'+(total||1)+'" value="'+recent+'"></progress></div>'+
+      (admin&&data.queue.length?'<div class="va-incoming">'+button('tab','Проверить привязку · '+data.queue.length,'Проверить')+' <small>Файлы из 1С получены. Нужна проверка УНП до привязки.</small></div>':'')+
+      filtersHtml+'<div id="va-list"></div>';
+  }else{
+    target.innerHTML='<div class="va-line"><b>Акты за выбранный период и подписанные за месяц</b></div>'+filtersHtml+'<div id="va-list"></div>';
+  }
   list();
 }
 function inManager(c){
@@ -171,32 +216,92 @@ function inManager(c){
   return !managerName||c.manager===managerName;
 }
 function applies(c){
-  if(!inManager(c))return false;
+  if(tab!=='План' && !inManager(c))return false;
   if(reminders&&!c.cards.some(id=>reminders.includes(id)))return false;
   const q=filters.text.toLowerCase().trim();
   if(q && ![c.name,c.tax,c.code,c.client,c.manager,...c.all.map(x=>x.name)].join(' ').toLowerCase().includes(q))return false;
   const u=filters.employee;
   if(u&&!((c.employee?c.employee===u:c.manager===names(u))||c.all.some(x=>x.employee===u)))return false;
   if(filters.day && c.deadline!==filters.day)return false;
-  if(tab==='Календарь'&&(!c.employee||(filters.employee&&c.employee!==filters.employee)))return false;
-  if(tab==='Контроль' && states.includes(filters.status))return c.progress===filters.status;
-  const test={'Нет за период':!!c.absent.length,'План':!!c.employee,'Продажи':c.sales,'ПДЗ':c.overdue>0,'Наличные':c.cash,'Без наличных':!c.cash,
+  if(tab==='План'&&(!c.employee||(filters.employee&&c.employee!==filters.employee)))return false;
+  if(states.includes(filters.status))return c.progress===filters.status;
+  const test={'Не закрыто':c.progress!==states[3],'План':!!c.employee,'Просрочено':c.late,'ПДЗ':c.overdue>0,
     'Давно без сверки':!c.last||c.last<shift(month,-3),'Квартал':c.missing};
-  return !filters.status || (test[filters.status]??(filters.status===c.state));
+  return !filters.status || !!test[filters.status];
+}
+function comparison(c,x){
+  const doc=x||c.due.find(t=>t.proof&&t.difference!==0)||c.due[0];
+  if(!doc)return '<span class="va-balances"><small>Нет данных за период</small></span>';
+  const v=n=>n==null?'—':money(n);
+  return '<span class="va-balances"><span>1С <b>'+v(doc.balance)+'</b></span><span>Клиент <b>'+v(doc.amount)+'</b></span>'+
+    (doc.difference!=null?'<small class="'+(doc.difference===0?'va-match':'va-dispute')+'">Разница '+v(doc.difference)+'</small>':'')+
+    (c.due.length>1&&!x?'<small>'+period(doc)+'</small>':'')+'</span>';
 }
 function list(){
   const visible=cards.filter(applies);
   const el=wrap.querySelector('#va-list');
   let extra='';
-  if(tab==='Календарь')extra=calendar();
-  const lines=tab==='Документы'?visible.flatMap(c=>c.all.filter(x=>x.end>=month && x.end<shift(month,1) || x.received?.startsWith(month.slice(0,7))).map(x=>[c,x])):visible.map(c=>[c,null]);
+  if(tab==='План')extra=calendar();
+  const lines=tab==='Документы'?visible.flatMap(c=>c.all.filter(x=>
+    expected().some(([a,b])=>x.start===a&&x.end===b) ||
+    x.end>=month && x.end<shift(month,1) || x.received?.startsWith(month.slice(0,7))
+  ).map(x=>[c,x])):visible.map(c=>[c,null]);
   page=Math.max(0,Math.min(page,Math.ceil(lines.length/35)-1));
   el.innerHTML=extra+'<div class="va-line"><b>Найдено · '+lines.length+'</b>'+
     (lines.length>35?button('prev','←')+(page+1)+' / '+Math.ceil(lines.length/35)+button('next','→'):'')+'</div>'+
-    lines.slice(page*35,page*35+35).map(([c,x])=>'<button class="va-item" data-do="card" data-id="'+c.id+'"><span><b>'+h(x?.name||c.name)+'</b><small>'+h(c.manager)+' · '+h(c.tax||c.code||'')+(c.cards.length>1?' · ТТ '+c.cards.length:'')+'</small></span><span>'+
-      (x?period(x):h(c.priority)+(c.debt?' · '+money(c.debt*100)+' BYN':''))+'<small>'+(x?h(x.who||x.performer||''):c.sales?'Есть продажи':'')+'</small></span><span>'+h(names(c.employee))+'<small>'+(x?day(x.received):day(c.deadline))+'</small></span>'+
-      '<span class="'+(tab==='Контроль'?('va-stage-'+states.indexOf(c.progress)):c.late?'warn':c.covered?'ok':'')+'">'+(x?status(x):(tab==='Контроль'?c.progress:c.state)+(!c.real.length&&c.all.some(a=>a.test)?' · Тест':''))+'</span></button>').join('');
+    (!lines.length?'<p class="va-box">По выбранным условиям записей нет.</p>':'')+
+    (lines.length?'<div class="va-columns'+(tab==='План'?'':' va-wide')+'"><b>Контрагент и менеджер</b><b>'+(tab==='Документы'?'Период акта':'Следующее действие')+'</b><b>Ответственный и срок</b>'+(tab==='План'?'':'<b>Сальдо, BYN</b>')+'<b>Статус</b></div>':'')+
+    lines.slice(page*35,page*35+35).map(([c,x])=>'<button type="button" class="va-item'+(tab==='План'?'':' va-wide')+'" data-do="card" data-id="'+c.id+'"><span><b>'+h(x?.name||c.name)+'</b><small>'+h(c.manager||'Менеджер не назначен')+' · '+h(c.tax||c.code||'')+(c.cards.length>1?' · Точек '+c.cards.length:'')+'</small></span><span>'+
+      (x?period(x):h(task(c)))+'<small>'+(x?h(x.who||x.performer||''):c.overdue>0?'Просроченный долг · '+money(c.overdue*100)+' BYN':'')+'</small></span><span>'+
+      h(c.employee?names(c.employee):c.manager||'Не назначен')+'<small>'+(x?day(x.received):c.deadline?(c.late?'Просрочено · ':'До ')+day(c.deadline):'Срок не назначен')+'</small></span>'+
+      (tab==='План'?'':comparison(c,x))+
+      '<span class="'+(x?'':'va-stage-'+states.indexOf(c.progress))+'">'+(x?status(x):c.progress)+'</span></button>').join('');
 }
+function rollup(scope){
+  const done=scope.filter(x=>x.progress===states[3]).length;
+  const differences=scope.filter(x=>x.progress===states[2]).length;
+  const waiting=scope.filter(x=>x.progress===states[1]).length;
+  const totalLine=[['Клиентов',scope.length,''],['Ждём подпись',waiting,states[1]],['Расхождения',differences,states[2]],['Закрыто',done,states[3]]];
+  const tiles='<div class="va-stats">'+totalLine.map(([label,count,key])=>'<button type="button" data-do="drill" data-rep="'+h(managerName)+'" data-id="'+h(key)+'">'+label+'<strong>'+count+'</strong></button>').join('')+'</div>';
+
+  const groups=new Map();
+  for(const c of scope){
+    const rep=c.manager||'Не разобрано';
+    if(!groups.has(rep))groups.set(rep,[]);
+    groups.get(rep).push(c);
+  }
+  const drill=(rep,key,value)=>'<button type="button" class="va-number" data-do="drill" data-rep="'+h(rep)+'" data-id="'+h(key)+'">'+h(value)+'</button>';
+  function row(rep,rows,totals=false){
+    const count=k=>rows.filter(c=>c.progress===k).length;
+    const done=count(states[3]);
+    const deltas=rows.flatMap(c=>c.due.filter(x=>x.proof&&Number.isSafeInteger(x.difference)&&x.difference!==0));
+    const sum=deltas.reduce((n,x)=>n+BigInt(Math.abs(x.difference)),0n);
+    const amount=(sum/100n).toLocaleString('ru-RU')+','+String(sum%100n).padStart(2,'0');
+    return '<tr><th scope="row">'+(totals?'Итого':drill(rep,'',rep==='unassigned'?'Не разобрано':rep))+'</th><td>'+drill(rep,'',rows.length)+'</td>'+
+      [0,1,2,3].map(i=>'<td class="va-k'+i+'">'+drill(rep,states[i],count(states[i]))+'</td>').join('')+
+      '<td>'+drill(rep,'Не закрыто',rows.length-done)+'</td><td>'+drill(rep,'Просрочено',rows.filter(c=>c.late).length)+'</td>'+
+      '<td>'+amount+'</td><td>'+ (rows.length?Math.round(done/rows.length*100)+' %':'—')+'</td></tr>';
+  }
+  return tiles+'<section class="va-box"><div class="va-line"><h3>Сводка по менеджерам</h3>'+
+    (managerName?button('scope','Все менеджеры'):'')+button('summary-export','Скачать CSV')+'</div>'+
+    '<p>'+h(data.branch)+' · '+ranges()+'</p>'+
+    '<div class="va-grid"><table class="va-summary"><thead><tr><th>Менеджер</th><th>Клиентов</th><th>Нет акта 1С</th><th>Ждём подпись</th><th>Расхождения</th><th>Закрыто</th><th>Осталось</th><th>Просрочено</th><th>Расхождения, BYN</th><th>Охват</th></tr></thead><tbody>'+
+    [...groups].sort(([a],[b])=>a.localeCompare(b,'ru')).map(([name,ch])=>row(name==='Не разобрано'?'unassigned':name,ch)).join('')+
+    '</tbody><tfoot>'+row(managerName,scope,true)+'</tfoot></table></div>'+
+    '<small>Нажмите на число, чтобы открыть клиентов. По каждому клиенту учитывается последняя версия за нужный период. Сумма расхождений — по модулю, без взаимозачёта. Просрочка по плану может пересекаться с другими статусами.</small></section>'+
+    (admin&&data.queue.length?'<div class="va-box">'+button('tab','Проверить привязку · '+data.queue.length,'Проверить')+' <small>Документы филиала без подтверждённого клиента. Не включены в факт.</small></div>':'')+
+    (managerName?'<p>Личный план за месяц показан для всего филиала на вкладке «План / факт».</p>':'<div class="va-box"><h3>План и факт по сотрудникам</h3>'+plan().split('<form')[0]+'</div>');
+}
+function exportSummary(){
+  const table=wrap.querySelector('.va-summary');
+  if(!table||!allowed())return;
+  const quote=v=>'"'+(/^[=+@\-\s]/.test(v)?"'":"")+v.replaceAll('"','""')+'"';
+  const lines=Array.from(table.rows,r=>[data.branch,ranges(),...Array.from(r.cells,x=>x.textContent)]);
+  lines[0][0]='Филиал';lines[0][1]='Период';
+  const csv=lines.map(r=>r.map(quote).join(';')).join('\r\n');
+  save(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}),'Сводка_сверок_'+month.slice(0,7)+'.csv');
+}
+
 function plan(){
   const personal=data.staff.filter(a=>a.kind!=='dfs')
   const target=personal.reduce((s,p)=>s+(p.target||0),0)
@@ -210,7 +315,7 @@ function plan(){
   const row=a=>{
     const pct=a.target?Math.round(a.fact/a.target*100):0
     const late=assigned.filter(c=>c.employee===a.id&&c.late).length
-    return '<tr><td>'+people(a)+'</td><td>'+roles[a.kind]+'</td><td>'+a.assigned+'</td><td>'+a.fact+'</td><td>'+
+    return '<tr><td>'+people(a)+'</td><td>'+roles[a.kind]+'</td><td>'+(a.target??'—')+'</td><td>'+a.fact+'</td><td>'+
       (a.target?'<div class="va-dose"><progress aria-label="Выполнение плана" max="'+a.target+'" value="'+a.fact+'"></progress><b>'+pct+' %</b></div>':'—')+'</td><td class="'+(late?'va-hot':'')+'">'+late+'</td></tr>'
   }
   return (month<data.opening?'<p>Первый план · '+day(data.opening)+'</p>':'')+
@@ -241,7 +346,7 @@ function calendar(){
 
 
 function resultLine(x){
-  if((!x.proof||x.difference!==0))return '';
+  if(!x.proof)return '';
   const label=x.difference===0?'Совпадает':x.difference==null?'Проверить':'Расхождение';
   const info=x.recognition==='ocr'?'Распознано и проверено':x.recognition==='corrected'?'Исправлено вручную':'Проверено вручную';
   const rows=(x.previous||[]).map(old=>button('previous','Предыдущий скан · '+day(old.received)+' · '+money(old.difference),old.sha)).join('');
@@ -249,15 +354,33 @@ function resultLine(x){
     '<small>'+info+(x.page?' · стр. '+x.page:'')+(x.read!=null?' · На скане прочитано '+w.crmActScan.money(x.read):'')+'</small>'+rows;
 }
 function status(x){return (x.test?'Тест · ':'')+(x.version>1?'Архив':x.proof&&x.difference!==0?'Расхождение':x.proof?'Подписано':x.contact?'На подписи':'Получен')}
+function uploadCandidates(){
+  const target=wrap.querySelector('#vt-work');
+  const keys=cards.filter(inManager).flatMap(c=>c.real.filter(x=>!x.proof||x.difference!==0).map(x=>[c,x]));
+  target.innerHTML='<section class="va-box"><div class="va-line"><h3>Загрузить подписанный акт</h3>'+button('tab','Назад к списку','Контроль')+'</div>'+
+    '<p>Выберите оригинал 1С, затем добавьте фото или PDF. Если оригинал ещё не привязан, проверьте его поступление по УНП.</p>'+
+    '<input aria-label="Найти акт" type="search" placeholder="Название, код или УНП" id="va-pick-search"><div id="va-pick-results"></div></section>';
+  const input=target.querySelector('#va-pick-search');
+  const results=target.querySelector('#va-pick-results');
+  input.oninput=()=>{
+    const q=input.value.trim().toLowerCase();
+    const found=keys.filter(([c,x])=>[c.name,c.tax,c.code,x.name,x.tax,period(x)].join(' ').toLowerCase().includes(q));
+    results.innerHTML='<p>Доступно оригиналов: '+found.length+(found.length>25?' · Уточните поиск, показаны первые 25':'')+'</p>'+
+      found.slice(0,25).map(([c,x])=>'<button type="button" class="va-pick" data-do="pick-proof" data-card="'+h(c.id)+'" data-id="'+h(x.id)+'"><span><b>'+h(x.name)+'</b><small>УНП '+h(x.tax)+' · '+period(x)+'</small></span><b>'+money(x.balance)+' BYN</b></button>').join('');
+  };
+  input.oninput();input.focus();
+}
 function detail(c){
-  return button('back','← Рабочие клиенты')+'<h2>'+h(c.name)+'</h2><p>'+h(c.manager)+' · УНП '+h(c.tax||'—')+' · '+h(c.priority)+' · Последняя сверка '+day(c.last)+'</p>'+
-    (c.absent.length?'<p><b>'+h(c.progress)+'</b> · '+c.absent.map(([a,b])=>day(a)+' – '+day(b)).join(', ')+'</p>'+receipt()+openingNote():'')+
-    (c.employee?'<p>План · '+h(names(c.employee))+' до '+day(c.deadline)+'</p>':'')+
+  return button('back','← К списку актов')+'<h2>'+h(c.name)+'</h2><p>'+h(c.manager)+' · УНП '+h(c.tax||'—')+' · Последняя сверка '+day(c.last)+'</p>'+
+    '<section class="va-box va-next"><small>'+ranges()+'</small><h3>'+h(task(c))+'</h3><p>'+guidance(c)+'</p>'+
+    '<div class="va-line">'+(c.employee?'Ответственный · '+h(names(c.employee))+' до '+day(c.deadline):'Менеджер · '+h(c.manager||'Не назначен'))+'</div>'+
+    (c.absent.length&&office?button('waiting','Показать всех без акта'):'')+'</section>'+
     (data.role!=='om'?button('native','Клиент в CRM',c.id):'')+
-    c.all.map(x=>'<section class="va-box"><div class="va-line"><b>'+period(x)+'</b><b class="'+(x.proof?'ok':'')+'">'+status(x)+'</b>Версия '+(1+x.versions-x.version)+' из '+x.versions+'</div>'+
+    (c.all.length?'<h3>Акты и история подписания</h3>':'')+
+    [...c.due,...c.all.filter(x=>!c.due.includes(x))].map(x=>'<section class="va-box"><div class="va-line"><b>'+period(x)+'</b><b class="'+(x.proof&&x.difference===0?'ok':x.proof?'va-dispute':'')+'">'+status(x)+'</b>Версия '+(1+x.versions-x.version)+' из '+x.versions+'</div>'+
     '<small>'+h(x.name)+' · УНП '+h(x.tax)+' · Загружен '+day(x.loaded)+'</small><p>Дебет '+money(x.debit)+' · Кредит '+money(x.credit)+' · Сальдо '+money(x.balance)+' BYN</p>'+
-    '<div class="va-line">'+button('file','Акт 1С · '+String(x.original).toUpperCase(),x.id)+(navigator.share&&navigator.canShare?button('prepare-share','Поделиться',x.id):'')+button('history','Контакты',x.id)+
-    (x.proof?button('signed','Скачать подписанный',x.id,'primary')+(x.difference!==0&&x.version===1?button('record','Приложить исправленный',x.id):''):x.version===1?button('record','Связь и подпись',x.id,'primary'):'')+'</div>'+
+    '<div class="va-line">'+button('file','Скачать акт 1С · '+String(x.original).toUpperCase(),x.id)+(navigator.share&&navigator.canShare?button('prepare-share','Поделиться',x.id):'')+button('history','Контакты',x.id)+
+    (x.proof?button('signed','Скачать подписанный',x.id,'primary')+(x.difference!==0&&x.version===1?button('record','Приложить исправленный',x.id):''):x.version===1?button('record','Загрузить фото или скан',x.id,'primary'):'')+'</div>'+
     (x.contact?'<p>Связался '+h(x.performer)+' · '+day(x.contact)+' · '+h(x.channel)+'</p>':'')+
     resultLine(x)+(x.proof?'<p>Провёл лично · '+h(x.who)+' · Подписан '+day(x.signed)+' · Получен '+day(x.received)+'</p>':'')+
     '<div id="log-'+x.id+'"></div></section>').join('');
@@ -274,11 +397,13 @@ function contactForm(id){
     '<button name="mode" value="contact" formnovalidate>Записать контакт</button></div><h3>Подписанный акт</h3>'+
     '<div class="va-line"><label>Подписан <input required name="signed" type="date" max="'+today+'" min="'+(x.test?x.start:x.end)+'"></label>'+
     '<label>Получен <input required name="received" type="date" max="'+today+'" min="'+today.slice(0,8)+'01"></label>'+
-    '<input required name="scan" aria-label="Скан до 4 МБ" type="file" accept=".pdf,.png,.jpg,.jpeg"></div>'+
+    '<input required name="scan" aria-label="Фото или скан до 4 МБ" type="file" accept=".pdf,.png,.jpg,.jpeg"></div>'+
     w.crmActScan.fields(x)+
     '<p><label><input required type="checkbox" name="personal" value="yes"> Я лично провёл сверку и проверил подпись · '+h(data.name)+'</label></p>'+
     '<button name="mode" value="sign" class="primary">Сохранить подписанный акт</button></form>';
-  w.crmActScan.mount(wrap.querySelector('[data-proof="'+id+'"]'),x);
+  const form=wrap.querySelector('[data-proof="'+id+'"]');
+  w.crmActScan.mount(form,x);
+  form.scrollIntoView({block:'start',behavior:'instant'});
 }
 const bytes64=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
 function save(content,filename){
@@ -330,12 +455,12 @@ async function registry(excelOnly=false){
   if(!r.rows.length)return;
   const headers=['Филиал','Контрагент','УНП','С','По','МПП','Провёл лично','Канал','Контакт','Подписан','Получен','Подтверждён','Файл','SHA-256'];
   const sheet=w.ActRegistry.workbook(r,month,archive);
-  if(!allowed()||!target.isConnected||!wrap.open)return;
+  if(!allowed()||!target.isConnected||!onPage())return;
   if(excelOnly){save(sheet,'Реестр_'+month.slice(0,7)+'.xlsx');return}
   const csv=[headers], entries=[];
   const notice=d.createElement('p');target.append(notice);
   for(const x of r.rows){
-    if(!target.isConnected||!wrap.open||!allowed())return;
+    if(!target.isConnected||!onPage()||!allowed())return;
     notice.textContent='Подготовка '+(entries.length+1)+' из '+r.rows.length;
     const f=await file(x.id,true);
     const path=x.path;
@@ -346,7 +471,7 @@ async function registry(excelOnly=false){
   const csvField=v=>'"'+String(v??'').replace(/^\s*[=+@-]/,m=>"'"+m).replace(/"/g,'""')+'"';
   entries.push(['registry.xlsx',new Uint8Array(await sheet.arrayBuffer())]);
   entries.push(['registry.csv',new TextEncoder().encode('\ufeff'+csv.map(r=>r.map(csvField).join(';')).join('\r\n'))]);
-  if(allowed()&&target.isConnected&&wrap.open){
+  if(allowed()&&target.isConnected&&onPage()){
     save(archive(entries),'Сверки_'+month.slice(0,7)+'.zip');notice.textContent='Комплект сформирован';
   }
 }
@@ -364,7 +489,7 @@ async function submit(form,mode){
   else if(form.dataset.check){
     const x=data.queue[+form.dataset.check];
     await rpc('review',{sha:x.sha,...values});
-    tab='Клиенты';
+    tab='Контроль';
   }else if(form.dataset.proof){
     const id=form.dataset.proof;
     if(mode==='contact')await rpc('contact',{id,contact:values.contact,channel:values.channel});
@@ -393,8 +518,10 @@ wrap.addEventListener('input',e=>{
   }
 });
 wrap.addEventListener('change',e=>{
-  if(e.target.type==='month'&&e.target.value){
-    month=e.target.value+'-01';filters.day='';page=0;load(selected?.id);
+  if(e.target.id==='va-range'){
+    chosenRange=e.target.value;page=0;prepare();render();
+  }else if(e.target.type==='month'&&e.target.value){
+    chosenRange=false;month=e.target.value+'-01';filters.day='';page=0;load(selected?.id);
   }else if(e.target.id==='va-manager'){
     managerName=e.target.value;page=0;work();
   }else if(e.target.id==='va-person'||e.target.id==='va-status'){
@@ -402,26 +529,44 @@ wrap.addEventListener('change',e=>{
     page=0;list();
   }
 });
-wrap.addEventListener('close',()=>{if(!wrap.open){++seq;wrap.replaceChildren()}});
 wrap.addEventListener('click',e=>{
   const b=e.target.closest('button[data-do]');
   if(!b)return;
   const id=b.dataset.id,cmd=b.dataset.do;
-  if(cmd==='close'){wrap.close();return}
   run(async()=>{
     switch(cmd){
-      case 'opening':month=data.opening;page=0;filters.day='';return load(selected?.id);
+      case 'opening':chosenRange=false;month=data.opening;page=0;filters.day='';return load(selected?.id);
       case 'refresh':return load(selected?.id);
-      case 'help':return w.alert('В январе ожидается годовой акт за прошлый год. В апреле — за первый квартал. В марте, июне, сентябре и декабре проверяются первые два месяца квартала. План строится раз в месяц. В плане — клиенты, у которых была хотя бы одна продажа за всё время. Сначала ПДЗ, затем долг по последнему акту, наличные и остальные клиенты. Охват учитывает юрлицо один раз за квартал. Тестовые акты исключены. Фильтр продаж использует доступные отчёты 1С. Реестр ЦО содержит подписанные акты по дате получения.');
-      case 'tab':if(tab==='Контроль'&&states.includes(filters.status))filters.status='';tab=id;page=0;filters.day='';render();break;
-      case 'filter':filters.status=filters.status===id?'':id;if(tab!=='Контроль')tab='Клиенты';page=0;work();break;
-      case 'person':filters={text:'',employee:id,status:'',day:''};tab='Клиенты';page=0;work();break;
+      case 'summary-export':return exportSummary();
+      case 'upload':
+        if(single){await load();if(!allowed()||!onPage()||single)return}
+        selected=null;tab='Контроль';render();uploadCandidates();return;
+      case 'pick-proof':{
+        await load(b.dataset.card);
+        if(!onPage()||!allowed()||!selected?.real.some(x=>x.id===id&&(!x.proof||x.difference!==0)))return;
+        await asset('315-act-reading.js');
+        if(onPage()&&allowed()&&selected?.real.some(x=>x.id===id))contactForm(id);
+        return;
+      }
+      case 'scope':
+        managerName=id;reminders=null;page=0;filters={text:'',employee:'',day:'',status:''};work();break;
+      case 'drill':
+        managerName=b.dataset.rep;reminders=null;page=0;
+        filters={text:'',employee:'',day:'',status:id};tab='Контроль';render();break;
+      case 'help':help();break;
+      case 'waiting':
+        tab='Контроль';selected=null;managerName='';reminders=null;page=0;
+        filters={text:'',status:states[0],employee:'',day:''};if(single)return load();render();break;
+      case 'tab':
+        tab=id;page=0;reminders=null;filters={text:'',status:'',employee:'',day:''};render();break;
+      case 'filter':filters.status=filters.status===id?'':id;tab='Контроль';page=0;work();break;
+      case 'person':managerName='';reminders=null;filters={text:'',employee:id,status:'',day:''};tab='Контроль';page=0;render();break;
       case 'reset':managerName='';reminders=null;filters={text:'',status:'',employee:'',day:''};page=0;work();break;
       case 'prev':page--;list();break;
       case 'next':page++;list();break;
       case 'day':filters.day=filters.day===id?'':id;page=0;list();break;
       case 'card':return load(id);
-      case 'native':wrap.close();return w.openClient(id);
+      case 'native':return w.openClient(id);
       case 'back':selected=null;if(single)return load();render();break;
       case 'excel':return registry(true);
       case 'registry':return registry();
@@ -441,7 +586,7 @@ wrap.addEventListener('click',e=>{
         if(allowed())save(new Blob([f.bytes]),'Акт_'+id+'.'+f.ext);
         break;
       }
-      case 'record':await asset('315-act-reading.js');if(wrap.open&&allowed()&&docs.some(x=>x.id===id))contactForm(id);break;
+      case 'record':await asset('315-act-reading.js');if(onPage()&&allowed()&&docs.some(x=>x.id===id))contactForm(id);break;
       case 'history':{
         const {contacts}=await rpc('history',{id});
         wrap.querySelector('#log-'+id).innerHTML=contacts.map(c=>'<p>'+day(c.when)+' · '+h(c.method)+' · '+h(c.name)+'</p>').join('')||'<p>Связь пока не зафиксирована.</p>';

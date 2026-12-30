@@ -59,7 +59,7 @@ let core;
 async function engine(){
   if(!w.Tesseract)await (core ||= new Promise((ok,no)=>{
     const script=document.createElement('script');
-    script.src=base+'tesseract.min.js';script.onload=ok;script.onerror=no;
+    script.src=base+'tesseract.min.js';script.onload=ok;script.onerror=()=>{core=null;no(Error("OCR_ASSET"))};
     document.head.append(script);
   }));
   const worker=await w.Tesseract.createWorker('rus',1,{
@@ -69,49 +69,55 @@ async function engine(){
   await worker.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
   return worker;
 }
+function side(n){
+  return n>0?'Клиент должен нам':n<0?'Мы должны клиенту':'Нет долга';
+}
+function balanceCell(label,n,cls){
+  return '<div class="'+cls+'"><small>'+label+'</small><b>'+(n===null?'—':money(n))+'</b><small>'+(n===null?'':side(n))+'</small></div>';
+}
 function fields(doc){
-  return '<section class="va-check"><b>Проверка сальдо · '+money(doc.balance)+' по 1С</b>'+
-   '<p data-note>Добавьте скан PDF или фото JPEG / PNG. Сверяем строку «Сальдо конечное».</p>'+
+  return '<section class="va-check"><b>Сверка с 1С по фото или скану</b>'+
+   '<p data-note role="status">Добавьте JPG, PNG или PDF до 4 МБ. На снимке должна быть видна вся строка «Сальдо конечное» со всеми четырьмя колонками.</p>'+
    '<div class="va-line"><button type="button" data-rotate hidden>Повернуть ↻</button>'+
    '<label hidden data-pages>Страница <select name="sheet"></select></label></div>'+
-   '<div class="va-image"></div><div class="va-line">'+
-   '<label>По данным клиента <input type="text" inputmode="decimal" name="total" placeholder="0,00" required maxlength="22"></label>'+
-   '<select name="direction" aria-label="Кто должен" required><option value="">Направление долга</option><option value="1">Клиент должен нам</option><option value="-1">Мы должны клиенту</option><option value="0">Нет долга</option></select></div>'+
-   '<output aria-live="polite"></output><p><label><input required name="verified" type="checkbox" value="yes"> Сверил сумму, сторону долга, период и контрагента по скану</label></p></section>';
+   '<div class="va-image"></div><div class="va-auto">'+balanceCell('Сальдо 1С',doc.balance,'')+
+   '<div data-client-value><small>По данным клиента</small><b>—</b></div><div><small>Разница</small><output aria-live="polite">—</output></div></div>'+
+   '<p><label><input required disabled name="verified" type="checkbox" value="yes"> Проверил контрагента, УНП, период и подпись на документе</label></p></section>';
 }
 const active=new WeakMap();
-function amount(form){
-  const {total,direction}=form.elements;
-  const n=minor(total.value);
-  if(n===null||n<0||!direction.value||(n===0)!==(direction.value==='0'))return null;
-  return n*Number(direction.value);
+function readable(st,form){
+  return !!st?.ready && st.file===form.elements.scan.files[0] &&
+    Number.isSafeInteger(st.reading) && st.confidence>=65 && st.confidence<=100;
 }
 function payload(form){
-  const st=active.get(form), n=amount(form);
-  if(!st?.ready || st.file!==form.elements.scan.files[0] || n===null || !form.elements.verified.checked)throw Error('ACT_READING');
-  return {balance:String(n),page:st.page,reading:st.reading,confidence:st.confidence,
-    recognition:st.reading===null?'manual':st.reading===n&&st.confidence>=65?'ocr':'corrected'};
+  const st=active.get(form);
+  if(!readable(st,form)||!form.elements.verified.checked)throw Error('ACT_READING');
+  return {balance:String(st.reading),page:st.page,reading:st.reading,confidence:st.confidence,recognition:'ocr'};
 }
 function mount(form,doc){
-  const {scan,total,direction,verified,sheet}=form.elements;
+  const {scan,verified,sheet}=form.elements;
   const note=form.querySelector('[data-note]'),area=form.querySelector('.va-image'),turn=form.querySelector('[data-rotate]');
   const send=form.querySelector('button[value="sign"]'),out=form.querySelector('output');
+  const customer=form.querySelector('[data-client-value]');
   let session;
   const valid=st=>active.get(form)===st && form.isConnected;
   function refresh(){
     verified.checked=false;
-    const n=amount(form);
-    const delta=n===null?null:n-doc.balance;
-    out.className=delta===0?'ok':delta!==null?'warn':'';
-    out.textContent=delta===null?'Укажите сумму и направление по данным клиента.':delta===0?'Суммы совпадают · разница 0,00 BYN':
-     'Расхождение · '+money(delta)+' (клиент минус 1С). Акт останется открытым.';
-    send.textContent=delta?'Сохранить с расхождением':'Сохранить подписанный акт';
-    send.disabled=!session?.ready||delta===null;
+    const ok=readable(session,form);
+    const n=ok?session.reading:null;
+    const delta=ok?n-doc.balance:null;
+    customer.innerHTML=balanceCell('По данным клиента',n,'');
+    verified.disabled=!ok;
+    out.className=!ok?'':delta===0?'ok':'warn';
+    out.textContent=!ok?'—':delta===0?'0,00 BYN · совпадает':money(delta)+' · расхождение';
+    send.textContent=ok&&delta!==0?'Сохранить с расхождением':'Сохранить подписанный акт';
+    send.disabled=!ok;
   }
   function reset(){
-    total.value=direction.value='';verified.checked=false;out.textContent='';send.disabled=true;
-    area.replaceChildren();turn.hidden=true;
+    refresh();area.replaceChildren();turn.hidden=true;sheet.parentElement.hidden=true;
+    note.textContent='Выберите фото или PDF с конечным сальдо.';
   }
+
   async function read(file,page,rotation){
     const previous=session;
     const st={file,page,rotation,reading:null,confidence:null,ready:false};
@@ -148,24 +154,40 @@ function mount(form,doc){
         st.worker=worker;
         const {data}=await worker.recognize(image,{}, {text:true,blocks:true});
         const lines=(data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines));
-        const hits=lines.map(l=>({...extract(l.text),score:Math.min(l.confidence,...l.words.slice(-2).filter(v=>/\d/.test(v.text)).map(v=>v.confidence))})).filter(x=>x.value!==undefined);
+        const hits=lines.map(l=>({...extract(l.text),bbox:l.bbox,score:Math.min(l.confidence,...l.words.slice(-2).filter(v=>/\d/.test(v.text)).map(v=>v.confidence))})).filter(x=>x.value!==undefined);
         if(hits.length!==1)return;
         const hit=hits[0];
-        st.reading=hit.value;
+        st.reading=hit.value;st.line=hit.bbox;
         st.confidence=Math.max(0,Math.min(100,Math.floor(hit.score||0)));
-        if(hit.ours!==doc.balance||hit.value===0 && hit.ours===0)st.confidence=0;
+        if(hit.ours!==doc.balance||!Number.isSafeInteger(hit.value-doc.balance))st.confidence=0;
       };
       await Promise.race([recognize(),timeout]);
       if(!valid(st))return;
       if(st.reading!==null&&st.confidence>=65){
-        total.value=(Math.abs(st.reading)/100).toFixed(2).replace('.',',');
-        direction.value=String(Math.sign(st.reading));
-        note.textContent='Прочитано с фото или скана: '+money(st.reading)+'. Сверьте с оригиналом ниже.';
-      }else note.textContent='Требуется проверка. Укажите конечное сальдо со стороны клиента вручную или выберите другую страницу.';
-      st.ready=true;refresh();
+        note.textContent='Сальдо распознано на устройстве. Проверьте выделенную строку и подпись.';
+        st.ready=true;
+        const box=st.line;
+        if(box){
+          const frame=document.createElement('div');
+          frame.className='va-marked';
+          area.replaceChildren(frame);
+          frame.appendChild(image);
+          const mark=document.createElement('div');
+          mark.className='va-hit';
+          mark.style.top=Math.max(0,box.y0-5)*100/image.height+'%';
+          mark.style.height=(box.y1-box.y0+10)*100/image.height+'%';
+          frame.append(mark);
+          area.scrollTop=area.scrollHeight*box.y0/image.height-area.clientHeight/2;
+        }
+      }else {
+        note.textContent='Не удалось однозначно сверить конечное сальдо. Выберите страницу с итогом, поверните снимок или загрузите более чёткое фото. Акт не засчитан.';
+      }
+      refresh();
     }catch{
       if(!valid(st))return;
-      st.ready=true;note.textContent='Сумма не прочитана. Проверьте вложение и внесите сальдо вручную.';refresh();
+      st.ready=false;
+      note.textContent='Не удалось прочитать документ. Проверьте формат и качество снимка или повторите загрузку. Акт не засчитан.';
+      refresh();
     }finally{
       st.finished=true;clearTimeout(st.timer);st.worker?.terminate();pdf?.destroy();
     }
@@ -173,10 +195,14 @@ function mount(form,doc){
   scan.onchange=()=>read(scan.files[0],1,0);
   sheet.onchange=()=>read(scan.files[0],+sheet.value,0);
   turn.onclick=()=>read(scan.files[0],session.page,(session.rotation+1)%4);
-  total.oninput=()=>{if(minor(total.value)===0)direction.value='0';refresh()};
-  direction.onchange=refresh;
   send.disabled=true;
-  form.closest('dialog').addEventListener('close',()=>{active.delete(form);session?.worker?.terminate()},{once:true});
+  const cleanup=()=>{active.delete(form);session?.worker?.terminate();clearTimeout(session?.timer)};
+  const observer=new MutationObserver(()=>{
+    if(!form.isConnected){cleanup();observer.disconnect()}
+  });
+  observer.observe(form.closest('#vt-recon,dialog')||form.parentElement,{childList:true,subtree:true});
+  form.closest('dialog')?.addEventListener('close',()=>{cleanup();observer.disconnect()},{once:true});
+
 }
 w.crmActScan={fields,mount,payload,money,extract};
 })(window);

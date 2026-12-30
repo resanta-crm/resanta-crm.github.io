@@ -4,11 +4,14 @@
   const sidebar = app?.querySelector('.layout > .sidebar');
   if (!sidebar) return;
   const groups = [
+    { label: 'Разделы продаж', sections: [
+      ['sales', 'Продажи'],
+      ['acts', 'Акты сверки'],
+    ] },
     { label: 'Разделы клиентов', sections: [
       ['clients', 'Клиенты'],
       ['lpr-birthdays', 'ЛПР и дни рождения'],
       ['networks', 'Сети'],
-      ['acts', 'Акты сверки'],
     ] },
     { label: 'Разделы рабочего дня', sections: [
       ['connect', 'Чаты'],

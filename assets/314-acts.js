@@ -6,7 +6,7 @@ function asset(file){
   if(!assets.has(file)){
     const style=file.endsWith('.css');
     const el=d.createElement(style?'link':'script');
-    const url=new URL(file+'?v=vt-control3',base).href;
+    const url=new URL(file+'?v=vt-sales6',base).href;
     if(style){el.rel='stylesheet';el.href=url}else el.src=url;
     assets.set(file,new Promise((resolve,reject)=>{
       el.onload=resolve;
@@ -46,7 +46,10 @@ async function start(id,ids,rep=''){
   const ticket=epoch;
   try{
     await Promise.all([asset('314-acts.css'),asset('317-acts-panel.js')]);
-    if(ticket===epoch && allowed())return w.vtPanel.open(id,ids,rep);
+    if(ticket!==epoch || !allowed())return;
+    if(id && d.getElementById('modal-client')?.classList.contains('open'))w.closeModal?.('modal-client');
+    w.goPage('acts','Акты сверки');
+    if(d.getElementById('app')?.dataset.activePage==='acts')return w.vtPanel.open(id,ids,rep);
   }catch(e){if(ticket===epoch)w.alert('Не удалось открыть акты сверки. Повторите попытку.')}
 }
 nav.onclick=()=>start(null,null,d.getElementById('app')?.dataset.activePage==='clients'?manager():'');
@@ -59,9 +62,8 @@ async function auth(){
   try{
     const a=await rpc('access');
     if(a?.id!==id||actor()!==id||ticket!==epoch)return;
-    const clients=d.getElementById('nav-clients');
-    const networks=d.getElementById('nav-networks');
-    (networks?.parentNode===clients?.parentNode ? networks : clients)?.after(nav);
+    const sales=d.getElementById('nav-sales');
+    (sales||d.getElementById('nav-clients'))?.after(nav);
   }catch(e){
     if(ticket===epoch && /network|fetch|timeout/i.test(e.message))owner='';
   }
@@ -86,7 +88,7 @@ if(typeof original==='function')w.openClient=async function(id){
       d.getElementById('vt-card')?.remove();
       const b=d.createElement('button');
       b.id='vt-card';b.className='btn-secondary';b.type='button';b.textContent='Акты сверки';
-      b.onclick=()=>start(id);head.after(b);
+      b.onclick=()=>{w.closeModal?.('modal-client');start(id)};head.after(b);
     }
   }
   return result;
