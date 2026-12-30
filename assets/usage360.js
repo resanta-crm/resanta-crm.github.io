@@ -171,7 +171,7 @@
     }
     frame.contentWindow.postMessage('crm-usage-init',new URL(frame.src).origin,[bus.port2])
    })
-   frame.src=new URL('index.html',baseURL).href
+   frame.src=new URL('index.html?compact=20261230-1',baseURL).href
    dialog.append(frame)
    document.body.append(dialog)
    try{dialog.showModal();frame.focus()}catch{close()}

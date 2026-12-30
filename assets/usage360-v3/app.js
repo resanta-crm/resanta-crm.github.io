@@ -469,7 +469,6 @@ $('out').onclick=e=>{
  if(b.dataset.month){$('period').value=b.dataset.month;render()}
 }
 $('close').onclick=()=>$('detail').close()
-$('method').onclick=method
 function tab(id){
  for(const [k,v] of [['monthly','monthly'],['clock','times'],['week','weekly'],['journal','archive']]){
    $(v).hidden=id!==k
@@ -554,8 +553,7 @@ function monthlyView(payload){
   const intro=month<firstDay.slice(0,7)?'За этот месяц нет замеров времени. Сбор начался '+dateLabel(start)+'. Действия за месяц доступны во вкладке «Журнал операций».':
    'Замеры с '+dateLabel(from)+(from===start?' в '+local(payload.since).slice(11,16):'')+' по '+dateLabel(to)+'. «Всего» учитывает активное время во всей CRM, включая разделы за пределами таблицы.'
   host.innerHTML='<div class="filters"><label>Месяц<select id="mxMonth">'+opts(periods,month)+'</select></label><label>Филиал<select id="mxBranch">'+opts([['','Все филиалы'],...branches.map(b=>[b,b])],branch)+'</select></label><label>Раздел<select id="mxSection">'+opts([['','Все разделы'],...keys.map(k=>[k,label(k)])],chosen)+'</select></label><button id="mxReset">Сбросить</button></div>'+
-  '<div class="mxnote">'+intro+'</div><div class="mxwrap"><table><thead><tr>'+['name','total',...columns].map(header).join('')+'</tr></thead><tbody><tr class="mxsum"><th>С замерами · '+measured.length+' из '+roster.length+'</th>'+['total',...columns].map(k=>'<td>'+metric(k)+'</td>').join('')+'</tr>'+roster.map(row).join('')+'</tbody></table></div>'+
-  '<p class="mxhint">Нажмите на время, чтобы увидеть дни. Нажмите на заголовок для сортировки. Прокрутите вправо для остальных разделов.</p><p class="mxhint">— Нет активных секунд в разделе по полученным замерам.　· Нет данных сотрудника.　н/д Нет отдельного замера ABC. С 30.12.2026 обновлённая CRM учитывает ABC отдельно. Ранее он входил в аналитику.</p>'
+  '<div class="mxnote">'+intro+'</div><div class="mxwrap"><table><thead><tr>'+['name','total',...columns].map(header).join('')+'</tr></thead><tbody><tr class="mxsum"><th>С замерами · '+measured.length+' из '+roster.length+'</th>'+['total',...columns].map(k=>'<td>'+metric(k)+'</td>').join('')+'</tr>'+roster.map(row).join('')+'</tbody></table></div>'
   $('mxMonth').onchange=e=>{month=e.target.value;render()}
   $('mxBranch').onchange=e=>{branch=e.target.value;render()}
   $('mxSection').onchange=e=>{chosen=e.target.value;col=chosen===''?'total':Number(chosen);descending=true;render()}
@@ -586,7 +584,6 @@ function init(payload){
  data=payload.people
  const clock=new Date(Date.parse(payload.at)+10800000).toISOString()
  asOf=clock.slice(0,10).split('-').reverse().join('.')+' '+clock.slice(11,16)
- $('asof').textContent='Беларусь · '+asOf
  latest=Math.max(...data.map(x=>x.month))
  for(let i=6;i<=latest;i++){
    const v=new Date(Date.UTC(2026,i-1,1)).toLocaleDateString('ru-RU',{month:'long'})
