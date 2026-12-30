@@ -23,7 +23,7 @@ function harness(role='boss',extra={}){
     .map(row=>({...row,task:data.tasks.find(task=>task.id===row.task_id)})):rows;
    return Promise.resolve({data:selected.slice(offset,end+1),error:null}).then(resolve);
   }};return b;},async rpc(name,args){calls.push({name,args});
-  if(name==='crm_task_workspace_snapshot_v1'){
+  if(name==='crm_task_workspace_snapshot_v1'||name==='crm_task_overdue_workspace_v1'){
    await Promise.resolve();
    const managers=(data.users||[]).map(row=>row.name).filter(name=>role==='boss'||name==='Руднев');
    const weekEnd=args.p_week?new Date(Date.parse(args.p_week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10):null;
@@ -37,7 +37,7 @@ function harness(role='boss',extra={}){
    const taskIds=new Set(tasks.map(t=>t.id));
    const assignments=data.crm_task_assignments_v5.filter(a=>taskIds.has(a.task_id));
    const contracts=data.crm_task_contracts_v4.filter(c=>taskIds.has(c.task_id));
-   return {data:{version:'tasks.workspace.snapshot.1',managers,tasks,assignments,contracts},error:null};
+   return {data:{version:'tasks.workspace.snapshot.1',managers,tasks,assignments,contracts,clients:data.clients||[],shelf_plans:data.crm_shelf_plans_v4||[]},error:null};
   }
   return {data:name==='crm_task_route_coverage_v1'?(data.route_plans||[]).filter(r=>r.manager_name===args.p_manager&&!r.removed&&!r.is_network_point&&r.visit_date>=args.p_week&&r.visit_date<=new Date(Date.parse(args.p_week+'T12:00:00Z')+6*86400000).toISOString().slice(0,10)).flatMap(r=>[...new Set([r.client_id,...(r.linked_client_ids||[])].filter(Boolean))].map(client_id=>{const a=(data.crm_task_assignments_v5||[]).find(x=>x.route_id===r.id&&x.client_id===client_id&&!x.cancelled);return {route_id:r.id,client_id,legal_key:'client:'+client_id,existing:a?{reason:'route_assignment',task_id:a.task_id,route_id:r.id,route_day:r.visit_date}:null,draft_ref:null}})):name==='crm_tasks_feed_status_v4'?{report_day:'2026-11-15',source_message_at:'2026-11-15T11:51:06Z',row_count:0}:{saved:true},error:null}},functions:{async invoke(name,args){calls.push({name,args});return {data:{items:[{sku:'75/6/1',product:'Шлифмашина',shelf_qty:2,reserve_qty:null}],answer:'Подтверждено 1 из 2; осталось отгрузить 1.'},error:null}}}};
  const store=new Map();const storage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
@@ -943,4 +943,17 @@ test('overdue rows and details present the decision supported by the current tas
  assert.match(detail,/Дата в карточке 01\.11\.2026/);
  assert.match(detail,/Ответственный · Руднев.*Директору.*отказ по всем позициям/);
  assert.ok(h.data.tasks.every(t=>!t.done));
+});
+
+test('opening the overdue badge reads only the scoped queue and history still reads every date',async()=>{
+ const h=harness();await h.settle();
+ const from=h.db.from,reads=[];
+ h.db.from=name=>{reads.push(name);return from(name);};
+ h.data.tasks.push({id:'old',manager_name:'Руднев',due_date:'2026-07-14',title:'Сохранённая задача',done:false});
+ h.api.openOverdue();await h.settle();
+ assert.equal(h.document.querySelector('.tr-client-panel h3').textContent,'Просрочены · 1');
+ assert.ok(h.calls.some(c=>c.name==='crm_task_overdue_workspace_v1'));
+ assert.ok(!reads.includes('tasks'));
+ await h.click('view','history');await h.settle();
+ assert.ok(reads.includes('tasks'));
 });
