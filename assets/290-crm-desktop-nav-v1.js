@@ -8,7 +8,7 @@
   ['Главная',['dashboard','alerts','support']],
   ['Продажи',['vip','sales','falling','abc','triovist','managers','negotiations']],
   ['Клиенты',['clients','acts','lpr-birthdays','lpr','networks','client360']],
-  ['Рабочий день',['connect','meeting-planner','tasks','visits','my-routes','route','workday','control','gps-control','routes-boss','my-run']],
+  ['Рабочий день',['connect','meeting-planner','tasks','visits','my-routes','route','workday','control','gps-control','usage360','routes-boss','my-run']],
   ['Товары',['markdown','warehouse-control','receiving','orders','inventory','picking','warehouse-vitebsk360']],
   ['Продвижение',['promotions','stands','vip-actions']],
   ['Деньги',['budgets','debt','payments','payment-registry']],

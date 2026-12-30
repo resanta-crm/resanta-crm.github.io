@@ -119,15 +119,20 @@
    dialog.remove()
   }
  }
+ function removeEntries(){
+  byId('nav-usage360')?.remove()
+  byId('crm-usage-open')?.remove()
+  document.querySelectorAll('[data-source="usage360"]').forEach(node=>node.remove())
+ }
  function clear(){
   generation++;close()
-  byId('crm-usage-open')?.remove()
+  removeEntries()
   allowed=ready=front=false
   user='';last=signal=stamp=retry=0;prevPage=''
   queue=[];pending=[]
  }
  function open(){
-   if(!allowed||!user||actor()!==user||activeReport||page()!=='control')return
+   if(!allowed||!user||actor()!==user||activeReport)return
    sample(1)
    const dialog=document.createElement('dialog')
    dialog.id='crm-usage-dialog'
@@ -137,11 +142,11 @@
    frame.title='Личная аналитика CRM'
    frame.referrerPolicy='no-referrer'
    frame.style.cssText='display:block;width:100%;height:100%;border:0'
-   const ctx={frame,dialog,key:user,channel:null}
+   const ctx={frame,dialog,originPage:page(),key:user,channel:null}
    activeReport=ctx
    dialog.oncancel=e=>{e.preventDefault();close()}
    dialog.addEventListener('close',()=>{if(activeReport===ctx)close()})
-   const valid=()=>activeReport===ctx&&actor()===ctx.key&&user===ctx.key&&allowed&&page()==='control'&&hasFocus()
+   const valid=()=>activeReport===ctx&&actor()===ctx.key&&user===ctx.key&&allowed&&page()===ctx.originPage&&hasFocus()
    frame.addEventListener('load',()=>{
     if(!valid()||frame.contentWindow.location.href!==frame.src){close();return}
     ctx.channel?.close()
@@ -153,7 +158,7 @@
       if(cmd==='close'||!valid()){close();return}
       if(cmd==='activity'){sample(1);return}
       if(cmd==='check'){
-        try{const r=await db.rpc('crm_usage360_status_v1');if(!r.data?.personal||r.error)close()}catch{close()}
+        try{const r=await db.rpc('crm_usage360_status_v1');if(!r.data?.personal||r.error){allowed=false;close();removeEntries()}}catch{close()}
       }
       if(cmd!=='read'||reading)return
       reading=true
@@ -171,8 +176,19 @@
    document.body.append(dialog)
    try{dialog.showModal();frame.focus()}catch{close()}
  }
- const baseURL=new URL('./usage360-v1/',document.currentScript.src)
+ const baseURL=new URL('./usage360-v2/',document.currentScript.src)
  function accessButton(){
+  if(!allowed||!user||user!==actor())return
+  const anchor=byId('nav-gps-control')||byId('nav-tasks')
+  if(anchor&&!byId('nav-usage360')){
+    const item=document.createElement('button')
+    item.id='nav-usage360'
+    item.type='button'
+    item.className='nav-item'
+    item.textContent='Активность CRM'
+    item.onclick=e=>{e.stopPropagation();open()}
+    anchor.after(item)
+  }
   const place=byId('page-control')
   if(!place||!allowed||user!==actor()||byId('crm-usage-open'))return
   const b=document.createElement('button')
@@ -197,15 +213,15 @@
     clockOffset=r.data.t-epoch()
     ready=true
     allowed=r.data.personal===true
-    if(!allowed){close();byId('crm-usage-open')?.remove()}
+    if(!allowed){close();removeEntries()}
     nextCheck=epoch()+900
     platform=platformId()
-   }catch{if(gen===generation){close();allowed=false;byId('crm-usage-open')?.remove()}}
+   }catch{if(gen===generation){close();allowed=false;removeEntries()}}
    finally{checking=0}
   }
   if(!ready)return
-  if(activeReport&&page()!=='control')close()
-  if(allowed&&page()==='control')accessButton()
+  if(activeReport&&page()!==activeReport.originPage)close()
+  if(allowed)accessButton()
   sample(0)
  }
  function input(e){
@@ -221,8 +237,8 @@
  if(typeof MutationObserver!=='undefined'){
   const ob=new MutationObserver(()=>{
    if(ready)sample(0)
-   if(allowed&&page()==='control')accessButton()
-   if(activeReport&&page()!=='control')close()
+   if(allowed)accessButton()
+   if(activeReport&&page()!==activeReport.originPage)close()
   })
   document.querySelectorAll('.page').forEach(p=>ob.observe(p,{attributes:true,attributeFilter:['class']}))
  }
