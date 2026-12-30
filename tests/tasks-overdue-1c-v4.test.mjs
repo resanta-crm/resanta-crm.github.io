@@ -130,6 +130,7 @@ test('the compact snapshot keeps exact chat deadlines and director evidence stay
     done boolean,review_status text,closed_by text,fact_result text,done_comment text,source text,auto_generated boolean,
     visit_id uuid,text text,ai_selection_context jsonb);
    create table public.clients(id uuid primary key,is_archived boolean);
+   create table public.crm_shelf_plans_v4(task_id uuid);
    create table public.crm_task_assignments_v5(task_id uuid,kind text,route_id uuid,week_start date,route_day date,cancelled boolean,completed_at timestamptz);
    create table public.crm_task_contracts_v4(task_id uuid,route_id uuid,week_start date,route_day date,state text,check_issue text,control_at timestamptz,progress_pct numeric,legal_key text);
    create table public.route_plans(id uuid,manager_name text,removed boolean,linked_visit_id text);
@@ -164,11 +165,17 @@ test('the compact snapshot keeps exact chat deadlines and director evidence stay
   `);
   await db.exec(await readMigration('_task_overdue_director_guidance.sql'));
   await db.exec(await readMigration('_task_director_facts_rls_search_path.sql'));
+  await db.exec(await readMigration('_task_overdue_workspace.sql'));
   await db.exec("begin; set local role authenticated; set local fixture.actor='1'");
   const query=async sql=>(await db.query(sql)).rows;
   const snapshot=async()=>(await query("select public.crm_task_workspace_snapshot_v1(null,true)->'tasks' rows"))[0].rows;
   const id=n=>n.toString().padStart(32,'0').replace(/^(........)(....)(....)(....)(............)$/,'$1-$2-$3-$4-$5');
+  const queue=async()=>(await query('select public.crm_task_overdue_workspace_v1() q'))[0].q;
   const bossRows=await snapshot();
+  const fullQueue=await queue();
+  assert.deepEqual(fullQueue.tasks.map(t=>t.id).sort(),bossRows.map(t=>t.id).sort());
+  assert.deepEqual(fullQueue.clients.map(c=>c.id),[id(90)]);
+  assert.deepEqual(fullQueue.contracts.map(c=>c.task_id),[id(3)]);
   assert.deepEqual(bossRows.map(t=>t.id).sort(),[1,2,3,4].map(id));
   for(const t of bossRows.filter(t=>t.source==='context_assignment'))assert.deepEqual(Object.keys(t.ai_selection_context),['due_at']);
   assert.ok(bossRows.find(t=>t.id===id(1)).ai_selection_context.due_at);
@@ -176,6 +183,7 @@ test('the compact snapshot keeps exact chat deadlines and director evidence stay
   assert.deepEqual(await query(facts),[{task_id:id(3),correct_visit:true,route_removed:true,absent_route:true,new_plan:true,all_refused:true,sent_to_1c:false}]);
   await db.exec("set local fixture.actor='2'");
   assert.deepEqual((await snapshot()).map(t=>t.id).sort(),[1,2,3].map(id));
+  assert.deepEqual((await queue()).tasks.map(t=>t.id).sort(),[1,2,3].map(id));
   await assert.rejects(query(facts),e=>e.code==='42501');
   await db.exec("rollback; begin; set local role authenticated; set local fixture.actor='5'");
   await assert.rejects(snapshot(),e=>e.code==='42501');
