@@ -9,6 +9,16 @@ import re, os, socket
 from pdz_vit_xlsx import sheet
 
 def h(s):return sha256(s.strip().lower().encode()).hexdigest()
+def organization_key(value):
+    # 1C embeds the company in a trading point description. Keep the exact key for totals.
+    match = re.fullmatch(r'ТТ,\s*([^,]+),\s*Беларусь,\s*[^\r\n]+', value.strip(), re.I)
+    if not match:
+        return None
+    org = match.group(1).strip()
+    if not re.search(r' (?:ООО|ОАО|ЗАО|ОДО|ИООО|СООО|ЧТПУП|ЧТУП|ЧУП|УП|ЧПУП|ЧПТУП)$', org, re.I):
+        return None
+    return h(org)[:24]
+
 def day(s):return datetime.strptime(s,'%d.%m.%Y').date()
 def cents(s):
     v=Decimal(s or '0')*100
@@ -71,7 +81,7 @@ def parse(file,expect,refs):
         valid=True
         if not re.fullmatch(r'[0-9A-Za-zА-Яа-я-]+',number.split()[-1]) or stamp.date()>expect or due<stamp.date():raise ValueError('document')
         doc=h(number+'|'+stamp.isoformat())[:32]
-        lines.append(dict(doc=doc,number=h(number)[:26],code=number.split()[-1],issued=stamp.date().isoformat(),label=name,manager=mgr,
+        lines.append(dict(doc=doc,number=h(number)[:26],code=number.split()[-1],issued=stamp.date().isoformat(),label=name,org_key=organization_key(client),manager=mgr,
             eligible=valid and timing,due=due.isoformat(),balance=bal,delta=delta))
     for k,i in [('Q',0),('S',1)]:
         if sum(g[i] for g in groups)!=cents(rows[-1].get(k)) or any(g[i]!=g[i+2] for g in groups):raise ValueError('group totals '+k)
