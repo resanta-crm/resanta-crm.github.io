@@ -6,7 +6,7 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#185FA5">
+<meta name="theme-color" content="#17634C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="mobile-web-app-capable" content="yes">
@@ -168,9 +168,9 @@ const APP_VERSION = '2026-11-13-lera-approved-rollout-v4-lpr-birthdays-20261114-
 <script defer src="./assets/crm-vip-assortment.js?v=20261215-2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--a:#185FA5;--ab:#E6F1FB;--at:#0C447C;--g:#27500A;--gb:#EAF3DE;--am:#854F0B;--amb:#FAEEDA;--r:#A32D2D;--rb:#FCEBEB;--border:#E5E7EB;--bg:#F9FAFB;--card:#fff;--text:#111827;--sub:#6B7280}
+:root{--a:#17634C;--ab:#DFF1E4;--at:#173C33;--g:#27500A;--gb:#EAF3DE;--am:#854F0B;--amb:#FAEEDA;--r:#A32D2D;--rb:#FCEBEB;--border:#D7E5DC;--bg:#F1F7F1;--card:#fff;--text:#173C33;--sub:#52665F}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
-.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#0C447C 0%,#185FA5 100%)}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#173C33 0%,#17634C 100%)}
 .login-box{background:#fff;border-radius:16px;padding:40px;width:100%;max-width:400px;box-shadow:0 20px 60px rgba(0,0,0,.2)}
 .login-logo{text-align:center;margin-bottom:24px}
 .login-logo h1{font-size:24px;font-weight:700;color:var(--a)}
@@ -180,7 +180,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;backgrou
 .field input{width:100%;padding:11px 14px;border:1.5px solid var(--border);border-radius:10px;font-size:14px;color:var(--text);background:#fff;transition:border-color .15s}
 .field input:focus{outline:none;border-color:var(--a)}
 .btn-login{width:100%;padding:13px;background:var(--a);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;margin-top:8px}
-.btn-login:hover{background:#0C447C}
+.btn-login:hover{background:#173C33}
 .btn-login:disabled{opacity:0.6;cursor:not-allowed}
 .login-error{background:var(--rb);color:var(--r);padding:10px 14px;border-radius:8px;font-size:13px;margin-top:12px;display:none}
 .login-info{background:var(--ab);color:var(--at);padding:10px 14px;border-radius:8px;font-size:13px;margin-top:12px;display:none}
@@ -368,7 +368,7 @@ html.native-app .main{padding-left:max(12px,var(--safe-left));padding-right:max(
 html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:max(20px,var(--safe-right));padding-bottom:max(20px,var(--safe-bottom));padding-left:max(20px,var(--safe-left))}
 .mobile-net-banner,.crm-update-banner{display:none;position:fixed;left:12px;right:12px;z-index:10000;padding:10px 12px;border-radius:10px;color:#fff;font-size:12px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.2);text-align:center}
 .mobile-net-banner{top:calc(8px + var(--safe-top));background:#92400E}.mobile-net-banner.show{display:block}
-.crm-update-banner{top:calc(8px + var(--safe-top));background:#185FA5}.crm-update-banner.show{display:block}
+.crm-update-banner{top:calc(8px + var(--safe-top));background:#17634C}.crm-update-banner.show{display:block}
 @media(max-width:768px){.bottom-nav{scrollbar-width:none}.bottom-nav::-webkit-scrollbar{display:none}.bn-item{flex:0 0 68px;min-width:68px}}
 
 </style>
@@ -435,6 +435,20 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <link rel="stylesheet" href="./assets/151-resanta-connect-v1.css?v=3&connectRelease=20261114-v2&connectUi=20261125-2&chatUi=20261228">
 <link rel="stylesheet" href="./assets/154-resanta-connect-video-v1.css?v=2&connectRelease=20261114-v2">
 <link rel="stylesheet" href="./assets/155-resanta-connect-permissions-v1.css?v=1&connectUi=20261125">
+<style id="crm-meadow">
+:root{--meadow-leaf:#8DBF60}
+.bottom-nav .bn-item.active{background:var(--ab);color:var(--a);font-weight:600}
+@media(min-width:769px){
+  #app .layout > .sidebar,html:not(.native-app) #app.crm-desktop-nav-on .layout > .crm-desktop-nav{background:var(--text)}
+  .sidebar .nav-section{color:var(--meadow-leaf)}
+  .sidebar .nav-item,#app .crm-desktop-nav :is(h2,button,summary){color:var(--bg)}
+  .sidebar .nav-item:is(:hover,.active),#app .crm-desktop-nav button:is(:hover,[aria-expanded=true],[aria-current=page]){
+    color:var(--a);background:var(--ab)
+  }
+  #app .crm-desktop-nav :is(button,summary):focus-visible{outline-color:var(--meadow-leaf)}
+  #app .crm-desktop-nav .crm-desktop-nav-badge{background:var(--rb);color:var(--r);border-radius:8px;padding:1px 5px}
+}
+</style>
 </head>
 <body>
 <!-- CRM release: v22.2.6-ui-payments-fix -->
