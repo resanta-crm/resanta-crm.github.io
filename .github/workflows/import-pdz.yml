@@ -3,9 +3,12 @@ name: Импорт ПДЗ из почты в CRM
 on:
   schedule:
     - cron: '0 * * * *'
+    - cron: '17 6,8,10,12 * * *'  # 09:17, 11:17, 13:17, 15:17 Minsk
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
+      - '.github/vit-pdz-chat-release'
       - '.github/finance-safe-trigger-v2349'
 
 # ПДЗ и поступления читают один Gmail-ящик. Никогда не запускаем их одновременно:
@@ -44,4 +47,10 @@ jobs:
           PDZ_HEADER_BATCH_SIZE: '100'
           PDZ_HEADER_SCAN_LIMIT: '3000'
           PDZ_MAX_CANDIDATE_EMAILS: '12'
-        run: python finance_import_runner.py pdz
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            python pdz_vit_chat.py
+          else
+            python finance_import_runner.py pdz
+          fi
+
