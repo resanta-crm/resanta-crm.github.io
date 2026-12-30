@@ -6,7 +6,7 @@ function asset(file){
   if(!assets.has(file)){
     const style=file.endsWith('.css');
     const el=d.createElement(style?'link':'script');
-    const url=new URL(file+'?v=vt-sales6',base).href;
+    const url=new URL(file+'?v=vt-direct8',base).href;
     if(style){el.rel='stylesheet';el.href=url}else el.src=url;
     assets.set(file,new Promise((resolve,reject)=>{
       el.onload=resolve;

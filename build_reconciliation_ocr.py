@@ -3,12 +3,14 @@ import urllib.request, tarfile, hashlib, io
 dest=Path('_site/assets/recon-local')
 dest.mkdir(parents=True,exist_ok=True)
 packages={
+ '@e965/xlsx@0.20.3':['dist/xlsx.full.min.js'],
  'tesseract.js@6.0.1':['dist/tesseract.min.js','dist/worker.min.js','dist/tesseract.min.js.LICENSE.txt','dist/worker.min.js.LICENSE.txt'],
  'tesseract.js-core@6.1.2':['tesseract-core-lstm.wasm.js','tesseract-core-simd-lstm.wasm.js'],
  '@tesseract.js-data/rus@1.0.0':['4.0.0/rus.traineddata.gz'],
  'pdfjs-dist@5.4.624':['build/pdf.mjs','build/pdf.worker.mjs'],
 }
 hashes={
+ '@e965/xlsx@0.20.3':'f93cd23533d5356f34d4b24ea48431f8cf8945d1ae1bd2045ab5d92163c82bb2',
  'tesseract.js@6.0.1':'4a208f2560a527ea9fc339ba2fdf125c13bca6638c194a149379601a1418d0ed',
  'tesseract.js-core@6.1.2':'1b5863e7d912de9fc639222a38ede7876b2344565f8ad8d9527b242b0d793e24',
  '@tesseract.js-data/rus@1.0.0':'57b66bc5becf6ecfeb337c4eecf3d9770e17e3ea9f2c9c28e308c5cd04ce1be2',
@@ -33,3 +35,5 @@ def install(package):
             (dest/fname).write_bytes(src.extractfile(m).read())
 for p in ('pdfjs-dist@5.4.624', 'tesseract.js@6.0.1','tesseract.js-core@6.1.2','@tesseract.js-data/rus@1.0.0'):
     install(p)
+
+install('@e965/xlsx@0.20.3')

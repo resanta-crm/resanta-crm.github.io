@@ -105,12 +105,12 @@ function mount(form,doc){
     verified.checked=false;
     const ok=readable(session,form);
     const n=ok?session.reading:null;
-    const delta=ok?n-doc.balance:null;
+    const delta=ok&&doc.balance!=null?n-doc.balance:null;
     customer.innerHTML=balanceCell('По данным клиента',n,'');
     verified.disabled=!ok;
     out.className=!ok?'':delta===0?'ok':'warn';
-    out.textContent=!ok?'—':delta===0?'0,00 BYN · совпадает':money(delta)+' · расхождение';
-    send.textContent=ok&&delta!==0?'Сохранить с расхождением':'Сохранить подписанный акт';
+    out.textContent=!ok?'—':delta===null?'Нужна сумма из 1С':delta===0?'0,00 BYN · совпадает':money(delta)+' · расхождение';
+    send.textContent=doc.balance==null?'Сохранить фото для сверки':ok&&delta!==0?'Сохранить с расхождением':'Сохранить подписанный акт';
     send.disabled=!ok;
   }
   function reset(){
@@ -159,7 +159,7 @@ function mount(form,doc){
         const hit=hits[0];
         st.reading=hit.value;st.line=hit.bbox;
         st.confidence=Math.max(0,Math.min(100,Math.floor(hit.score||0)));
-        if(hit.ours!==doc.balance||!Number.isSafeInteger(hit.value-doc.balance))st.confidence=0;
+        if(doc.balance!=null&&(hit.ours!==doc.balance||!Number.isSafeInteger(hit.value-doc.balance)))st.confidence=0;
       };
       await Promise.race([recognize(),timeout]);
       if(!valid(st))return;
