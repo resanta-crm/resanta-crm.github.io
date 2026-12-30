@@ -6,7 +6,7 @@
  const byId=id=>document.getElementById(id)
  const sections={
   alerts:30,'section-boss':0,'meeting-planner':4,'calendar':4,analytics:0,pdz:1,stock:3,inventory:3,
-  dashboard:0,debt:1,falling:2,'meeting-planner':4,tasks:5,abc:0,sales:8,
+  dashboard:0,debt:1,falling:2,'meeting-planner':4,tasks:5,abc:31,sales:8,
   route:9,'my-routes':9,'routes-boss':9,promotions:10,stands:11,triovist:12,
   clients:14,budgets:15,visits:16,control:17,managers:18,connect:19,'warehouse-control':20,
   'payment-registry':21,negotiations:22,'gps-control':23,markdown:24,users:25,
@@ -176,7 +176,7 @@
    document.body.append(dialog)
    try{dialog.showModal();frame.focus()}catch{close()}
  }
- const baseURL=new URL('./usage360-v2/',document.currentScript.src)
+ const baseURL=new URL('./usage360-v3/',document.currentScript.src)
  function accessButton(){
   if(!allowed||!user||user!==actor())return
   const anchor=byId('nav-gps-control')||byId('nav-tasks')
