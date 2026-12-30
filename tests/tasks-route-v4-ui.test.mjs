@@ -881,3 +881,66 @@ test('successive official absences defer both route tasks and shipment control w
  assert.deepEqual(Array.from(h.api.overview().filter(h.api.overdue).map(r=>r.id)).sort(),['potential','prior',tid].sort());
  assert.equal(t.done,false);assert.equal(c.control_at,'2026-12-11T15:00:00Z');
 });
+
+test('chat deadlines use the Minsk clock, with the same task IDs before and after navigating from the badge',async()=>{
+ const h=harness('manager');
+ await h.settle();
+ const task=h.data.tasks[0];
+ const chat=(id,manager_name,due_at)=>({...task,id,title:'Поручение',source:'context_assignment',client_id:null,
+  manager_name,due_date:'2026-11-18',ai_selection_context:{due_at}});
+ h.data.tasks.push(chat('late','Руднев','2026-11-18T11:00:00Z'),chat('on-time','Руднев','2026-11-18T13:00:00Z'),
+  chat('other-owner','Шкуран','2026-11-18T10:00:00Z'),chat('no-time','Руднев',null),
+  {...chat('closed','Руднев','2026-11-18T10:00:00Z'),done:true});
+ h.api.ensure(true);await h.settle();
+ const badge=()=>Array.from(h.api.overview().filter(h.api.overdue),t=>t.id).sort();
+ assert.deepEqual(badge(),['late']);
+ h.api.openOverdue();await h.settle();
+ const list=[...h.document.querySelectorAll('.tr-list .tr-client')];
+ assert.deepEqual(list.map(b=>b.dataset.value),['t:late']);
+ assert.deepEqual(badge(),['late']);
+ assert.match(list[0].textContent,/Истёк срок поручения из чата/);
+ assert.match(list[0].textContent,/18\.11\.2026, 14:00 \(Минск\)/);
+ assert.match(list[0].textContent,/Ответственный · Руднев/);
+ assert.equal(h.document.querySelector('[data-tr-director-for]'),null);
+ assert.ok(!h.calls.some(c=>c.name==='crm_task_director_facts_v1'));
+});
+
+test('overdue rows and details present the decision supported by the current task facts',async()=>{
+ const h=harness();await h.settle();
+ const task=h.data.tasks[0],assignment=h.data.crm_task_assignments_v5[0],contract=h.data.crm_task_contracts_v4[0];
+ const ids=['superseded','refused','submitted','absent','prospect','confirmed','sku','item-out','item-in'];
+ h.data.tasks=ids.map(id=>({...task,id,due_date:'2026-11-01',...(id.startsWith('item')?{source:'markdown_sale',client_id:null,ai_selection_context:{markdown_item_id:id}}:{})}));
+ h.data.crm_task_assignments_v5=ids.filter(id=>!id.startsWith('item')).map(id=>({...assignment,task_id:id,
+  kind:['prospect','confirmed','absent'].includes(id)?'potential':'work',stage:'profile',week_start:'2026-11-02',route_day:'2026-11-04',
+  profile_confirmed_at:id==='confirmed'?'2026-11-04T10:00:00Z':null}));
+ h.data.crm_task_contracts_v4=['superseded','refused','submitted','sku'].map(id=>({...contract,task_id:id,control_at:'2026-11-06T12:00:00Z',
+  cutoff_state:'partial',progress_pct:25,route_day:'2026-11-04'}));
+ Object.assign(h.ctx.allClients[0],{role_type:'A',assortment:'инструмент',sku_count:3,sku_our:0});
+ const cases={superseded:{next_week:'2026-11-09',all_refused:true},refused:{all_refused:true},submitted:{sent_to_1c:true},
+  absent:{absent_route:true},prospect:{visit_day:'2026-11-04'},confirmed:{visit_day:'2026-11-05'},sku:{}};
+ const rpc=h.db.rpc;
+ h.db.rpc=async(name,args)=>{
+  if(name==='crm_task_director_facts_v1')return {data:args.p_tasks.map(task_id=>({task_id,...cases[task_id]}))};
+  if(name==='markdown_item_detail_v1')return {data:{item:args.p_item_id==='item-out'?{quantity:'0',is_active:false,status:'archived'}:
+   {quantity:1,is_active:true,status:'active'},assignments:[{task_id:args.p_item_id,manager_name:task.manager_name}]}};
+  return rpc(name,args);
+ };
+ h.api.openOverdue();await h.settle();
+ const row=id=>h.document.querySelector('.tr-list [data-value="t:'+id+'"]');
+ assert.equal(h.document.querySelectorAll('.tr-list .tr-client').length,9);
+ assert.match(row('superseded').textContent,/На неделю с 09\.11\.2026/);
+ assert.match(row('sku').textContent,/только часть плана отгрузки.*25%/);
+ assert.match(row('sku').textContent,/06\.11\.2026, 15:00 \(Минск\)/);
+ assert.match(row('refused').textContent,/отказ по всем позициям/);
+ assert.match(row('submitted').textContent,/передача заявки в 1С/);
+ assert.match(row('absent').textContent,/оформлено отсутствие/);
+ assert.match(row('prospect').textContent,/04\.11\.2026.*Поля карточки заполнены/);
+ assert.match(row('confirmed').textContent,/Профиль подтверждён/);
+ assert.match(row('item-out').textContent,/Экземпляр в архиве, остаток 0/);
+ assert.match(row('item-in').textContent,/Экземпляр доступен, остаток 1/);
+ await h.click('select','t:refused');
+ const detail=h.document.querySelector('.tr-detail-panel .tr-overdue-info').textContent;
+ assert.match(detail,/Дата в карточке 01\.11\.2026/);
+ assert.match(detail,/Ответственный · Руднев.*Директору.*отказ по всем позициям/);
+ assert.ok(h.data.tasks.every(t=>!t.done));
+});

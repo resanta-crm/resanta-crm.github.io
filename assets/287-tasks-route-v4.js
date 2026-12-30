@@ -129,7 +129,7 @@ function mountShelf(root, previous){
  w.crmShelfCount?.mount(host,{client:c,route:r,inWorkspace:S.view==='shelf',onSaved:()=>w.dispatchEvent(new w.Event('crm-shelf-saved'))});
 }
 function scopedTasks(){const source=hasWorkspaceRows()?S.rows:[];return source.filter(t=>ownManager(t)&&(boss()?S.managers.some(m=>m.name===t.manager_name):true));}
-function allEntries(){return scopedTasks().filter(t=>!S.manager||t.manager_name===S.manager).map(t=>{const a=assignment(t),c=client(t.client_id)||{id:t.client_id,name:t.client_name||'Карточка клиента недоступна',manager_name:t.manager_name};return {key:'t:'+t.id,a,t,c,r:route(a?.route_id||contract(t)?.route_id)||null};});}
+function allEntries(){return scopedTasks().filter(t=>!S.manager||t.manager_name===S.manager).map(t=>{const a=assignment(t),c=client(t.client_id)||{id:t.client_id,name:t.client_name||(!t.client_id&&t.source==='markdown_sale'?'Уценка':!t.client_id&&t.source==='context_assignment'?'Поручение из чата':'Карточка клиента недоступна'),manager_name:t.manager_name};return {key:'t:'+t.id,a,t,c,r:route(a?.route_id||contract(t)?.route_id)||null};});}
 function kindOf(e){return e.a?.kind||(e.c.client_status==='Потенциальный'?'potential':e.c.client_status==='Рабочий'?'work':'other');}
 function inWeek(e,weekEnd){
  const assignedWeek=e.a?.week_start||contract(e.t)?.week_start;
@@ -176,6 +176,7 @@ function overdue(t){
  if(c)return !c.check_issue&&Date.parse(c.control_at)<Date.now();
  if(a?.week_start)return (grace||assignedControlDay(a))<today;
  try{if(typeof isTaskOverdue==='function')return isTaskOverdue(t);}catch{}
+ if(t.source==='context_assignment')return !!t.due_date&&Date.parse(t.ai_selection_context?.due_at||'')<=Date.now();
  return !!t.due_date&&t.due_date<day();
 }
 function deadlineGroup(e,state=stateOf(e),today=day()){
@@ -202,7 +203,7 @@ function entries(all=allEntries()){
  const weekEnd=plus(S.week,6),today=day(),search=S.search.toLowerCase();
  return all.filter(e=>(S.view==='history'||!e.c.is_archived&&e.t.closed_by!=='Архив клиента')&&taskVisible(e.t,today,e.a)&&(S.range!=='week'||inWeek(e,weekEnd))&&(!S.kind||kindOf(e)===S.kind)&&
   (!S.assortmentFilter||String(e.c.assortment||'').toLowerCase().includes(S.assortmentFilter.toLowerCase()))&&matchesStatus(e,today)&&
-  (!search||[e.c.name,e.t.title,e.t.text,e.t.manager_name,...(e.t.ai_stock_items||[]).map(x=>[x.sku,x.product].join(' '))].join(' ').toLowerCase().includes(search)))
+  (!search||[e.t.id,e.c.name,e.t.title,e.t.text,e.t.manager_name,...(e.t.ai_stock_items||[]).map(x=>[x.sku,x.product].join(' '))].join(' ').toLowerCase().includes(search)))
   .sort((a,b)=>String(b.t.created_at||b.t.due_date||'').localeCompare(String(a.t.created_at||a.t.due_date||''))||String(a.t.id).localeCompare(String(b.t.id)));
 }
 function taskLabel(e){if(!e.t)return tag('Предложение по визиту');if(directorClosed(e.t))return tag('Закрыта руководителем');const state=stateOf(e),c=contract(e.t),verified=c?.state==='verified';return tag(({done:verified?'Выполнено · подтверждено 1С':e.a?(e.t.closed_by&&e.t.closed_by!==e.t.manager_name?'Завершено · итог разбора':'Выполнено · результат менеджера'):'Выполнено · сохранённая отметка',recorded:'Завершено · сохранённая отметка',partial:'Частично выполнено',check:'Проверить данные',failed:'Отгрузка к сроку не подтверждена 1С',open:e.a?.kind==='potential'&&boss()&&overdue(e.t)?'Ожидает разбора':c?'Ждём подтверждение 1С':overdue(e.t)?'Просрочено':'В работе',cancelled:'Отменено',review:'Требует разбора',replaced:'Заменено другой задачей',pending:'Ожидает утверждения'})[state],state==='done'?'good':['partial','check','failed'].includes(state)?'review':'');}
@@ -281,14 +282,147 @@ function taskDates(e,c){
   grace&&grace>=day()&&awaitingWork(stateOf(e,c))?'Отсрочка из-за отсутствия до '+pretty(grace):''];
  return dates.filter(Boolean).concat(e.r?.address||e.c?.address||[]).map(esc).join(' · ');
 }
+const dueClock=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Minsk',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+const dueDay=d=>d?d.split('-').reverse().join('.'):'';
+function dueMoment(value){
+ const time=Date.parse(value||'');
+ return Number.isFinite(time)?dueClock.format(new Date(time))+' (Минск)':'';
+}
+function deadlineText(e,c){
+ const control=controlDate(e,c),grace=absenceDeadline(e.t,e.a,c);
+ const context=e.t.source==='context_assignment'&&dueMoment(e.t.ai_selection_context?.due_at);
+ const planned=c?dueMoment(c.control_at):context||dueDay(control);
+ if(grace&&(grace>control||c&&grace===control))return dueDay(grace)+' включительно, отсрочка по отсутствию (исходный контроль '+planned+')';
+ return planned||'срок не указан';
+}
+function profileGaps(card){
+ const category=String(card.role_type||'').trim().toUpperCase().replace(/[АВС]/g,c=>({'А':'A','В':'B','С':'C'})[c]);
+ const assortment=String(card.assortment||'').trim(),total=String(card.sku_count??''),ours=String(card.sku_our??'');
+ return [!['A','B','C'].includes(category)&&'категория', (assortment.length<2||assortment.length>1000)&&'ассортимент',
+  !/^\d+$/.test(total)&&'всего SKU', (!/^\d+$/.test(ours)||Number(ours)>Number(total))&&'наших SKU'].filter(Boolean);
+}
+function prospectStage(a){return ({profile:'Профиль',proposal:'Предложение',decision:'Решение'})[a?.stage]||'Переговоры';}
+function overdueReason(e,c){
+ if(c){
+  if(c.cutoff_state==='partial')return 'К контрольному сроку 1С подтвердила только часть плана отгрузки.';
+  if(c.cutoff_state==='not_achieved')return 'К контрольному сроку 1С не подтвердила отгрузку по плану.';
+  return 'Истёк срок проверки отгрузки по 1С. План полностью не подтверждён.';
+ }
+ if(e.a?.kind==='potential')return 'Истёк срок этапа «'+prospectStage(e.a)+'». Итог по задаче открыт.';
+ if(e.t.source==='context_assignment')return 'Истёк срок поручения из чата. Результат ещё не отмечен.';
+ if(e.t.source==='markdown_sale')return 'Истёк срок назначения на продажу уценённого товара.';
+ return 'Истёк срок задачи. Результат ещё не отмечен.';
+}
+function directorDecision(e,c,f){
+ if(c||e.a){
+  if(c&&f?.next_week)return 'На неделю с '+dueDay(f.next_week)+' уже есть следующий план по этому юрлицу. Сверьте его и зафиксируйте итог прежнего плана.';
+  if(c&&f?.all_refused)return 'В последнем отчёте отказ по всем позициям. Обсудите причину и согласуйте следующий контакт или закрытие с комментарием.';
+  if(c&&f?.sent_to_1c)return 'В отчёте отмечена передача заявки в 1С. Сверьте позиции с фактической отгрузкой и согласуйте остаток плана.';
+  if(f&&!f.visit_day&&(f.route_removed||f.absent_route)){
+   const why=[f.route_removed&&'Точка снята с маршрута',f.absent_route&&'На дату визита оформлено отсутствие'].filter(Boolean).join('. ');
+   return why+'. Уточните, кто принял клиента и когда состоится следующий контакт.';
+  }
+  if(e.a?.kind==='potential'){
+   const visit=f?.visit_day?'Визит зарегистрирован '+dueDay(f.visit_day)+'. ':'';
+   if(e.a.stage==='profile'){
+    if(e.a.profile_confirmed_at)return visit+'Профиль подтверждён. Обсудите следующий шаг и сохраните «Итог разговора».';
+    const card=client(e.t.client_id),missing=card&&profileGaps(card);
+    if(missing?.length)return visit+'Попросите менеджера уточнить поля ('+missing.join(', ')+') и подтвердить профиль. Затем обсудите итог.';
+    if(missing)return visit+'Поля карточки заполнены. Попросите менеджера подтвердить профиль по задаче и запишите «Итог разговора».';
+    return visit+'Сверьте с менеджером карточку клиента, подтвердите этап и запишите «Итог разговора».';
+   }
+   return visit+(e.a.stage==='proposal'?'Уточните, какое предложение получил клиент. ':e.a.stage==='decision'?'Уточните решение клиента. ':'Сверьте результат визита. ')+'Согласуйте следующий шаг и запишите «Итог разговора».';
+  }
+  if(c)return (f?.visit_day?'Визит зарегистрирован '+dueDay(f.visit_day)+'. ':'')+
+   (Number(c.progress_pct)>0?'Сверьте недопоставленные позиции и согласуйте срок остатка.':'Уточните у менеджера решение клиента и дату следующего контакта.');
+ }
+ if(e.t.source==='markdown_sale'){
+  if(f?.stock==='sold')return 'В «Уценке» экземпляр отмечен проданным. Сверьте продажу с этим назначением и зафиксируйте итог.';
+  if(f?.stock==='withdrawn')return 'Экземпляр в архиве, остаток 0. Сверьте причину выбытия и оформите итог назначения в «Уценке».';
+  if(f?.stock==='available')return 'Экземпляр доступен, остаток '+f.quantity+' шт. Проверьте результат продажи и договоритесь о следующем действии.';
+  return 'Сверьте назначение и остаток в «Уценке». Уточните у менеджера результат продажи или причину выбытия.';
+ }
+ if(e.t.source==='context_assignment')return 'Запросите результат у исполнителя и попросите его обновить статус поручения в исходном чате.';
+ return 'Сверьте с исполнителем ожидаемый результат и согласуйте следующее действие и его срок.';
+}
+let directorFacts=new Map();
+function overdueExplanation(e,detail=false){
+ const c=contract(e.t);
+ const due=deadlineText(e,c);
+ const extra=detail&&e.t.due_date&&e.t.due_date!==controlDate(e,c)?' · Дата в карточке '+dueDay(e.t.due_date):'';
+ const progress=c&&Number.isFinite(Number(c.progress_pct))&&c.progress_pct!=null?' Сейчас выполнено '+Number(c.progress_pct).toLocaleString('ru-RU')+'%.':'';
+ return '<span class="tr-overdue-info"><span><strong>Просрочено</strong> · '+esc(overdueReason(e,c)+progress)+'</span>'+
+  '<span>Срок · '+esc(due+extra)+'</span><span>Ответственный · '+esc(e.t.manager_name||'не назначен')+'</span>'+
+  (boss()?'<span><strong>Директору</strong> · <span data-tr-director-for="'+esc(e.t.id)+'">'+esc(directorDecision(e,c,directorFacts.get(e.t.id)))+'</span></span>':'')+'</span>';
+}
+function taskListRow(e){
+ const selected=e.key===S.selected;
+ return '<button class="tr-client '+(selected?'tr-selected':'')+'" data-tr="select" aria-current="'+selected+'" data-value="'+esc(e.key)+'"><b>'+esc(e.c.name)+'</b>'+
+  '<span class="tr-client-title">'+esc(e.t.title||String(e.t.text||'Задача').slice(0,160))+'</span>'+
+  (overdue(e.t)?overdueExplanation(e):'<span class="tr-sub">Ответственный · '+esc(e.t.manager_name||'не назначен')+' · '+esc(deadlineText(e,contract(e.t)))+'</span>'+
+   (boss()?'<span class="tr-sub">Директору · '+esc(directorGuidance(e))+'</span>':''))+label(e)+'</button>';
+}
+async function loadDirectorFacts(root,visible){
+ if(!boss()||!allowed()||['triovist','payment_executor','service_manager'].includes(currentProfile.access_scope))return;
+ const cache=directorFacts,actor=S.uid,rows=new Map();
+ for(const e of visible){
+  if(e?.t&&!cache.has(e.t.id)&&overdue(e.t)&&(e.a||contract(e.t)||e.t.source==='markdown_sale'&&e.t.ai_selection_context?.markdown_item_id)){
+   rows.set(e.t.id,e);
+   cache.set(e.t.id,null);
+  }
+ }
+ if(!rows.size)return;
+ const isCurrent=()=>cache===directorFacts&&actor===currentProfile?.id&&boss();
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000),signal=controller.signal;
+ const apply=(id,facts)=>{
+  if(!isCurrent()||!rows.has(id))return;
+  cache.set(id,facts);
+ };
+ const tasks=[...rows.values()].filter(e=>e.a||contract(e.t)).map(e=>e.t.id);
+ const requests=[];
+ for(let i=0;i<tasks.length;i+=50){
+  requests.push((async()=>{
+   const {data,error}=await abortable(db.rpc('crm_task_director_facts_v1',{p_tasks:tasks.slice(i,i+50)}),signal);
+   if(!error&&Array.isArray(data))for(const fact of data)apply(fact.task_id,fact);
+  })());
+ }
+ for(const e of rows.values()){
+  if(e.t.source!=='markdown_sale'||!e.t.ai_selection_context?.markdown_item_id)continue;
+  requests.push((async()=>{
+   const {data,error}=await abortable(db.rpc('markdown_item_detail_v1',{p_item_id:e.t.ai_selection_context.markdown_item_id}),signal);
+   if(error||!data?.assignments?.some(a=>a.task_id===e.t.id&&a.manager_name===e.t.manager_name))return;
+   const item=data.item,quantity=item?.quantity==null?null:Number(item.quantity);
+   if(item?.status==='sold')apply(e.t.id,{stock:'sold'});
+   if(item?.status==='archived'&&quantity===0)apply(e.t.id,{stock:'withdrawn'});
+   if(item?.is_active&&item.status==='active'&&quantity>0)apply(e.t.id,{stock:'available',quantity});
+  })());
+ }
+ try{
+  await Promise.allSettled(requests);
+  if(!isCurrent())return;
+  for(const slot of root.querySelectorAll('[data-tr-director-for]')){
+   const e=rows.get(slot.dataset.trDirectorFor);
+   if(e&&cache.get(e.t.id))slot.textContent=directorDecision(e,contract(e.t),cache.get(e.t.id));
+  }
+ }finally{clearTimeout(timer);}
+}
+
 function directorGuidance(e){
  if(!boss()||!e.t)return '';
- const kind=visitTaskKind(e.t)||kindOf(e);
- if(kind==='potential')return 'Откройте «Итог разговора», чтобы обсудить визит с менеджером и сохранить договорённость.';
- if(kind==='work'&&contract(e.t))return 'Отгрузку сверяет 1С. В «Итоге разговора» можно записать договорённость с менеджером.';
- return 'В «Итоге разговора» можно записать, что обсудили с менеджером.';
+ const c=contract(e.t),state=stateOf(e,c);
+ if(['done','recorded','replaced','cancelled'].includes(state))return 'Действий по просрочке не требуется. Итог доступен в истории задачи.';
+ if(state==='pending')return 'Проверьте предложенную задачу перед утверждением.';
+ if(state==='review')return 'Проверьте историю задачи и определите, требуется ли продолжение.';
+ if(state==='check')return 'Проверьте сообщение о расхождении и данные отчёта 1С.';
+ const grace=absenceDeadline(e.t,e.a,c);
+ if(grace&&grace>=day())return 'Действует отсрочка по отсутствию до '+dueDay(grace)+'. При необходимости согласуйте замещение.';
+ if(e.a?.kind==='potential')return 'Обсудите результат визита с менеджером и сохраните договорённость в разделе «Итог разговора».';
+ if(c)return 'К контрольному сроку сверьте выполнение плана отгрузки по 1С.';
+ if(e.t.source==='context_assignment')return 'К указанному времени запросите результат у исполнителя поручения.';
+ if(e.t.source==='markdown_sale')return 'Сверьте остаток и результат продажи с назначением в «Уценке».';
+ return 'К сроку проверьте с исполнителем ожидаемый результат.';
 }
-function detail(e,rows){if(!e)return S.loaded&&!S.busy&&!needsData()?'<section class="tr-panel tr-detail-panel">Выберите задачу.</section>':'';const a=assignment(e.t),c=contract(e.t),d=draft(e);return '<section class="tr-panel tr-stack tr-detail-panel">'+taskNavigation(e,rows)+button('← Задачи','back',false,'tr-mobile-back')+'<div class="tr-row tr-between"><h3>'+esc(e.c?.name||'Клиент')+'</h3>'+clientEfficiency(e)+label(e)+'</div><div class="tr-sub">'+esc(e.r?.manager_name||e.t?.manager_name)+' · '+taskDates(e,c)+'</div><div class="tr-row">'+button(S.view==='history'?'Лера · по задаче':'Лера · перед визитом','brief',true)+taskTab('Задача','shipment')+(e.r&&(!w.crmShelfCount||shelfRoute(e.r,e.c))?taskTab(w.crmShelfCount?'Сверка полки':'Полка · обязательно','shelf'):'')+(e.t?taskTab('Итог разговора','report'):'')+(a?.kind==='potential'?taskTab('Карточка клиента','profile'):'')+'</div>'+(S.sub==='shipment'&&boss()&&e.t?'<p class="tr-note">'+esc(directorGuidance(e))+'</p>':'')+(S.view==='generate'&&!e.t&&S.sub==='shipment'?createForm(e):S.sub==='shelf'?shelf(e):S.sub==='profile'?profileForm(e):S.sub==='report'?(boss()&&w.crmVisitReviewV2?'<div data-tr-visit-review="'+esc(e.t.id)+'"></div>':report(e)):'<h3>'+esc(e.t?.title||String(e.t?.text||'Задача').slice(0,160))+'</h3>'+(a?.kind==='potential'?'<p>'+esc(e.t.expected_result)+'</p>'+(e.t.basis?'<p class="tr-note">'+esc(e.t.basis)+'</p>':'')+button('Проверить карточку клиента','profile'):(a||c?productRows(e.t)+(e.t.basis?'<details><summary>Основание задачи</summary><p>'+esc(e.t.basis)+'</p></details>':''):taskText(e.t)))+(e.t?directorClosure(e,c)+historyDetail(e):'')+(c?'<div class="tr-sub">Контроль: '+esc(new Date(c.control_at).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'}))+'. Отгрузка проверяется по 1С.</div>'+(c.check_issue?'<div class="tr-note">'+esc(c.check_issue)+'</div>':''):'')+(a?.kind==='work'?'<div class="tr-sub">Предложите выбранные позиции, запишите решение и согласуйте отгрузку или самовывоз.</div>':''))+(S.sub==='profile'?'':'<label>Лера · вопрос или поручение<input data-tr-field="question" value="'+esc(d.question||'')+'" placeholder="Подготовь задачу / запиши договорённость…"></label><div class="tr-row">'+button('Спросить Леру','ask-lera')+button(S.recording?'Остановить':'Продиктовать',S.recording?'stop-voice':'question-voice')+'</div>'+(d.agentProposal&&S.view!=='generate'?button('Подтвердить действие Леры','confirm-agent-task',true):'')+(d.agentProposal?button('Отменить предложение','cancel-agent-task'):'')+(d.pending?'<div class="tr-note" role="status">Лера проверяет данные выбранной задачи…</div>':'')+(d.answer?'<div class="tr-note" aria-live="polite">'+esc(d.answer).replace(/\n/g,'<br>')+'</div>':''))+'</section>';}
+function detail(e,rows){if(!e)return S.loaded&&!S.busy&&!needsData()?'<section class="tr-panel tr-detail-panel">Выберите задачу.</section>':'';const a=assignment(e.t),c=contract(e.t),d=draft(e);return '<section class="tr-panel tr-stack tr-detail-panel">'+taskNavigation(e,rows)+button('← Задачи','back',false,'tr-mobile-back')+'<div class="tr-row tr-between"><h3>'+esc(e.c?.name||'Клиент')+'</h3>'+clientEfficiency(e)+label(e)+'</div><div class="tr-sub">'+esc(e.r?.manager_name||e.t?.manager_name)+' · '+taskDates(e,c)+'</div><div class="tr-row">'+button(S.view==='history'?'Лера · по задаче':'Лера · перед визитом','brief',true)+taskTab('Задача','shipment')+(e.r&&(!w.crmShelfCount||shelfRoute(e.r,e.c))?taskTab(w.crmShelfCount?'Сверка полки':'Полка · обязательно','shelf'):'')+(e.t?taskTab('Итог разговора','report'):'')+(a?.kind==='potential'?taskTab('Карточка клиента','profile'):'')+'</div>'+(e.t&&overdue(e.t)?overdueExplanation(e,true):S.sub==='shipment'&&boss()&&e.t?'<p class="tr-note">'+esc(directorGuidance(e))+'</p>':'')+(S.view==='generate'&&!e.t&&S.sub==='shipment'?createForm(e):S.sub==='shelf'?shelf(e):S.sub==='profile'?profileForm(e):S.sub==='report'?(boss()&&w.crmVisitReviewV2?'<div data-tr-visit-review="'+esc(e.t.id)+'"></div>':report(e)):'<h3>'+esc(e.t?.title||String(e.t?.text||'Задача').slice(0,160))+'</h3>'+(a?.kind==='potential'?'<p>'+esc(e.t.expected_result)+'</p>'+(e.t.basis?'<p class="tr-note">'+esc(e.t.basis)+'</p>':'')+button('Проверить карточку клиента','profile'):(a||c?productRows(e.t)+(e.t.basis?'<details><summary>Основание задачи</summary><p>'+esc(e.t.basis)+'</p></details>':''):taskText(e.t)))+(e.t?directorClosure(e,c)+historyDetail(e):'')+(c?'<div class="tr-sub">Контроль: '+esc(new Date(c.control_at).toLocaleString('ru-RU',{timeZone:'Europe/Minsk'}))+'. Отгрузка проверяется по 1С.</div>'+(c.check_issue?'<div class="tr-note">'+esc(c.check_issue)+'</div>':''):'')+(a?.kind==='work'?'<div class="tr-sub">Предложите выбранные позиции, запишите решение и согласуйте отгрузку или самовывоз.</div>':''))+(S.sub==='profile'?'':'<label>Лера · вопрос или поручение<input data-tr-field="question" value="'+esc(d.question||'')+'" placeholder="Подготовь задачу / запиши договорённость…"></label><div class="tr-row">'+button('Спросить Леру','ask-lera')+button(S.recording?'Остановить':'Продиктовать',S.recording?'stop-voice':'question-voice')+'</div>'+(d.agentProposal&&S.view!=='generate'?button('Подтвердить действие Леры','confirm-agent-task',true):'')+(d.agentProposal?button('Отменить предложение','cancel-agent-task'):'')+(d.pending?'<div class="tr-note" role="status">Лера проверяет данные выбранной задачи…</div>':'')+(d.answer?'<div class="tr-note" aria-live="polite">'+esc(d.answer).replace(/\n/g,'<br>')+'</div>':''))+'</section>';}
 function mountTaskShell(page){
  page.classList.add('tasksv4-active');
  let root=document.getElementById(ID);
@@ -328,7 +462,8 @@ function paintWorkspace(page){
  (S.error?'<div class="tr-error" role="alert">'+esc(S.error)+'</div>':'')+(S.message?'<div class="tr-ok" role="status">'+esc(S.message)+'</div>':'')+
  (S.view==='shelf'?shelfWorkspace():(overdueOnly?'':routeAgenda(routes,all))+listFilters()+
  (S.view==='control'?'<section class="tr-panel tr-stack"><h3>Контроль выполнения</h3>'+controlTable(rows)+'</section>':'')+
- '<div class="tr-grid"><section class="tr-panel tr-stack tr-client-panel"><h3>'+esc(S.view==='history'?'История всех задач':(deadlineGroups[S.status]||(S.status==='unfinished'?'Задачи к выполнению':'Задачи')))+' · '+(!hasWorkspaceRows()&&!S.error?'…':rows.length)+'</h3><div class="tr-list">'+rows.slice(0,S.limit).map(x=>'<button class="tr-client '+(x.key===S.selected?'tr-selected':'')+'" data-tr="select" aria-current="'+(x.key===S.selected?'true':'false')+'" data-value="'+esc(x.key)+'"><b>'+esc(x.c.name)+'</b><span class="tr-client-title">'+esc(x.t.title||String(x.t.text||'Задача').slice(0,160))+'</span><span class="tr-sub">'+esc(x.t.manager_name)+(contract(x.t)?' · проверка 1С к ':' · срок ')+esc(pretty(controlDate(x)))+'</span>'+label(x)+'</button>').join('')+(rows.length>S.limit?button('Показать ещё 50','more'):'')+(rows.length?'':'<div class="tr-sub">'+(S.busy||needsData()&&!S.error?'Загружаю задачи…':S.error?'Не удалось загрузить задачи. Нажмите «Обновить».':'По выбранным условиям задач нет. Измените фильтры.')+'</div>')+'</div></section>'+detail(e,rows)+'</div>')+batchHtml();
+ '<div class="tr-grid"><section class="tr-panel tr-stack tr-client-panel"><h3>'+esc(S.view==='history'?'История всех задач':(deadlineGroups[S.status]||(S.status==='unfinished'?'Задачи к выполнению':'Задачи')))+' · '+(!hasWorkspaceRows()&&!S.error?'…':rows.length)+'</h3><div class="tr-list">'+rows.slice(0,S.limit).map(taskListRow).join('')+(rows.length>S.limit?button('Показать ещё 50','more'):'')+(rows.length?'':'<div class="tr-sub">'+(S.busy||needsData()&&!S.error?'Загружаю задачи…':S.error?'Не удалось загрузить задачи. Нажмите «Обновить».':'По выбранным условиям задач нет. Измените фильтры.')+'</div>')+'</div></section>'+detail(e,rows)+'</div>')+batchHtml();
+ if(S.view!=='shelf')void loadDirectorFacts(root,[...rows.slice(0,S.limit),e]);
  if(S.view==='shelf')updateShelfWorkspace(root,previousShelf);
  else mountShelf(root,previousShelf);
  const slot=root.querySelector('[data-tr-visit-review]');
@@ -447,6 +582,7 @@ function resetTaskActor(){
  if(S.uid===currentProfile.id)return;
  refreshController?.controller.abort();overviewFlight?.abort();overviewFlight=null;
  S.busy=false;S.loadingAll=false;stopRecording();
+ directorFacts=new Map();
  S.uid=currentProfile.id;S.rows=[];S.clientRows=[];S.events.clear();S.drafts.clear();S.pendingClips=[];
  Object.assign(shelfFilters,{routeId:null,day:'',search:''});
  B.open=false;B.stop=true;B.rows=[];B.saved.clear();
@@ -500,6 +636,7 @@ async function refresh({all=wantsAll(),reloadClients=false,restart=false}={}){
   const {tasks,assignments,contracts,managers}=all?await workspaceHistory(read,signal):await workspaceSnapshot(routeWeek,false,signal);
   if(!live()||signal.aborted)return;
   if(S.loadedWeek!==routeWeek){S.shelfPlans=[];S.scans=[];}
+  directorFacts=new Map();
   S.rows=tasks;S.assignments=assignments;S.contracts=contracts;S.managers=managers.map(name=>({name}));
   if(boss()&&S.manager&&!managers.includes(S.manager))S.manager='';
   S.loaded=true;S.loadedWeek=routeWeek;S.allLoaded=all;S.revision++;S.error='';S.overview=null;S.overviewError='';
@@ -924,6 +1061,18 @@ async function openAgentRoute(data){
  // Preparation has no writes; explicit approval uses the same reviewed batch UI.
  void batchAction('batch-day',data.date).catch(e=>{S.error=errorText(e);paint();});paint();
 }
-w.RESANTA_TASKS_ROUTE_V4=Object.freeze({version:'6.4',visitSkuPlan,visitTaskKind,openAgentRoute,preserveHistory:allowed,paint,refresh:()=>refresh({reloadClients:true}),ensure,overviewError:()=>S.uid===currentProfile?.id?S.overviewError:'',ready:()=>!!S.overview&&S.uid===currentProfile?.id,revision:()=>S.revision,overview:()=>allowed()&&S.uid===currentProfile?.id?[...S.overview?.rows||[]].filter(t=>taskVisible(t,day(),S.overview.assignments.get(t.id)||null,S.overview.contracts.get(t.id)||null)):[],overdue,openOverdue:()=>{if(!allowed())return;resetTaskActor();S.view='tasks';S.range='all';S.status='overdue';S.kind='';S.manager=boss()?'':currentProfile.name;S.search='';S.assortmentFilter='';S.selected='';S.limit=50;S.mobile=false;w.goPage?.('tasks','Задачи');paint();},stopRecording,snapshot:()=>({week:S.week,view:S.view,contractCount:S.contracts.length,feed:S.feed}),commercial,prepareAgentTask:text=>{const e=selected();return e?.c&&document.getElementById('page-tasks')?.classList.contains('active')&&(recordCommand(text)||boss()&&e.r)?routeAgent('prepare_route_task',{transcript:text}):null;},commitAgentTask:payload=>routeAgent('commit_route_task',payload),recording:()=>S.recording||S.recordBusy,context:()=>{if(!document.getElementById('page-tasks')?.classList.contains('active')||!allowed())return null;const e=selected();return e?.c?{client_id:e.c.id,task_id:e.t?.id||null,route_id:e.r?.id||null}:null;}});
+// Once the all-dates workspace is visible, the badge and destination read the same
+// task objects, including changes applied to the open workspace before the next poll.
+function overviewUsesHistory(){
+ return S.allLoaded&&S.loadedWeek===S.week&&wantsAll()&&document.getElementById('page-tasks')?.classList.contains('active')&&
+  (boss()||currentProfile.region==='Витебск')&&!['triovist','payment_executor','service_manager'].includes(currentProfile.access_scope);
+}
+function overviewTasks(){
+ if(!allowed()||S.uid!==currentProfile?.id)return [];
+ if(overviewUsesHistory())return scopedTasks().filter(t=>t.closed_by!=='Архив клиента'&&!client(t.client_id)?.is_archived&&taskVisible(t));
+ const o=S.overview;
+ return o?[...o.rows].filter(t=>taskVisible(t,day(),o.assignments.get(t.id)||null,o.contracts.get(t.id)||null)):[];
+}
+w.RESANTA_TASKS_ROUTE_V4=Object.freeze({version:'6.5',visitSkuPlan,visitTaskKind,openAgentRoute,preserveHistory:allowed,paint,refresh:()=>refresh({reloadClients:true}),ensure,overviewError:()=>S.uid===currentProfile?.id?S.overviewError:'',ready:()=>S.uid===currentProfile?.id&&(!!S.overview||overviewUsesHistory()),revision:()=>S.revision,overview:overviewTasks,overdue,openOverdue:()=>{if(!allowed())return;resetTaskActor();S.view='tasks';S.range='all';S.status='overdue';S.kind='';S.manager=boss()?'':currentProfile.name;S.search='';S.assortmentFilter='';S.selected='';S.limit=50;S.mobile=false;w.goPage?.('tasks','Задачи');paint();},stopRecording,snapshot:()=>({week:S.week,view:S.view,contractCount:S.contracts.length,feed:S.feed}),commercial,prepareAgentTask:text=>{const e=selected();return e?.c&&document.getElementById('page-tasks')?.classList.contains('active')&&(recordCommand(text)||boss()&&e.r)?routeAgent('prepare_route_task',{transcript:text}):null;},commitAgentTask:payload=>routeAgent('commit_route_task',payload),recording:()=>S.recording||S.recordBusy,context:()=>{if(!document.getElementById('page-tasks')?.classList.contains('active')||!allowed())return null;const e=selected();return e?.c?{client_id:e.c.id,task_id:e.t?.id||null,route_id:e.r?.id||null}:null;}});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',schedule,{once:true});else schedule();
 })(window);
