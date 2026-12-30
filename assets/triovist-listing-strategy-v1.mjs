@@ -1,6 +1,6 @@
 import {
   createListingHelp, node as make, control as button, table, number as asNumber, moment as asTime, status as pauseText,
-} from './triovist-ranking-research-v2.mjs?v=4';
+} from './triovist-ranking-research-v2.mjs?v=5';
 
 const DASH = '—';
 const statuses = {
@@ -64,6 +64,44 @@ export function filteredProducts(rows,{change='',availability='',top='',sort='lo
     if(sort==='sku') return String(a.sku).localeCompare(String(b.sku),'ru',{numeric:true});
     return cmp(delta(a),delta(b));
   });
+}
+
+export function experimentBrief(experiment, data) {
+  const rows=items(data.products), metrics=data.metrics || {}, daily=data.daily_summary || {};
+  const day=daily.day_changes || {};
+  const amount=key=>Number.isFinite(Number(day[key])) ? Number(day[key]) : 0;
+  const comparable=['improved','worsened','unchanged','entered','left'].reduce((sum,key)=>sum+amount(key),0);
+  const target=Number(experiment.target_rank) || 5;
+  const top=metrics['top'+target+'_skus'] ?? metrics.top_skus;
+  const targetCount=experiment.target_count;
+  const phrases=new Set(rows.map(row=>String(row.query||'').trim().toLocaleLowerCase('ru')).filter(Boolean));
+  const targetWarning=Number(targetCount)>target && phrases.size===1 ?
+    'Цель '+asNumber(targetCount)+' товаров в ТОП-'+target+' недостижима для одной поисковой фразы: в выдаче только '+target+' мест. Текущий эксперимент можно использовать для наблюдения, а цель следующего запуска нужно уточнить.' : null;
+  const exact=metrics.exact_skus ?? rows.filter(row=>exactRank(row.observed_rank)).length;
+  const total=metrics.sku_count ?? rows.length;
+  const goal='В ТОП-'+target+' сейчас '+(top==null?'нет подтверждённого числа':asNumber(top))+
+    (targetCount==null?' товаров.':' из цели '+asNumber(targetCount)+'.')+
+    ' Точное место известно для '+asNumber(exact)+' из '+asNumber(total)+' SKU.';
+  const today=comparable ? 'В последнем суточном расчёте на сопоставимых снимках: рост '+amount('improved')+
+    ', падение '+amount('worsened')+', без изменения '+amount('unchanged')+
+    ', вошли в выдачу '+amount('entered')+', вышли '+amount('left')+'.' :
+    'В последнем суточном расчёте нет сопоставимых пар снимков; дневное изменение позиций оценить нельзя.';
+  const since='С начала наблюдения: рост '+(Number(daily.improved)||0)+', падение '+
+    (Number(daily.worsened)||0)+', за глубиной или потеряны '+(Number(daily.left)||0)+'.';
+  const events=items(data.history || data.events);
+  const applied=events.some(row=>['apply','change_recorded','action_recorded'].includes(row.kind || row.type));
+  const agreed=events.some(row=>['approve','recommendation_approved'].includes(row.kind || row.type));
+  const intervention=applied?'В журнале есть запись об изменении; его эффект нужно сравнить с контрольными SKU.':
+    agreed?'Действие согласовано, но его внесение на витрину в журнале не зафиксировано.':
+    'В журнале эксперимента нет записи о внесённом изменении на витрине.';
+  const falling=rows.filter(row=>row.rank_fresh!==false && changeState(row)==='worsened' &&
+    exactRank(row.baseline_rank) && exactRank(row.observed_rank))
+    .sort((a,b)=>(b.observed_rank-b.baseline_rank)-(a.observed_rank-a.baseline_rank)).slice(0,3);
+  const examples=falling.length?' Начните с SKU '+falling.map(row=>row.sku).join(', ')+'.':'';
+  const next='Проверить одинаковую поисковую фразу и сортировку, витринное наличие, цену, доставку и состояние карточки у товаров с падением.'+
+    examples+' Зафиксировать изменение одного фактора и сравнить следующий снимок с товарами без изменения.';
+  const snapshotAt=items(data.checkpoints)[0]?.observed_at || data.checkpoint?.observed_at;
+  return {goal,today,since,intervention,next,snapshotAt,targetWarning};
 }
 const currentEvidence = row => {
   const at = Date.parse(row.evidence?.card_at ?? row.card_at);
@@ -403,7 +441,8 @@ async function renderStrategy(view, context) {
   function recommendationCards(experiment, data, refresh, overview = false) {
     const list = make('div',null,'strategy-cards');
     const candidates = items(data.recommendations || data.actions);
-    const rows = overview ? candidates.filter(row => isDecision(row) || recorded(row) || approved(row)) : candidates;
+    const rows = overview ? candidates.filter(row => row.kind !== 'monitoring' &&
+      (isDecision(row) || recorded(row))) : candidates;
     const planOpen = active(experiment.status) &&
       (!experiment.ends_at || Date.parse(experiment.ends_at) > Date.now());
     for (const row of rows) {
@@ -472,7 +511,7 @@ async function renderStrategy(view, context) {
     function render() {
       const selected=filteredProducts(rows,{change:changes.select.value,availability:availability.select.value,
         top:top.select.value,sort:sort.select.value||'loss'});
-      const result=table('Товары эксперимента',['SKU / товар','Было','Стало','Динамика','TOP120','Наличие 21vek','Остаток','Цена BYN'],
+      const result=table('Товары эксперимента',['SKU / товар','Старт','Последний снимок','От старта','Последний TOP-120','Наличие 21vek','Остаток','Цена BYN'],
         selected.map(row=>{
           const change=changeState(row), hourly=row.latest_hourly;
           const rank=withHelp(rankLabel(row.observed_rank,row.state,row.rank_depth)+(row.rank_fresh===false&&row.observed_at?' · устарело':''),
@@ -677,29 +716,27 @@ async function renderStrategy(view, context) {
       const recommendations = context.embedded ? make('details',null,'tla-director-disclosure') : null;
       const actionPending = items(payload.recommendations || payload.actions).some(row =>
         isDecision(row) && currentEvidence(row) && !recorded(row));
-      if (recommendations) {
+      const hasDecisions=items(payload.recommendations || payload.actions).some(row=>row.kind!=='monitoring' &&
+        (isDecision(row) || recorded(row)));
+      if (recommendations && hasDecisions) {
         recommendations.open = actionPending;
-        recommendations.append(make('summary','Решения по эксперименту'),recommendationCards(experiment,payload,refresh,true));
+        recommendations.append(make('summary','Согласованные и предлагаемые действия'),recommendationCards(experiment,payload,refresh,true));
       }
-      const summaryData=payload.daily_summary;
+      const brief=experimentBrief(experiment,payload);
       const summary=make('section',null,'tla-daily-summary');
-      const counts=products.reduce((out,row)=>{const k=changeState(row);out[k]=(out[k]||0)+1;return out;},{});
-      const daily=typeof summaryData==='string'?summaryData:summaryData?.text||summaryData?.summary;
-      summary.append(make('h3','Вывод за день'),make('p',daily||
-        'В сравнении с исходным снимком улучшились '+(counts.improved||0)+', ухудшились '+(counts.worsened||0)+
-        ', не сопоставимы '+(counts.unknown||0)+'.'),
-        make('p',actionPending?'Есть обоснованное решение для согласования.':'Агент продолжает проверку факторов.'));
-      const model=payload.python_model;
-      if(model) summary.append(make('p','Исследователь · ТОП-'+model.target_rank+' · '+(model.qualified?'модель прошла историческую проверку':model.status==='insufficient_data'?'недостаточно данных':'сохранён базовый прогноз')));
+      summary.append(make('h3','Что происходит и что делать'),make('p',brief.goal,'tla-summary-lead'));
+      if (brief.targetWarning) summary.append(make('p',brief.targetWarning,'tla-summary-warning'));
+      summary.append(make('p',brief.today),make('p',brief.since),make('p',brief.intervention),
+        make('p','Причина изменения мест пока не установлена. Наблюдение само по себе не доказывает, что изменение вызвано экспериментом.'),
+        make('h4','Следующая проверка'),make('p',brief.next));
+      if (brief.snapshotAt) summary.append(make('p','Последний расчёт '+asTime(brief.snapshotAt),'tla-muted'));
       const technical=make('details',null,'tla-director-disclosure');
-      technical.append(make('summary','Детали наблюдения'),coverage,
+      technical.append(make('summary','Данные и журнал наблюдения'),coverage,
         badge('Начало '+asTime(experiment.started_at)),badge('Дней '+asNumber(experiment.duration_days)),
-        ...resultLine(payload.result),...trend(payload),...intraday(payload,true));
+        ...resultLine(payload.result),...trend(payload),...intraday(payload,true),eventTable(payload));
       if(next) technical.append(badge('Следующий эксперимент',typeof next === 'string' ? next : next.reason || next.title || next.label));
-      const observed=make('details',null,'tla-director-disclosure');
-      observed.append(make('summary','Автоматические проверки'),recommendationCards(experiment,payload,refresh));
-      detail.replaceChildren(top,info,summary,actions,confirm,...(recommendations?[recommendations]:[]),
-        positionList,technical,observed);
+      detail.replaceChildren(top,info,summary,actions,confirm,...(recommendations && hasDecisions?[recommendations]:[]),
+        positionList,technical);
     } catch (error) {
       if (token !== selectedDetail || signal.aborted) return;
       detail.replaceChildren(pauseText('Эксперимент недоступен.'),button('Повторить',refresh));

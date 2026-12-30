@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { openRankingResearch } from '../assets/triovist-ranking-research-v2.mjs';
 import { listingTabs, recommendationCopy } from '../assets/triovist-listing-ai-v1.mjs';
-import { draftValues,changeState,filteredProducts,isDecision,rankLabel } from '../assets/triovist-listing-strategy-v1.mjs';
+import { draftValues,changeState,filteredProducts,isDecision,rankLabel,experimentBrief } from '../assets/triovist-listing-strategy-v1.mjs';
 
 class Element extends EventTarget {
   constructor(tag) {
@@ -122,7 +122,7 @@ test('research keeps the newest group, loads group-scoped versions and dismisses
 
 test('Listing AI opens director management and scopes only recorded changes to the comparison RPC', async () => {
   const source = await readFile(new URL('../assets/triovist-listing-ai-v1.mjs',import.meta.url),'utf8');
-  assert.deepEqual(Object.values(listingTabs),['Управление','Исследование','История']);
+  assert.deepEqual(Object.values(listingTabs),['Управление','Исследование']);
   assert.match(source,/let view = 'management'/);
   assert.match(source,/data-comparison-batch=.*item\.batch_id/);
   assert.match(source,/data-comparison-id=.*item\.id/);
@@ -150,6 +150,42 @@ test('embedded research keeps technical navigation and comparison details in com
   ui.close();
   delete globalThis.document;
   delete globalThis.window;
+});
+
+test('research explains missing evidence and a baseline-only forecast in plain language',async () => {
+  const root=fixture();
+  const ui=openRankingResearch(root,async (name,args) => args.p_view==='groups' ? {groups} : {
+    group:groups[0],hypotheses:[{id:'ads',label:'Рекламное размещение',status:'insufficient_data',
+      reason:'Нет проверенной истории рекламы.'}],
+    python_model:{model:{status:'baseline_preferred',metrics:{targets:{5:{baseline:{brier:.12},active:{brier:.14}}}}}},
+  },{embedded:true});
+  await ui.refresh();
+  click(root,'Дрели');
+  await tick();
+  assert.match(root.textContent,/Причина изменения позиций.*пока не установлена/);
+  assert.match(root.textContent,/Модель пока не предсказывает лучше предыдущего места товара/);
+  assert.match(root.textContent,/промометка не доказывают оплату/);
+  assert.match(root.textContent,/Нет проверенной истории рекламы/);
+  assert.equal(root.find(item=>item.tag==='summary'&&item.textContent==='Проверяемые факторы и причины нехватки данных')?.parent?.tag,'details');
+  ui.close();
+  delete globalThis.document;
+  delete globalThis.window;
+});
+
+test('experiment readout separates missing daily pairs from changes since start and from interventions',() => {
+  const brief=experimentBrief({target_rank:5,target_count:10},{
+    metrics:{top5_skus:0,exact_skus:17,sku_count:32},
+    daily_summary:{improved:2,worsened:9,left:4,day_changes:{unknown:32,improved:0,worsened:0}},
+    history:[{kind:'approve'}],
+    products:[{sku:'67/4/36',query:'конвектор',baseline_rank:22,observed_rank:38,change_state:'worsened'},
+      {sku:'67/4/9',query:'Конвектор',baseline_rank:32,observed_rank:45,change_state:'worsened'}],
+  });
+  assert.match(brief.goal,/В ТОП-5 сейчас 0 из цели 10.*17 из 32/);
+  assert.match(brief.today,/нет сопоставимых пар.*оценить нельзя/);
+  assert.match(brief.since,/рост 2, падение 9/);
+  assert.match(brief.intervention,/внесение на витрину.*не зафиксировано/);
+  assert.match(brief.next,/67\/4\/36, 67\/4\/9/);
+  assert.match(brief.targetWarning,/10 товаров в ТОП-5 недостижима для одной поисковой фразы/);
 });
 
 test('a parser description signal remains a verification note and stale stock cannot be approved',() => {

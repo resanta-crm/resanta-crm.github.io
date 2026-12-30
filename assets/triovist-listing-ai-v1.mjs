@@ -1,10 +1,9 @@
-import {openListingStrategy} from './triovist-listing-strategy-v1.mjs?v=3';
-import {createListingHelp,openRankingResearch} from './triovist-ranking-research-v2.mjs?v=4';
+import {openListingStrategy} from './triovist-listing-strategy-v1.mjs?v=4';
+import {createListingHelp,openRankingResearch} from './triovist-ranking-research-v2.mjs?v=5';
 
 export const listingTabs = Object.freeze({
   management: 'Управление',
   research: 'Исследование',
-  history: 'История',
 });
 const states = {unresolved: 'Позиция не определена', missing: 'Нет наблюдения', error: 'Ошибка сбора'};
 const actions = {approved: 'Согласована проверка', deferred: 'Отложено'};
@@ -314,10 +313,8 @@ export function openListingWorkspace(mount, rpc) {
         if (historySection === 'experiments') await showStrategy('history',strategyPane);
         else await readPane(historySection,pane(historySection));
       } else {
-        const owner = document.createElement('div'), recommendation=disclosure('recommendations','Архив сигналов по всем товарам');
-        recommendation.open=false;
-        recommendation.classList.add('tla-director-recommendations');
-        body.replaceChildren(owner,recommendation);
+        const owner = document.createElement('div');
+        body.replaceChildren(owner);
         await showStrategy('overview',owner);
       }
     } finally {
