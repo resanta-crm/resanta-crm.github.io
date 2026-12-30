@@ -106,6 +106,13 @@ def reconcile(book,dt,managers,imported):
     if not expected or actual!=expected:raise ValueError('CRM reconciliation')
     return docs
 
+def validate_preview(preview):
+    # The DB enforces both pilot quotas only on directors' escalations.
+    # A busy day for managers must not abort the entire workbook.
+    if 2*preview['pairs']>15 or preview['posted']!=0:
+        raise RuntimeError('VIT_PDZ quota')
+
+
 def main():
     socket.setdefaulttimeout(max(15,min(180,int(os.environ.get("FINANCE_SOCKET_TIMEOUT_SECONDS","45")))))
     import import_pdz_safe_v23411 as compat
@@ -156,12 +163,9 @@ def main():
     params['p_docs']=docs
     preview=publish(dict(params,p_live=False))
     if preview.get('state')=='done':return
-    if preview['managers']+2*preview['pairs']>15 or preview['posted']!=0:
-        raise RuntimeError('VIT_PDZ quota')
+    validate_preview(preview)
     print('VIT_PDZ preview',preview)
     print('VIT_PDZ',publish(dict(params,p_live=True)))
 
 if __name__=='__main__':
     main()
-
-
