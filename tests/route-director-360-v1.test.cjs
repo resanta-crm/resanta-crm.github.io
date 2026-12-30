@@ -31,7 +31,7 @@ test('only director receives dashboard or snapshot',()=>{
 test('renders the COMPLETE director screen, not just tabs (blank-screen regression)',()=>{
  const d=app('boss',[route('a','c1')],[client('c1')]);
  const html=d.dashboard.innerHTML;
- for(const section of ['class="rd-grid"','Покрытие клиентов · план','data-rd-fact-coverage','Краткий брифинг','class="rd-cal"','Маршрут на месяц','data-action="audit"','data-change="manager"','data-change="month"']){
+ for(const section of ['class="rd-grid"','Клиенты без маршрута','data-rd-fact-coverage','Краткий брифинг','class="rd-cal"','Маршрут на месяц','data-action="audit"','data-change="manager"','data-change="month"']){
   assert.ok(html.includes(section),'Missing on rendered screen: '+section);
  }
  assert.ok(html.length>5000,'The dashboard markup was truncated to the toolbar');
@@ -103,7 +103,9 @@ test('all-managers dashboard keeps independent daily capacity and office-day cou
  assert.equal(s.days['2026-11-02'].maxLoad,10);
  assert.equal(s.over,0); // 20 total across two managers is not over the individual 20-point limit.
  assert.equal(s.filled,3); // Mon: two managers, Tue: office day for one manager.
- assert.equal(s.working,42); // Two managers × 21 weekdays in Nov 2026.
+ assert.equal(s.working,30); // Two managers × 15 weekdays through the fixture date.
+ assert.equal(s.checkDays.length,27);
+ assert.ok(s.checkDays.every(x=>x.date<='2026-11-20'));
  assert.equal(s.percent,100);
 });
 test('all-managers view rejects historical rows for managers outside configured field scope',()=>{

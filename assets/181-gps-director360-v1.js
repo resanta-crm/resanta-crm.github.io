@@ -169,17 +169,19 @@ function dayChecks(row,dayKey,asOf){
   if(row.planned>0||row.covered>0)notes.push('Нет GPS-сеанса');
  }else if(!row.last_fix){
   notes.push(live&&Date.parse(asOf)-Date.parse(row.started)<=300000?'Ожидаем первую GPS-отметку':'Нет GPS-отметок');
- }else if(live&&Date.parse(asOf)-Date.parse(row.last_fix)>300000)notes.push('Проверить передачу GPS');
- if(row.check_visits)notes.push('Сверить GPS визитов');
- if(row.covered>0&&!row.arrival)notes.push('Уточнить время первой ТТ');
- if(row.long_stop)notes.push('Разобрать стоянку свыше 30 мин');
+ }else if(live&&Date.parse(asOf)-Date.parse(row.last_fix)>300000)notes.push('Нет новых координат · '+Math.floor((Date.parse(asOf)-Date.parse(row.last_fix))/60000)+' мин');
+ if(row.calendar_checks)notes.push('Сверить календарь · отчётов в дни отсутствия: '+num(row.calendar_checks));
+ if(row.refreshing)notes.push('Остановки уточняются');
+ if(!row.refreshing&&row.check_visits)notes.push('Сверить GPS визитов');
+ if(!row.refreshing&&row.covered>0&&!row.arrival)notes.push('Уточнить время первой ТТ');
+ if(!row.refreshing&&row.long_stop)notes.push('Разобрать стоянку свыше 30 мин');
  if(!live&&(!current||row.sessions.length)&&row.planned>row.covered)notes.push('Сверить оставшиеся ТТ · '+(row.planned-row.covered));
  if(row.sessions.length>1)notes.push('Несколько GPS-сеансов');
  if(notes.length)return notes;
  return [!row.sessions.length&&!row.planned?(row.excused?'Нет ТТ к выполнению':'Нет данных о маршруте'):live?'День продолжается':'Нет отмеченных вопросов'];
 }
 function mapHref(date,manager,session){
- const base='./assets/gps-viewer-v2360.html?v=day10';
+ const base='./assets/gps-viewer-v2360.html?v=day11';
  return session?base+'&amp;workday='+encodeURIComponent(session.id):base+'#day='+encodeURIComponent(date)+'&amp;worker='+encodeURIComponent(manager);
 }
 function dayRows(result){
@@ -188,7 +190,7 @@ function dayRows(result){
   const segments=sessions.length>1?'<small>Сеансы · '+sessions.map(s=>'<a href="'+mapHref(result.day,row.manager,s)+'" target="_blank" rel="noopener noreferrer">'+at(s.start)+'</a>').join(' · ')+'</small>':'';
   return '<tr data-day-row><td><a data-day-map-link href="'+href+'" target="_blank" rel="noopener noreferrer" aria-label="'+
    esc('Открыть карту · '+row.manager+' · '+result.day)+'">'+esc(row.manager)+'</a>'+segments+'</td><td>'+at(row.started)+'</td><td>'+
-   at(row.arrival)+'</td><td>'+(row.planned==null?'Нет данных':row.planned?num(row.covered)+' из '+num(row.planned):row.excused?'Нет ТТ к выполнению':'Нет плана')+(row.excused?'<small>Исключено по отсутствию · '+num(row.excused)+'</small>':'')+'</td><td>'+
+   (row.refreshing?'Уточняется':at(row.arrival))+'</td><td>'+(row.planned==null?'Нет данных':row.planned?num(row.covered)+' из '+num(row.planned):row.excused?'Нет ТТ к выполнению':'Нет плана')+(row.excused?'<small>Исключено по отсутствию · '+num(row.excused)+'</small>':'')+'</td><td>'+
    at(row.last_fix)+'</td><td>'+dayChecks(row,result.day,result.as_of).map(esc).join('<br>')+'</td></tr>';
  }).join('');
 }

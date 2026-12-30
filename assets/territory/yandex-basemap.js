@@ -17,7 +17,7 @@ function create(map){
   }
   function fallback(detail){
     release()
-    status('Резервная карта · OpenStreetMap',detail)
+    status('OpenStreetMap')
   }
   function timeout(){clearTimeout(drawTimer);drawTimer=setTimeout(()=>fallback('Яндекс Карты не ответили. Подключение можно повторить кнопкой «Обновить сейчас».'),15000)}
   function sendCamera(final){

@@ -9,14 +9,14 @@
 <script src="./vendor/supabase-js-2.121.0.js"></script>
 <link rel="stylesheet" href="./vendor/leaflet-1.9.4.css">
 <script src="./vendor/leaflet-1.9.4.js"></script>
-<script src="./territory/day-trace.js?v=5"></script>
+<script src="./territory/day-trace.js?v=20261230"></script>
 <script src="./territory/day-basemap.js?v=5"></script>
 <script src="./territory/yandex-tiles.js?v=1"></script>
-<script src="./territory/yandex-basemap.js?v=2"></script>
-<script src="./territory/day-map.js?v=7"></script>
+<script src="./territory/yandex-basemap.js?v=20261230"></script>
+<script src="./territory/day-map.js?v=20261230"></script>
 <script src="./territory/route-bases.js?v=1"></script>
 <script src="./territory/outlet-profile.js?v=2"></script>
-<script src="./territory/watch.js?v=8"></script>
+<script src="./territory/watch.js?v=20261230"></script>
 <style>
 :root{--a:#185FA5;--bg:#F8FAFC;--border:#E5E7EB;--text:#111827;--sub:#6B7280;--r:#991B1B;--am:#92400E;--g:#166534}
 *{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--text)}
@@ -76,7 +76,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
   <div class="card">
     <div class="row" style="margin-bottom:10px">
       <div id="mapStatus" class="msg info" style="flex:1;margin:0">Подключаю карту…</div>
-      <button id="focusNow" class="btn">📍 Где сейчас</button>
+      <button id="focusNow" class="btn">Последняя позиция</button>
       <button id="focusRoute" class="btn">🛣 Весь маршрут</button>
       <button id="focusPlan" class="btn">🗓 Весь план</button>
       <button id="toggleStops" class="btn">🔧 Диагностика GPS</button>
@@ -92,7 +92,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
           <button type="button" id="gd-outlet-toggle" aria-pressed="true">ТТ по пути</button>
         </div>
         <div id="map" aria-label="Карта рабочего дня"></div>
-        <div class="gd-key"><span class="gc-key-plan" id="gd-plan-key">Дорога по плану</span><span class="gc-key-gps">Факт GPS</span><span class="gc-key-detour">Заезд по пути</span><span id="gd-rec-key" class="gc-key-rec" hidden>Рекомендация</span></div>
+        <div class="gd-key"><span class="gc-key-plan" id="gd-plan-key">Дорога по плану</span><span class="gc-key-gps">Путь по GPS</span><span class="gc-key-detour">Заезд по пути</span><span id="gd-rec-key" class="gc-key-rec" hidden>Рекомендация</span></div>
         <div class="gc-pin-key"><span><i>№</i> План</span><span><i class="go-new">+ТТ</i> Новая ТТ</span><span><i class="go-crm-lead">CRM</i> Потенциальный</span><span><i class="go-crm-active">CRM</i> Действующий</span><span><i class="go-crm-lost">CRM</i> Потерянный</span><span><i class="go-review">?</i> На проверку</span></div>
         <small id="gd-track-range"></small>
         <div id="gd-playback" hidden>
@@ -101,6 +101,7 @@ body[data-gps-compact] #v2364wrap{display:none!important}.legend summary{cursor:
           <button type="button" data-step="1" aria-label="Следующая GPS-отметка">›</button>
         </div>
       </div>
+      <div id="gd-mileage" style="line-height:1.55;font-size:13px;margin:8px 0"></div>
       <details id="gd-deviations"><summary>Расхождение с планом <span id="gd-diff-status"></span></summary>
         <p>Сравнение с расчётной дорогой между точками исходного плана. Выезд к первой точке и возвращение тоже могут оказаться в стороне.</p>
         <p>Отмечаем серию GPS длиной от 45 секунд дальше 200 м от дороги с запасом на погрешность 50 м. Во время разрыва путь неизвестен.</p>
@@ -208,7 +209,7 @@ function visitPresentation(p,a){
     return{cls:'st-ok',title:'✅ Визит записан',note:'Посещение связано с маршрутом'};
   }
   if(state==='report_no_gps')return{cls:'st-warn',title:'⚠ Есть отчёт, требуется сверка GPS',note:(p.report_distance_to_tt??p.report_gps_distance)?'Расхождение '+dist(p.report_distance_to_tt??p.report_gps_distance):'Нужна проверка руководителя'};
-  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Есть отчёт, геозона ТТ не выверена':'Геозона ТТ не выверена',note:'Уточните положение магазина в карточке этой ТТ, чтобы CRM могла сопоставить визит с GPS.'};
+  if(state==='no_coordinates')return{cls:'st-warn',title:p.report_exists?'Есть отчёт, геозона ТТ не выверена':'Геозона ТТ не выверена',note:''};
   return{cls:a?.workday_status==='active'?'st-muted':'st-bad',title:pendingText(a),note:'Нет отчёта и подтверждения по GPS'};
 }
 function visitArrival(p){
@@ -221,16 +222,16 @@ function renderVisits(a){
   const plans=Array.isArray(a.planned_points)?a.planned_points:[];
   const missing=plans.filter(p=>String(p.state||'')==='no_coordinates'||!coord(p.lat,p.lng)).length;
    const warning=$('coordWarning');warning.classList.toggle('hide',!missing);
-   if(missing)warning.textContent='У '+missing+' из '+plans.length+' плановых ТТ нужно уточнить положение на карте. Трек менеджера отображается по полученным GPS-данным.';
+   if(missing)warning.textContent='На карте '+(plans.length-missing)+' из '+plans.length+' плановых ТТ. Трек менеджера отображается по полученным GPS-данным.';
    if(!plans.length){$('visits').innerHTML='<div class="muted">На этот день плановых ТТ нет.</div>';return;}
   $('visits').innerHTML=plans.map(p=>{
     const st=visitPresentation(p,a);
     const arrival=visitArrival(p);
-    const timing=[arrival?'У ТТ по GPS '+tm(arrival):'Прибытие по GPS не установлено',p.visit_created_at?'Отчёт '+tm(p.visit_created_at):''].filter(Boolean).join(' · ');
+    const timing=[arrival?'У ТТ по GPS '+tm(arrival)+(Date.parse(p.stop_end_at)>Date.parse(arrival)?' – '+tm(p.stop_end_at)+' · '+Math.round((Date.parse(p.stop_end_at)-Date.parse(arrival))/60000)+' мин':''):'Прибытие по GPS не установлено',p.visit_created_at?'Отчёт '+tm(p.visit_created_at):''].filter(Boolean).join(' · ');
     const where=[p.city,p.address].filter(Boolean).join(', ');
     return `<div class="visit">
       <div class="num">${esc(p.sort_order||'?')}</div>
-      <div><div style="font-weight:800">${esc(p.client_name||'Клиент')}</div><div class="muted">${esc(where||'Адрес не заполнен')}</div></div>
+      <div><div style="font-weight:800">${esc(p.client_name||'Клиент')}</div><div class="muted">${esc(where||'')}</div></div>
       <div><div class="${st.cls}">${esc(st.title)}</div><div class="muted" style="margin-top:4px">${esc(st.note)}</div><div class="muted">${esc(timing)}</div></div>
     </div>`;
   }).join('');
@@ -266,8 +267,10 @@ function render(a){
   const departureKnown=['confirmed_home_zone','suggested_start_zone'].includes(a.departure_basis)&&a.actual_departure_at;
   const depart=departureKnown?tm(a.actual_departure_at)+(a.departure_basis==='confirmed_home_zone'?' · по домашней зоне':' · по предполагаемой стартовой зоне'):'время не установлено';
   const arrivals=(a.planned_points||[]).map(visitArrival).filter(Boolean).sort((x,y)=>Date.parse(x)-Date.parse(y));
-  $('meta').textContent=a.workday_status==='active'?'Рабочий день открыт':a.workday_status==='completed'?'Рабочий день завершён':a.planned_count?'План на день':'Рабочий день не зарегистрирован';
-  const times=[['Начало GPS-сеанса',tm(a.gps_enabled_at)],['Выезд по GPS',depart],['Первая остановка у плановой ТТ',arrivals.length?tm(arrivals[0]):'Не установлена'],['Последняя GPS-отметка',tm(a.source_last_point_at)]];
+  $('meta').textContent=a.workday_status==='active'?'GPS-сеанс открыт':a.workday_status==='completed'?'Рабочий день завершён':a.planned_count?'План на день':'Рабочий день не зарегистрирован';
+  const trace=crmDayTrace.observations(a.scopedTrack||a.display_route_points||a.route_points||[]);
+  const movement=trace.runs.map(run=>run.find((p,i)=>i&&crmDayTrace.metres(run[0],p)>=120&&crmDayTrace.metres(run[i-1],p)>=3*(p[2]-run[i-1][2]))).find(Boolean);
+  const times=[['Начало GPS-сеанса',tm(a.gps_enabled_at)],departureKnown?['Выезд по GPS',depart]:['Движение по GPS',movement?tm(movement[2]*1000)+' · первая отметка в пути':'Пока не подтверждено'],['Первая остановка у плановой ТТ',arrivals.length?tm(arrivals[0]):'Не установлена'],['Последняя позиция GPS',trace.points.length?tm(trace.points.at(-1)[2]*1000):'—']];
   $('gpsTiming').innerHTML=a.workday_status==='planned'?'':times.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
 
   $('head').textContent=(a.manager_name||'GPS')+' · '+workDate(a.work_date);
@@ -379,13 +382,25 @@ async function loadWorkdayDetails(answer,cached,force,token,signal,onReady){
   const note=$('day-detail-status')
   note.textContent='Уточняем остановки и время выезда…'
   try{
-    let details=cached||await getAggregate(force,signal)
+    let details=force?await getAggregate(true,signal):cached||await getAggregate(false,signal)
     if(token!==dayToken)return
-    if(!force&&stale(details))details=await getAggregate(true,signal)
+    const behind=card=>stale(card)||answer.gps?.at(-1)?.[2]*1000>Date.parse(card.generated_at)
+    if(!force&&behind(details)){
+      try{details=await getAggregate(true,signal)}
+      catch{if(signal?.aborted||!details?.manager_name)throw Error('aggregate')}
+    }
     if(token!==dayToken)return
     if(details?.manager_name!==answer.worker||details.work_date!==answer.day)throw Error('Разбор остановок пока недоступен.')
     const tail=answer.gps?.at(-1)?.[2]*1000
     const useTrack=tail&&(answer.gps.length<6000||!(Date.parse(details.source_last_point_at)>tail+90000))
+    if(behind(details)){
+      if(useTrack)await drawMap({...details,scopedTrack:answer.gps,planned_points:[],physical_stops:[],offplan_visits:[]})
+      if(token!==dayToken)return
+      $('visTotal').textContent='Уточняется'
+      $('pf').textContent='Уточняется'
+      note.textContent='Данные о визитах уточняются. Повторите загрузку кнопкой «Обновить сейчас».'
+      return
+    }
     render(useTrack?{...details,scopedTrack:answer.gps}:details)
     onReady()
     note.textContent=''
@@ -422,7 +437,13 @@ async function boot(force=false,quiet=false){
         const roster=await rosterForDay(day,signal)
         if(token!==dayToken)return
         if(!['df','dfs'].includes(roster.role)||!roster.staff.includes(requested))throw e
-        const saved=header.cached||await getAggregate(false,signal)
+        let saved=header.cached||await getAggregate(false,signal)
+        if(token!==dayToken)return
+        if(stale(saved)){
+          const recalculated=await getAggregate(true,signal)
+          if(stale(recalculated))throw Error('Сводка визитов ещё пересчитывается.')
+          saved=recalculated
+        }
         if(token!==dayToken)return
         if(saved?.manager_name!==requested||saved.work_date!==day)throw e
         controller?.destroy();controller=null;map?.clearAdvice()
@@ -442,6 +463,10 @@ async function boot(force=false,quiet=false){
     if(answer?.uid!==viewerUid||!answer.worker||answer.day!==day||(requested&&answer.worker!==requested))throw Error('Не удалось подтвердить доступ к выбранному маршруту.')
     const a=crmGpsTerritory.personal(answer)
     render(a);primaryShown=true
+    if(workday){
+      $('visTotal').textContent='Уточняется'
+      $('pf').textContent='Уточняется'
+    }
     checkMapProvider(answer.day,answer.worker,!quiet,signal)
     document.body.dataset.dayRole=answer.role
     recentDays(answer)

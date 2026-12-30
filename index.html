@@ -103,13 +103,13 @@ const APP_VERSION = '2026-11-13-lera-approved-rollout-v4-lpr-birthdays-20261114-
 <script defer src="./assets/76-payment-executor-only-v23692.js?v=20261130-queue&warehouseDemand=20261203-1&actionCounts=20261214"></script>
 <script defer src="./assets/02-mobile-gps-base.js?negotiationsRelease=20261124-live1&v=23.6.258&controlRelease=20261113-v2&fallingRefresh=20261214-1&gpsFinish=20261216-2&gpsAndDraft=20261218b"></script>
 <script defer src="./assets/123-gps-home-zones-v236419.js?v=23.6.419&compact=1"></script>
-<script defer src="./assets/197-gps-map-unified-v1.js?v=20261109-map1&track=20261130&crmReview=20261201&contextAssignments=20261217b&gpsTrack=20261217&dayCard=20261229h"></script>
+<script defer src="./assets/197-gps-map-unified-v1.js?v=20261109-map1&track=20261130&crmReview=20261201&contextAssignments=20261217b&gpsTrack=20261217&dayCard=20261229h&routeMetrics=20261230"></script>
 <script defer src="./assets/124-gps-director-report-v236427.js?v=20261109-decisions1&fix=sidarovich-tabs2"></script>
 <script defer src="./assets/315-gps-day-review-v1.js?v=20261130&videoAudit=20261202-2&gpsTiming=20261229"></script>
 <link rel="stylesheet" href="./assets/territory/month-coverage.css?v=1">
-<script defer src="./assets/territory/month-coverage.js?v=2"></script>
-<script defer src="./assets/322-route-fact-coverage-v1.js?v=20261229a"></script>
-<script defer src="./assets/181-gps-director360-v1.js?v=20261109-decisions1&filter=20261109-3&day=20261130&compact=1&crmReview=20261201&videoAudit=20261202-2&coverage=20261218&gpsTiming=20261229&dayRows=1&absences=1"></script>
+<script defer src="./assets/territory/month-coverage.js?v=2&routeMetrics=20261230"></script>
+<script defer src="./assets/322-route-fact-coverage-v1.js?v=20261229a&routeMetrics=20261230"></script>
+<script defer src="./assets/181-gps-director360-v1.js?v=20261109-decisions1&filter=20261109-3&day=20261130&compact=1&crmReview=20261201&videoAudit=20261202-2&coverage=20261218&gpsTiming=20261229&dayRows=1&absences=1&routeMetrics=20261230"></script>
 <script defer src="./assets/272-gps-first-tt-lateness-v1.js?v=20261113-evidence1"></script>
 <script defer src="./assets/183-gps-store-verify-v1.js?v=20261106-geoonce1"></script>
 <script defer src="./assets/125-gps-integrity-v236429.js?v=23.6.445"></script>
@@ -987,8 +987,8 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
           <div class="page-title" style="margin-bottom:0">🗺️ Маршрут дня</div>
           <span style="font-size:12px;color:var(--sub)" id="route-date-label"></span>
-          <a class="chip" href="./assets/gps-viewer-v2360.html?v=day10#today" target="_blank" rel="noopener noreferrer">Карта дня · ТТ по пути</a>
-          <a class="chip" href="./assets/gps-viewer-v2360.html?v=day10#tomorrow&amp;visits=1" target="_blank" rel="noopener noreferrer">Маршрут визитов на завтра</a>
+          <a class="chip" href="./assets/gps-viewer-v2360.html?v=day11#today" target="_blank" rel="noopener noreferrer">Карта дня · ТТ по пути</a>
+          <a class="chip" href="./assets/gps-viewer-v2360.html?v=day11#tomorrow&amp;visits=1" target="_blank" rel="noopener noreferrer">Маршрут визитов на завтра</a>
         </div>
 
         <!-- Автомаршрут -->
@@ -2043,7 +2043,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/165-kpi360-mpp-competition-v1.js?v=20261102-1"></script>
 <script defer src="./assets/160-manager-kpi360-visual-v2.js?v=20261102-5&pilotRollout=20261124-kpi1&pilotScreen=20261124-2&review=20261202-sales-ops&salesFact=20261204-1&growth=20261207-1"></script>
 <!-- Director-only Routes 360: read-only calendar dashboard with existing day approval/editor. -->
-<script defer src="./assets/166-route-director-360-v1.js?v=20261103-legal2&month=20261130&crmReview=20261201&followup=20261201-1&shelfFilters=20261201&actionCounts=20261214&coverage=20261218&dayCard=20261229h&monthCoverage=1&absences=1"></script>
+<script defer src="./assets/166-route-director-360-v1.js?v=20261103-legal2&month=20261130&crmReview=20261201&followup=20261201-1&shelfFilters=20261201&actionCounts=20261214&coverage=20261218&dayCard=20261229h&monthCoverage=1&absences=1&routeMetrics=20261230"></script>
 <script defer src="./assets/132-route-ai-action-v1.js?crmReview=20261201&followup=20261201-1"></script>
 <!-- Tasks 360 Uni A / Uni X: presentation only, existing approvals and task reports remain authoritative. -->
 <script defer src="./assets/167-tasks-360-v1.js?v=20261102-1"></script>
@@ -2054,7 +2054,7 @@ html.native-app .modal-bg{padding-top:max(20px,var(--safe-top));padding-right:ma
 <script defer src="./assets/crm-action-inbox.js?v=20261214&videoFix=20261215&monthlyView=20261230-1&actsRollup=1"></script>
 <link rel="stylesheet" href="./assets/context-assignments-v1.css?v=20261217c">
 <script defer src="./assets/context-assignments-v1.js?v=20261217e"></script>
-<script defer src="./assets/185-mobile-navigation-v1.js?v=20261106-1&actionCounts=20261214&videoFix=20261215&gpsTrack=20261217&dayCard=20261229h"></script>
+<script defer src="./assets/185-mobile-navigation-v1.js?v=20261106-1&actionCounts=20261214&videoFix=20261215&gpsTrack=20261217&dayCard=20261229h&routeMetrics=20261230"></script>
 <!-- Notice-only release guard: never reload a live CRM tab automatically. -->
 <script defer src="./assets/186-crm-release-guard-v1.js?v=20261106-1"></script>
 <!-- Isolated ABC 360: read-only, uses original ABC engine and CSV export. -->

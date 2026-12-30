@@ -73,3 +73,18 @@ test('confirmed departure adds only the local road leg into the chosen first vis
   assert.equal(best.eta[0],545);assert.equal(best.legs.length,2)
   assert.equal(solve(stops,arcs,{start:540,end:1080,reserve:20}).original.startLeg,null)
 })
+
+test('fuel comparison uses only complete observed legs, excluding travel before and after the stops',()=>{
+ const {mileage}=require('../assets/territory/day-trace.js')
+ const gps=observations([[53,27,10],[53.001,27,20],[53.002,27,30],[53.003,27,40]])
+ const stops=[{start:10,end:20,xy:[53.001,27]},{start:30,xy:[53.002,27]}]
+ const road={legs:[{km:.1}]}
+ const result=mileage(gps,stops,road)
+ assert.equal(result.pairs.length,1)
+ assert.ok(result.km>.33&&result.pairs[0].km<.112)
+ assert.equal(mileage(gps,stops,{...road,partial:true}).pairs.length,0)
+ assert.equal(mileage(gps,stops.slice().reverse(),road).pairs.length,0)
+ assert.equal(mileage(gps,stops.map(s=>({...s,xy:null})),road).pairs.length,0)
+ const broken=observations([[53.001,27,20],[53.0015,27,25],[53.002,27,160]])
+ assert.equal(mileage(broken,[stops[0],{...stops[1],start:160}],road).pairs.length,0)
+})

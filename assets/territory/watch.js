@@ -383,7 +383,7 @@ function mount(body,io){
    }
    const missing=rows.filter(v=>!v.xy)
    if(!rows.length)messageText='На этот день полевые визиты не запланированы.'
-   else if(missing.length)messageText='Уточните координаты точек '+missing.map(p=>'№ '+p.idx).join(', ')+'. Сравнение пока недоступно.'
+   else if(missing.length)messageText=''
    else if(rows.length>60)messageText='В дне больше 60 визитов. Все обязательные точки показаны, расчёт времени недоступен.'
    else if(settings.start>=settings.end||rows.some(p=>p.close-p.open<p.stay))messageText='Обязательный визит не помещается в доступное окно. Согласуйте время или перенос визита.'
    else{
@@ -451,7 +451,7 @@ function mount(body,io){
      (stored.length&&!draftIds?'<small>Порядок менеджера сохранён</small>':'')+'</section>'
  }
  function summary(){
-   if(!order)return message(messageText)
+   if(!order)return rows.some(r=>!r.xy)?'':message(messageText)
    const diff=base.drive-order.drive,changed=String(base.order)!==String(order.order)
    const slack=settings.end-order.finish
    const slots=wholeShiftSlots(data.plan,settings.start,settings.end)&&rows.reduce((n,r)=>n+r.stay,0)===settings.end-settings.start
@@ -528,7 +528,7 @@ function mount(body,io){
    const actions=isLead()&&repeatVisit(p)?chip('Поручить повторный заезд','assign'):
      candidate&&!d?.pending&&!p.fact.task&&!p.fact.visited&&!p.fact.reported?(isLead()?chip(fits?'Поручить заезд':'Поручить на другую дату','assign'):fits?chip('Заехать на презентацию','accept'):''):''
    el.innerHTML='<div class="gd-kind go-'+p.appearance.key+'">'+esc(p.label)+chip('Закрыть','close')+'</div><h3>'+esc(p.name)+'</h3>'+
-     '<p>'+esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')+'</p>'+
+     '<p>'+esc([p.city,p.address].filter(Boolean).join(', ')||'')+'</p>'+
      (d?.result?'<b>После точки № '+d.after+' · '+clock(d.time)+'</b><p>Дорога '+round(d.km)+' км · '+d.drive+' мин дополнительно<br>На визит '+d.stay+' мин · '+(d.slack<0?'весь маршрут выйдет за конец смены на '+(-d.slack)+' мин':'останется '+d.slack+' мин')+'</p>'+(!d.fits?message('Заезд выходит за согласованные условия дня.'):''):message(detourText(p)))+
      (!p.hours&&candidate?'<small>Часы работы уточните перед заездом.</small>':'')+profileEvidence(p)+evidence(p)+actions+(!isLead()&&day<=today()&&(candidate||p.fact.assigned||planned(p))?chip('Записать результат презентации','visit'):'')+
      (formKind?editor(p,formKind==='order'?['order']:['visit','reason'],formKind==='visit'):'')+
@@ -580,13 +580,9 @@ function mount(body,io){
    const feedback=p.events.filter(e=>e.kind==='reason'||e.kind==='review')
    const allowed=isLead()?['review',...(feedback.some(e=>e.day===day)?['confirm']:[])]:['card','reason']
    return (full?'':header)+`<p>${status[p.type]} · ${esc(agent)} · ${esc(p.fact.state)} ${Number.isFinite(near)?' · GPS '+Math.round(near)+' м':''}</p>
-   <div class="tw-kpi">${text('Приоритет',ai.score==null?ai.rank:ai.rank+' · '+ai.score)+text('Продажа 1С',p.last_sale)+text('Отклонение',p.away<Infinity?Math.round(p.away)+' м':null)+text('УНП',p.tax)}</div>
-   <p>${esc([p.city,p.address].filter(Boolean).join(', ')||'Адрес уточняется')} · ${p.xy.map(x=>Number(x).toFixed(5)).join(', ')}<br>${esc(p.phone||'Телефон уточняется')} · ${esc(p.hours||'Часы уточняются')}<br>${anchor(p.site,'Сайт')} · ${anchor(p.image,'Фото')} · ${esc(p.source)}</p>
+   <p>${esc([p.city,p.address].filter(Boolean).join(', '))}<br>${esc(p.phone||'Телефон уточняется')} · ${esc(p.hours||'Часы уточняются')}<br>${anchor(p.site,'Сайт')} · ${anchor(p.image,'Фото')} · ${esc(p.source)}</p>
    ${p.linked?.length?message('Карточки CRM: '+p.linked.map(c=>c.name).join(' · ')):''}
    ${compare?'<b>Возможное совпадение</b><div>'+compare+'</div>':''}
-   ${ai.score==null?'':`<details><summary>Локальная оценка · ${ai.score}/100</summary>
-   <p>${esc(ai.brands||'Уточнить профиль')} · ${esc(ai.offer||'Согласовать ассортимент')}<br>${esc(ai.advice)}</p>
-   ${message(ai.reason+'. Оценка по профилю, полноте контактов и сходству с клиентами. Предложение требует проверки спроса и наличия.')}</details>`}
    <details open><summary>Контакты и поручения</summary>
    ${eventLog(p.events)}${recent||(!p.events.length?message('Нет истории за выбранный период.'):'')}</details>
    ${editor(p,allowed)}`
@@ -629,9 +625,7 @@ function mount(body,io){
 
  function render(){
    if(!same()||!data)return
-   const other=[['day','По пути'],['zones','Участки'],['report','Контроль']]
    body.innerHTML='<div class="gd-detail" hidden></div>'+visitItinerary()+summary()+
-     '<div class="gd-tabs">'+other.map(([k,n])=>chip(n,'tab',k,k===screen)).join('')+'</div>'+
      (screen==='day'?'<h3>'+ (day<today()?'Точки у маршрута':'Куда заехать на презентацию')+'</h3>'+(day<today()?'<small>По доступному сейчас справочнику. Состояние точки на выбранную дату требует подтверждения.</small>':'')+'<label class="gd-search">Найти точку по пути<input type="search" data-key="search" value="'+esc(search)+'" placeholder="Название или адрес"></label><div class="gd-list"></div>'+
        '<details><summary>Условия маршрута</summary>'+input('band','Радиус поиска, м',band,'number','min="50" max="2000" step="50"')+
        input('extra','Допустимый заезд в дороге, мин',extra,'number','min="0" max="180"')+settingsPanel()+'</details>':

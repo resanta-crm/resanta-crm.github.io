@@ -138,9 +138,43 @@ function create(){
     const lines=observed.runs.filter(run=>run.length>1)
     return [...plan,...(displayedRoute()?.startLeg?.line||[]),...(lines.length?lines.flat():observed.points)]
   }
+  function drawMileage(){
+    const node=by('gd-mileage')
+    if(!node)return
+    node.hidden=!historyRows.length&&!observed.points.length
+    node.replaceChildren()
+    const road=state.base,km=x=>x.toLocaleString('ru-RU',{maximumFractionDigits:1,minimumFractionDigits:1})+' км'
+    const ordered=historyRows.slice().sort((a,b)=>a.idx-b.idx)
+    const matching=state.rows?.length===ordered.length&&state.rows.every((r,i)=>
+      r.id!=null&&String(r.id)===String(ordered[i].id)&&r.xy&&ordered[i].xy&&crmDayTrace.metres(r.xy,ordered[i].xy)<50)
+    const result=crmDayTrace.mileage(observed,ordered,matching?road:null)
+    const line=document.createElement('div')
+    const fullPlan=!road?.partial&&road?.legs?.length&&state.rows?.length===road.legs.length+1&&state.rows.every(r=>r.xy)&&road.legs.every(l=>Number.isFinite(l.km))
+    const distance=fullPlan?km(road.legs.reduce((s,l)=>s+l.km,0)):'—'
+    line.textContent='План между ТТ · '+distance+'   /   Вся запись GPS · '+(observed.runs.some(r=>r.length>1)?km(result.km):'—')
+    node.append(line)
+    const subtitle=document.createElement('small')
+    subtitle.textContent='План по дорогам без пробок. Весь записанный путь GPS включает подъезд к первой ТТ. Разрывы пропущены.'
+    node.append(subtitle)
+    const totals=result.pairs.reduce((t,p)=>({plan:t.plan+p.plan,km:t.km+p.km}),{plan:0,km:0})
+    const status=document.createElement('div')
+    status.textContent=!fullPlan?'Сравнение пробега · —':result.pairs.length?'Между подтверждёнными остановками · план '+km(totals.plan)+' · GPS '+km(totals.km)+' · разница '+(totals.km>totals.plan?'+':'')+km(totals.km-totals.plan):
+      'Для сравнения пробега нужны две соседние ТТ с подтверждёнными остановками и непрерывным GPS.'
+    node.append(status)
+    for(const pair of result.pairs){
+      const b=document.createElement('button')
+      b.type='button';b.className='gc-interval'
+      b.textContent='№ '+pair.from+' → № '+pair.to+' · '+time(pair.start)+' – '+time(pair.end)+' · план '+km(pair.plan)+' · GPS '+km(pair.km)
+      b.onclick=()=>{mode='both';redraw();fit(observed.points.filter(p=>p[2]>=pair.start&&p[2]<=pair.end))}
+      node.append(b)
+    }
+  }
   function drawActual(){
     trace.clearLayers();if(cursor){cursor.remove();cursor=null}
     if(mode==='plan')return
+    const tail=observed.points.at(-1)
+    if(tail&&observed.points.length>1)L.circleMarker(tail,{pane:'observedTrack',radius:10,color:'#fff',weight:3,fillColor:'#086659',fillOpacity:1})
+      .bindTooltip('GPS · '+time(tail[2]),{permanent:true,direction:'top',offset:[0,-10]}).addTo(trace)
     for(const run of observed.runs){
       if(run.length===1){
         L.circleMarker(run[0],{pane:'observedTrack',radius:3,color:'#16796b',weight:1,fillOpacity:1})
@@ -185,8 +219,10 @@ function create(){
   function updateComparison(){
     if(lastBase===state.base&&lastTrace===observed)return
     lastBase=state.base;lastTrace=observed
-    comparison=state.base?.partial?null:crmDayTrace.deviations(observed,state.base?.legs)
-    by('gd-diff-status').textContent=!observed.points.length?'Нет надёжных отметок GPS.':state.base?.partial?'Часть дорог плана не определена. На карте показаны известные участки.':comparison===null?'Нужен расчёт дороги между плановыми точками.':!observed.runs.some(run=>run.length>1&&run.at(-1)[2]-run[0][2]>=45)?'Недостаточно непрерывных отметок GPS для сравнения.':
+    drawMileage()
+    comparison=state.base?.partial||state.rows?.some(r=>!r.xy)?null:crmDayTrace.deviations(observed,state.base?.legs)
+    by('gd-deviations').hidden=comparison==null||!observed.points.length||!!state.base?.partial
+    by('gd-diff-status').textContent=comparison==null?'':!observed.runs.some(run=>run.length>1&&run.at(-1)[2]-run[0][2]>=45)?'Недостаточно непрерывных отметок GPS для сравнения.':
       comparison.length?'В стороне от плана · '+comparison.length:'На доступных отрезках расхождений по критерию не найдено.'
     by('gd-diff-list').replaceChildren()
     for(const row of comparison||[]){
@@ -224,8 +260,13 @@ function create(){
       const first=observed.points[0],last=observed.points.at(-1),count=observed.points.length
       slider.max=Math.max(0,count-1);slider.disabled=count<2
       by('gd-track-range').textContent=count?time(first[2])+' – '+time(last[2])+' · '+count+' отм.'+(observed.breaks?' · разрывы '+observed.breaks:'')+(a.scopedTrack?.length>=6000?' · первые 6000 отметок':''):'За день ещё нет качественных отметок GPS'
-      by('mapStatus').textContent=count?'Факт GPS · '+count+' отметок'+(observed.breaks?' · есть разрывы':''):'Нет надёжных отметок GPS'
-      historyRows=(a.planned_points||[]).map((p,i)=>({id:p.route_plan_id,xy:coord(p.lat,p.lng),idx:p.sort_order||i+1,name:p.client_name,city:p.city,note:visitPresentation(p,a).title}))
+      const live=a.workday_status==='active',age=count?Math.max(0,Math.floor((Date.now()/1000-last[2])/60)):0
+      by('focusNow').textContent='Последняя позиция'
+      by('focusNow').disabled=!count
+      by('mapStatus').textContent=count?(live?(age>5?'Нет новых координат · '+age+' мин':'GPS обновляется'):'Запись GPS')+' · '+time(last[2]):'Нет надёжных координат GPS'
+      by('mapStatus').classList.toggle('warn',!!(live&&(!count||age>5)))
+      by('gd-track-range').textContent+=count&&observed.breaks?' · интервалы без записи: '+observed.runs.slice(1).map((run,i)=>time(observed.runs[i].at(-1)[2])+'–'+time(run[0][2])).slice(0,4).join(', '):''
+      historyRows=(a.planned_points||[]).map((p,i)=>({id:p.route_plan_id,xy:coord(p.lat,p.lng),idx:p.sort_order||i+1,name:p.client_name,city:p.city,start:Date.parse(visitArrival(p))/1000,end:Date.parse(p.stop_end_at)/1000,note:visitPresentation(p,a).title}))
       if(!state.rows?.length)drawPlan(historyRows)
       if(!pinned){
         const pts=extent()

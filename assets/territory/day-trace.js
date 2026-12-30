@@ -22,6 +22,28 @@ function observations(rows){
   cut()
   return {runs,points,breaks}
 }
+// Compare only consecutive, timed stops reached in plan order in one uninterrupted run.
+function mileage(track,stops,road){
+  const legs=road?.legs||[],runs=track.runs;
+  const total=runs.reduce((sum,run)=>sum+run.reduce((m,p,i)=>i?m+metres(run[i-1],p):0,0),0);
+  const pairs=[];
+  if(!road?.partial&&legs.length===stops.length-1){
+    for(let i=0;i<legs.length;i++){
+      const a=stops[i],b=stops[i+1],leg=legs[i];
+      if(!a.xy||!b.xy||!Number.isFinite(leg?.km)||leg.km<=0)continue;
+      if(![a.start,a.end,b.start].every(Number.isFinite)||a.start>=a.end||a.end>=b.start)continue;
+      if(stops.some(s=>s.start>a.end&&s.start<b.start))continue;
+      const run=runs.find(r=>r[0][2]<=a.end&&r.at(-1)[2]>=b.start);
+      if(!run)continue;
+      const part=run.filter(p=>p[2]>=a.end&&p[2]<=b.start);
+      if(part.length<2||part[0][2]-a.end>30||b.start-part.at(-1)[2]>30||
+        metres(part[0],a.xy)>100||metres(part.at(-1),b.xy)>100)continue;
+      const km=part.reduce((sum,p,j)=>j?sum+metres(part[j-1],p)/1000:0,0);
+      pairs.push({from:i+1,to:i+2,km,plan:leg.km,start:a.end,end:b.start});
+    }
+  }
+  return {km:total/1000,pairs};
+}
 function separation(p,a,b){
   const dx=111195*Math.cos(p[0]*Math.PI/180),dy=111195
   const x=(a[1]-p[1])*dx,y=(a[0]-p[0])*dy,u=(b[1]-a[1])*dx,v=(b[0]-a[0])*dy
@@ -106,7 +128,7 @@ function reviewStops(day){
   finish()
   return result
 }
-const api={observations,deviations,metres,reviewStops}
+const api={mileage,observations,deviations,metres,reviewStops}
 if(typeof module!=='undefined'&&module.exports)module.exports=api
 else root.crmDayTrace=api
 })(typeof window==='undefined'?globalThis:window)

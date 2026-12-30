@@ -32,16 +32,16 @@ function yearMonths(year){
 function summary(state){
  return state.months.map(m=>{
   const x=state.results.get(m),title=esc(monthName(m));
-  if(!x)return '<tr><td>'+title+'</td><td colspan="5">'+(x===null?'Не удалось загрузить. Нажмите «Обновить».':'Загружаем…')+'</td></tr>';
+  if(!x)return '<tr><td>'+title+'</td><td colspan="6">'+(x===null?'Не удалось загрузить. Нажмите «Обновить».':'Загружаем…')+'</td></tr>';
   const partial=x.period.cutoff<x.period.to,remaining=x.planned_points-x.covered_points;
   return '<tr><td><button type="button" data-mc-month="'+m+'" aria-expanded="'+(state.selected===m)+'">'+title+'</button>'+
-   (partial?'<small>Факт по '+day(x.period.cutoff)+'</small>':'')+'</td><td>'+x.planned_points+
-   (x.excused_points?'<small>Утверждено '+x.original_planned_points+' · исключено '+x.excused_points+'</small>':'')+'</td><td>'+x.covered_points+'</td><td>'+
-   pct(x.covered_points,x.planned_points)+'</td><td>'+remaining+'</td><td>'+x.offplan_points+'</td></tr>';
+   (partial?'<small>Факт по '+day(x.period.cutoff)+'</small>':'')+'</td><td>'+pct(x.routed_clients,x.base_clients)+'<small>'+(x.base_clients==null?'—':x.routed_clients+' из '+x.base_clients+' · только прозвон '+x.call_only_clients)+'</small></td><td>'+(x.original_planned_points??x.planned_points)+
+   (x.excused_points?'<small>К выполнению '+x.planned_points+' · исключено '+x.excused_points+'</small>':'')+'</td><td>'+x.covered_points+' из '+x.planned_points+'</td><td>'+
+   pct(x.covered_points,x.planned_points)+'</td><td>'+pct(remaining,x.planned_points)+'<small>'+remaining+' ТТ</small></td><td>'+x.offplan_points+'</td></tr>';
  }).join('');
 }
 function mapLink(date,manager){
- return '<a href="./assets/gps-viewer-v2360.html?v=day10#day='+encodeURIComponent(date)+'&amp;worker='+encodeURIComponent(manager)+'" target="_blank" rel="noopener noreferrer">'+esc(day(date))+'</a>';
+ return '<a href="./assets/gps-viewer-v2360.html?v=day11#day='+encodeURIComponent(date)+'&amp;worker='+encodeURIComponent(manager)+'" target="_blank" rel="noopener noreferrer">'+esc(day(date))+'</a>';
 }
 function outletList(state){
  const cutoff=state.detail.period.cutoff,query=state.search.trim().toLocaleLowerCase('ru');
@@ -55,22 +55,23 @@ function outletList(state){
 function detail(state){
  if(!state.selected)return '';
  const x=state.detail,m=state.selected;
- let body=x?'<p>'+x.covered_points+' из '+x.planned_points+' ТТ по плану месяца · '+pct(x.covered_points,x.planned_points)+'</p>':'';
+ let body=x?'<p>'+x.covered_points+' из '+x.planned_points+' ТТ по плану месяца · '+pct(x.covered_points,x.planned_points)+' · осталось '+pct(x.planned_points-x.covered_points,x.planned_points)+'</p>':'';
+ if(x?.base_clients!=null)body+='<p>В маршруте '+x.routed_clients+' из '+x.base_clients+' клиентов · '+pct(x.routed_clients,x.base_clients)+'. Только прозвон · '+x.call_only_clients+'.</p>';
  if(x?.excused_points)body+='<p>Утверждено '+x.original_planned_points+' ТТ. Исключено по отпуску или больничному · '+x.excused_points+'.</p>';
  if(x&&x.period.cutoff<x.period.to)body+='<p>К '+day(x.period.cutoff)+' срок наступил у '+x.due_points+' ТТ. Посещено из них '+x.due_covered_points+' ('+pct(x.due_covered_points,x.due_points)+').</p>';
- if(x)body+='<div class="mc-scroll"><table><thead><tr><th>Менеджер</th><th>Посещено из плана</th><th>Выполнение</th><th>Вне плана</th></tr></thead><tbody>'+
-  x.manager_rows.map(r=>'<tr><td>'+esc(r.manager)+'</td><td>'+r.covered+' из '+r.planned+(r.excused?'<small>Исключено · '+r.excused+'</small>':'')+'</td><td>'+pct(r.covered,r.planned)+'</td><td>'+(r.actual-r.covered)+'</td></tr>').join('')+'</tbody></table></div>'+
-  '<div class="mc-controls"><label>Точки плана <select data-mc-status>'+[['all','В плане к выполнению'],['visited','Посещены'],['due','Визит не подтверждён к сроку'],['future','Срок впереди'],['excused','Исключены по отсутствию · '+(x.excused_points||0)]].map(([key,title])=>
+ if(x)body+='<div class="mc-scroll"><table><thead><tr><th>Менеджер</th><th>В маршруте, % базы</th><th>Посещено из плана</th><th>Выполнение</th><th>Осталось</th><th>Вне плана</th></tr></thead><tbody>'+
+  x.manager_rows.map(r=>'<tr><td>'+esc(r.manager)+(r.calendar_checks?'<small>Сверить с отсутствиями · '+r.calendar_checks+' отч.</small>':'')+'</td><td>'+pct(r.routed_clients,r.base_clients)+'<small>'+(r.base_clients==null?'—':r.routed_clients+' из '+r.base_clients+' · только прозвон '+r.call_only_clients)+'</small></td><td>'+r.covered+' из '+r.planned+(r.excused?'<small>Исключено · '+r.excused+'</small>':'')+'</td><td>'+pct(r.covered,r.planned)+'</td><td>'+pct(r.planned-r.covered,r.planned)+'</td><td>'+(r.actual-r.covered)+'</td></tr>').join('')+'</tbody></table></div>'+
+  '<div class="mc-controls"><label>Показать ТТ <select data-mc-status>'+[['all','В плане к выполнению'],['visited','Посещены'],['due','Визит не подтверждён к сроку'],['future','Срок впереди'],['excused','Исключены по отсутствию · '+(x.excused_points||0)]].map(([key,title])=>
    '<option value="'+key+'"'+(key===state.status?' selected':'')+'>'+title+'</option>').join('')+'</select></label><label>Поиск <input data-mc-search type="search" value="'+esc(state.search)+'" placeholder="Клиент, город или адрес"></label></div><div data-mc-list>'+outletList(state)+'</div>';
  return '<section class="mc-detail"><h4>'+esc(monthName(m))+' '+m.slice(0,4)+'</h4>'+(body||'<p role="status">'+(state.detailError?'Расшифровка недоступна. Нажмите «Обновить».':'Загружаем торговые точки…')+'</p>')+'</section>';
 }
 function paint(host,state){
  if(!active(host,state))return;
  const years=[];for(let y=+today().slice(0,4);y>=2026;y--)years.push(y);
- host.innerHTML='<section class="rfc-panel mc"><div class="mc-controls"><h3>Покрытие ТТ по месяцам</h3><label>Год <select data-mc-year>'+years.map(y=>'<option'+(String(y)===state.year?' selected':'')+'>'+y+'</option>').join('')+
+ host.innerHTML='<section class="rfc-panel mc"><div class="mc-controls"><h3>Маршруты по месяцам</h3><label>Год <select data-mc-year>'+years.map(y=>'<option'+(String(y)===state.year?' selected':'')+'>'+y+'</option>').join('')+
   '</select></label><button type="button" data-mc-refresh>Обновить</button></div><p class="rfc-sub">'+esc(state.manager==='all'?'Все доступные менеджеры':state.manager)+
-  ' · уникальные ТТ в утверждённом плане каждого менеджера за месяц</p><div class="mc-scroll"><table><thead><tr>'+
-  ['Месяц','План к выполнению, ТТ','Посещено из плана','Выполнение','Осталось из плана','Посещено вне плана'].map(h=>'<th scope="col">'+h+'</th>').join('')+
+  ' · охват по текущей базе рабочих и потенциальных клиентов. Задачи на прозвон без визита показаны отдельно.</p><div class="mc-scroll"><table><thead><tr>'+
+  ['Месяц','В маршруте, % базы','Утверждено ТТ','Посещено из плана','Выполнение','Осталось от плана','Посещено вне плана'].map(h=>'<th scope="col">'+h+'</th>').join('')+
   '</tr></thead><tbody>'+summary(state)+'</tbody></table></div><p class="rfc-sub">Если все даты визита к ТТ пришлись на зарегистрированный отпуск или больничный, из плана исключаются только точки без подтверждённого посещения. До 19.08.2026 действовал прежний порядок подтверждения по сохранённому отчёту.</p>'+detail(state)+'</section>';
 }
 async function loadDetails(host,state,month,force){

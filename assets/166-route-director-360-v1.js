@@ -8,6 +8,17 @@ if(w.RESANTA_ROUTE_DIRECTOR_360_V1)return;
 const ID='route-director-360',PAGE='page-routes-boss',CSS=ID+'-styles',DAY_LIMIT=20;
 const S={month:'',manager:'all',day:'',ai:null,editor:false,audit:false,auditLoading:false,auditError:'',missingLimit:25,missingSearch:'',missingOpen:false,officeBusy:false,officeMessage:''};
 const officeRequests=new Map();
+let calendarAbsences=[],calendarLoaded=false;
+w.addEventListener('crm-tasks-updated',()=>{
+ if(calendarLoaded&&typeof allManagerAbsences!=='undefined'&&calendarAbsences!==allManagerAbsences){
+  calendarAbsences=allManagerAbsences;
+  if(boss()&&page()?.classList.contains('active'))render();
+ }
+});
+function away(manager,day){
+ return calendarAbsences.some(a=>normalized(a.manager_name)===normalized(manager)&&a.status==='active'&&
+  ['отпуск','больничный'].includes(String(a.reason).trim().toLowerCase())&&a.date_from<=day&&a.date_to>=day);
+}
 let legalLabels=new Map(),legalEntities=new Map(),labelsLoaded=false,labelsBusy=false;
 async function refreshLegalLabels(){
  if(!boss()||labelsBusy)return;
@@ -62,10 +73,11 @@ function snapshot(){
  const byName=new Map();active.forEach(c=>{const k=normalized(c.manager_name)+'|'+normalized(c.name);if(!byName.has(k))byName.set(k,[]);byName.get(k).push(c)});
  const covered=new Set(),routeCovered=new Set(),callsCovered=new Set();
  let unlinked=0;
- scoped.filter(p=>!p.is_office_day&&!p.is_network_point).forEach(p=>{const ids=idsOf(p,byName);if(!ids.length)unlinked++;ids.forEach(id=>{routeCovered.add(id);covered.add(id)})});
- tasks.filter(t=>t.source==='route_call_monthly'&&include(String(t.due_date||''),r)&&(t.done||t.review_status!=='stale_review')).forEach(t=>{if(t.client_id){callsCovered.add(String(t.client_id));covered.add(String(t.client_id))}});
+ scoped.filter(p=>!p.is_office_day&&!p.is_network_point&&(p.approved===true||p.review_status==='approved')).forEach(p=>{const ids=idsOf(p,byName);if(!ids.length)unlinked++;ids.forEach(id=>{routeCovered.add(id);covered.add(id)})});
+ tasks.filter(t=>t.source==='route_call_monthly'&&include(String(t.due_date||''),r)&&(t.done||t.review_status!=='stale_review')).forEach(t=>{if(t.client_id&&(!t.manager_name||allowed.has(t.manager_name)&&(S.manager==='all'||t.manager_name===S.manager))){callsCovered.add(String(t.client_id));covered.add(String(t.client_id))}});
  const missing=active.filter(c=>!covered.has(String(c.id)));
  const buckets=new Map();scoped.forEach(p=>{if(!buckets.has(p.visit_date))buckets.set(p.visit_date,[]);buckets.get(p.visit_date).push(p)});
+ const checkDays=[],todayKey=today();
  const days={};let dateStr=r.from,working=0,filled=0,empty=0,over=0,atLimit=0;
  const dayManagers=S.manager==='all'?[...allowed]:[S.manager];
  while(dateStr<=r.to){
@@ -74,21 +86,26 @@ function snapshot(){
   const managerCounts=dayManagers.map(manager=>{
    const subset=rows.filter(p=>p.manager_name===manager);
    const points=new Set(subset.filter(p=>!p.is_office_day).map(pointKey));
-   return {manager,count:points.size,office:subset.some(p=>p.is_office_day)};
+   return {manager,away:away(manager,dateStr),count:points.size,office:subset.some(p=>p.is_office_day)};
   });
   const count=managerCounts.reduce((a,x)=>a+x.count,0),maxLoad=Math.max(0,...managerCounts.map(x=>x.count));
   const visits=rows.filter(p=>!p.is_network_point&&!p.is_office_day).length;
   const pending=rows.filter(p=>p.review_status!=='approved'&&p.approved!==true).length;
   const isWorkday=dow!==0&&dow!==6;
   days[dateStr]={rows,office,count,visits,pending,isWorkday,maxLoad,managerCounts};
-  if(isWorkday){working+=dayManagers.length;managerCounts.forEach(x=>{if(x.count||x.office)filled++;else empty++})}
+  if(isWorkday&&dateStr<=todayKey)for(const x of managerCounts){
+   if(x.away)continue;
+   working++;
+   if(x.count||x.office)filled++;
+   else{empty++;checkDays.push({manager:x.manager,date:dateStr});}
+  }
   over+=managerCounts.filter(x=>x.count>DAY_LIMIT).length;
   atLimit+=managerCounts.filter(x=>x.count===DAY_LIMIT).length;
   dateStr=add(dateStr,1);
  }
  const pending=scoped.filter(p=>p.review_status!=='approved'&&p.approved!==true).length;
  const percent=active.length?Math.round((active.length-missing.length)*100/active.length):null;
- return {r,active,scoped,days,filled,working,empty,over,atLimit,pending,missing,percent,unlinked,routeCovered,callsCovered};
+ return {r,active,scoped,days,filled,working,empty,checkDays,over,atLimit,pending,missing,percent,unlinked,routeCovered,callsCovered};
 }
 function styles(){
  if(document.getElementById(CSS))return;
@@ -168,11 +185,11 @@ function calendar(s){
 function brief(s){
  const out=[];
  if(!s.active.length)out.push(['ℹ️','Нет доступных активных клиентов для выбранного менеджера. Проверьте загрузку и фильтры.']);
- else if(s.missing.length)out.push(['🔴',s.missing.length+' клиентов не покрыты визитом или месячной задачей на прозвон в выбранном периоде.']);
- else out.push(['✅','Все закреплённые клиенты имеют плановый визит или прозвон в периоде.']);
+ else if(s.missing.length)out.push(['🔴',s.missing.length+' клиентов без утверждённого маршрута и задачи на прозвон.']);
+ else out.push(['✅','Для каждого клиента есть маршрут или задача на прозвон.']);
  if(s.over)out.push(['⚠️','Превышен лимит '+DAY_LIMIT+' точек в '+s.over+' днях менеджеров. Откройте даты и проверьте состав.']);
  else if(s.atLimit)out.push(['🟡',s.atLimit+' дн. запланированы ровно на лимит '+DAY_LIMIT+' точек.']);
- if(s.empty)out.push(['📅',s.empty+' будних дней без визитов и без офисного дня.']);
+ if(s.empty)out.push(['📅',s.empty+' рабочих дней без плана у менеджеров.']);
  if(s.pending)out.push(['🕒',s.pending+' строк маршрута имеют статус, отличный от утверждённого.']);
  if(!s.pending&&s.scoped.length)out.push(['✅','Все записи выбранного периода уже утверждены. Повторного согласования не требуется.']);
  if(s.unlinked)out.push(['🔎',s.unlinked+' строк не удалось однозначно сопоставить с клиентом; покрытие может быть занижено.']);
@@ -226,27 +243,36 @@ function missingRows(s){
    a.name.localeCompare(b.name,'ru'));
  return rows.slice(0,S.missingLimit).map(c=>'<div class="rd-list-row"><div><b>'+h(c.name||'Без названия')+
   '</b><small>'+h([c.manager_name,c.city,c.address].filter(Boolean).join(' · '))+'</small><small>'+
-  (s.callsCovered.has(String(c.id))?'Есть прозвон · визита в плане нет':'Контакт на месяц ещё не запланирован')+
+  (s.callsCovered.has(String(c.id))?'Есть прозвон · визита в утверждённом плане нет':'Контакт на месяц ещё не запланирован')+
   '</small></div><button type="button" data-action="add-client" data-client="'+h(c.id)+'">Добавить визит</button></div>').join('')+
   (!rows.length?'<p class="rd-sub">По выбранным условиям точек без визита нет.</p>':'')+
   (rows.length>S.missingLimit?'<button type="button" data-action="more-clients">Показать ещё · '+S.missingLimit+' из '+rows.length+'</button>':'');
 }
 function render(){
  if(!boss())return;const p=page();if(!p)return;
+ if(!calendarLoaded&&typeof w.loadManagerAbsencesV22732==='function'){
+  calendarLoaded=true;
+  w.loadManagerAbsencesV22732().then(rows=>{
+   if(calendarAbsences!==rows){
+    calendarAbsences=rows||[];
+    if(boss()&&page()?.classList.contains('active'))render();
+   }
+  });
+ }
  if(!S.month)S.month=selectedMonth();
  const el=root();if(!el)return;
  const s=snapshot(),now=monthName(S.month),selected=S.manager;
  const previousHistory=el.querySelector('[data-rd-monthly]');
  const managers=scopeManagers(),options='<option value="all">Все менеджеры</option>'+managers.map(m=>'<option value="'+h(m)+'"'+(m===selected?' selected':'')+'>'+h(m)+'</option>').join('');
  const status=!s.scoped.length?'Нет проекта':s.pending?'Требует проверки':'Утверждено';
- const activeCount=s.active.length;
  el.innerHTML=
  '<div class="rd-top"><div><h3>Маршрут на месяц</h3>'+(S.editor?'<button data-action="close-editor">← К календарю</button>':'')+'</div>'+
  '<div class="rd-filters"><details class="rd-manager-picker"><summary aria-label="Выбрать менеджера">'+h(selected==='all'?'Все менеджеры':selected)+'</summary><div class="rd-picker-menu"><input type="search" data-manager-search placeholder="Найти по фамилии" aria-label="Поиск менеджера"><select size="5" class="rd-select" aria-label="Менеджер" data-change="manager">'+options+'</select></div></details><label>Месяц <input class="rd-select" type="month" data-change="month" value="'+h(S.month)+'"></label></div></div>'+
  '<details data-rd-monthly><summary>Покрытие ТТ по месяцам · с августа 2026</summary><div data-rd-month-list></div></details><div data-rd-fact-coverage></div>'+
+ '<details class="rd-panel" id="rd360-empty"><summary>Без плана по датам · '+s.empty+'</summary>'+s.checkDays.map(x=>'<div class="rd-list-row">'+h(x.manager)+' · '+h(humanDay(x.date))+'</div>').join('')+'</details>'+
  '<div class="rd-grid">'+
- metric('','Покрытие клиентов · план',s.percent===null?'—':s.percent+'%',(activeCount-s.missing.length)+' из '+activeCount+' · в маршруте / на прозвоне',false,'missing')+
- metric('','Пустые дни',String(s.empty),'Будни без визитов и офиса',false,'empty')+
+ metric('','Клиенты без маршрута',String(s.active.filter(c=>!s.routeCovered.has(String(c.id))).length),'Открыть список · включая прозвон',false,'missing')+
+ metric('','Рабочие дни без плана',String(s.empty),'По менеджерам · по текущую дату',false,'empty')+
  metric('','Перегрузка',String(s.over),'Больше '+DAY_LIMIT+' ТТ на менеджера',s.over>0,'over')+
  metric('','Согласование',status,s.pending?'К согласованию · '+s.pending:'Записей в плане · '+s.scoped.length,s.pending>0,'approval')+
  '</div>'+
@@ -258,7 +284,7 @@ function render(){
   (S.auditLoading?'Загружаю анализ…':'Анализ маршрута за месяц')+'</button>'+
   (S.ai?.month===S.month?'<button data-action="ai-details">Открыть результаты</button>':'')+'</div>'+
   (S.auditError?'<p class="rd-sub" role="status">'+h(S.auditError)+'</p>':'')+'</section></aside></div>'+
- '<div class="rd-main"><details class="rd-panel" id="rd360-missing"'+(S.missingOpen?' open':'')+'><summary>Клиенты без визита · '+(s.active.filter(c=>!s.routeCovered.has(String(c.id))).length)+
+ '<div class="rd-main"><details class="rd-panel" id="rd360-missing"'+(S.missingOpen?' open':'')+'><summary>Клиенты без утверждённого маршрута · '+(s.active.filter(c=>!s.routeCovered.has(String(c.id))).length)+
  '</summary><input type="search" class="rd-client-search" data-rd-client-search placeholder="Клиент, город или менеджер" aria-label="Найти клиента без визита" value="'+h(S.missingSearch)+'">'+
  '<div class="rd-list" data-rd-client-rows>'+missingRows(s)+'</div></details><details class="rd-panel" id="rd360-over"><summary>⚠️ Перегруженные и заполненные до лимита дни</summary><div class="rd-list">'+
  Object.entries(s.days).flatMap(([d,x])=>(x.managerCounts||[]).filter(v=>v.count>=DAY_LIMIT).map(v=>'<div class="rd-list-row"><span>'+h(humanDay(d))+' · '+h(v.manager)+'</span><span>'+v.count+' точек · '+(v.count>DAY_LIMIT?'превышение':'лимит')+'</span></div>')).join('')+
@@ -393,7 +419,7 @@ function attach(){
    void w.resantaRouteAiActionV1({clientId:client.id,manager:client.manager_name,clientName:client.name,kind:'coverage',reason:'В выбранном месяце у точки нет визита.'},S.month);
   }
   else if(action==='over'){render();el.querySelector('#rd360-over').open=true;el.querySelector('#rd360-over').scrollIntoView({behavior:'smooth',block:'nearest'})}
-  else if(action==='empty'){const days=snapshot().days;S.day=Object.keys(days).find(d=>days[d].isWorkday&&!days[d].count&&!days[d].office)||'';render();el.querySelector('.rd-cal')?.scrollIntoView({block:'nearest'});}
+  else if(action==='empty'){const list=el.querySelector('#rd360-empty');list.open=true;list.scrollIntoView({block:'nearest'});}
   else if(action==='approval'){S.day=Object.entries(snapshot().days).find(([,value])=>value.pending)?.[0]||S.day;render();el.querySelector('.rd-cal')?.scrollIntoView({block:'nearest'});}
   else if(action==='audit'){void openAudit();}
   else if(action==='ai-details'){S.audit=true;render();document.getElementById('route-month-ai-audit-v1')?.scrollIntoView?.({behavior:'smooth',block:'start'})}

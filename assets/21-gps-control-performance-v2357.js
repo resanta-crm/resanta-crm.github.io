@@ -84,7 +84,7 @@ function renderRows(rows){
   if(!rows.length){
     const manager=filterValue('gps-control-manager'),day=dateValue();
     const link=manager&&manager!=='all'&&/^\d{4}-\d{2}-\d{2}$/.test(day)?
-      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day10#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
+      '<a class="btn-secondary" target="_blank" rel="noopener noreferrer" href="./assets/gps-viewer-v2360.html?v=day11#day='+encodeURIComponent(day)+'&amp;worker='+encodeURIComponent(manager)+'">Карта плана дня</a>':'';
     root.innerHTML='<div style="padding:18px;text-align:center;color:var(--sub)">За выбранную дату зарегистрированных рабочих дней нет. '+link+'</div>';return;
   }
   root.innerHTML='<table class="gps-route-table"><thead><tr><th>Менеджер</th><th>Статус</th><th>Рабочий день</th><th>Последнее положение</th><th>Пробег</th><th>Визиты</th><th>План</th><th>Контроль</th><th></th></tr></thead><tbody>'+
@@ -105,8 +105,8 @@ function renderRows(rows){
         '<td>'+statusBadge+serviceDetail+'</td>'+
         '<td>'+esc(clock(w.started_at))+' — '+(w.ended_at?esc(clock(w.ended_at)):'сейчас')+'<div style="font-size:10px;color:var(--sub)">'+esc(duration(w.started_at,w.ended_at))+'</div></td>'+
         '<td>'+currentPlace(w)+'</td>'+
-        '<td><b>'+esc(km(w.total_distance_m))+'</b></td>'+
-        '<td><b style="font-size:16px">'+total+'</b> клиент'+(total===1?'':'ов')+(off?'<div style="font-size:10px;color:#1D4ED8">из них вне плана '+off+'</div>':'')+'</td>'+
+        '<td><b>'+esc(km(w.total_distance_m))+'</b>'+(live&&t.needsCheck?'<small style="display:block">По записи GPS</small>':'')+'</td>'+
+        '<td><b style="font-size:16px">'+total+'</b>'+(total?' · по отчётам':' · нет отчётов')+(off?'<div style="font-size:10px;color:#1D4ED8">из них вне плана '+off+'</div>':'')+'</td>'+
         '<td><b>'+planVisited+' / '+planned+'</b>'+(pending?'<div style="font-size:10px;color:var(--sub)">осталось '+pending+'</div>':'<div class="ok" style="font-size:10px">план закрыт</div>')+'</td>'+
         '<td>'+control+'</td>'+
         '<td><button class="btn-secondary" onclick="crmOpenGpsViewerV2360(\''+escAttr(w.id)+'\')">Открыть маршрут</button></td>'+
