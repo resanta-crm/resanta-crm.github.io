@@ -2103,6 +2103,8 @@ function getClientPurchaseSummary(c){
     const prod=r.product||'Без наименования';
     if(!sg.items[prod])sg.items[prod]={product_name:prod,qty_total:0,revenue_total:0,last_purchase_month:null};
     const it=sg.items[prod];
+    if(!it.skus)it.skus=new Set();
+    if(r.sku)it.skus.add(String(r.sku));
     it.qty_total+=qty; it.revenue_total+=rev;
     if((qty||rev)&&(!it.last_purchase_month||r.month>it.last_purchase_month))it.last_purchase_month=r.month;
   });
@@ -4043,7 +4045,7 @@ async function openClient(id){
           const subRowId=rowId+'_sg'+si;
           const items=Object.values(sg.items).sort((a,b)=>(a.product_name||'').localeCompare(b.product_name||'','ru'));
           const itemsHtml=items.length
-            ?items.map(it=>'<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0 6px 34px;border-bottom:1px solid var(--border);font-size:12px;color:var(--sub)"><span>'+it.product_name+(it.last_purchase_month?' <span style="color:var(--sub);opacity:0.7">· посл. '+monthLabel(it.last_purchase_month)+'</span>':'')+'</span><span style="white-space:nowrap;margin-left:10px">'+(it.qty_total?Math.round(it.qty_total)+' шт · ':'')+fmt(it.revenue_total)+' BYN</span></div>').join('')
+            ?items.map(it=>'<div data-master-skus="'+encodeURIComponent([...(it.skus||[])].join('|'))+'" style="display:flex;align-items:center;justify-content:space-between;padding:6px 0 6px 34px;border-bottom:1px solid var(--border);font-size:12px;color:var(--sub)"><span>'+it.product_name+(it.last_purchase_month?' <span style="color:var(--sub);opacity:0.7">· посл. '+monthLabel(it.last_purchase_month)+'</span>':'')+'</span><span style="white-space:nowrap;margin-left:10px">'+(it.qty_total?Math.round(it.qty_total)+' шт · ':'')+fmt(it.revenue_total)+' BYN</span></div>').join('')
             :'<div style="padding:6px 0 6px 34px;font-size:12px;color:var(--sub)">Нет детализации по товарам</div>';
           const sgLastTag=sg.last_purchase_month?'<span style="font-size:11px;color:var(--sub);margin-left:6px">посл. '+monthLabel(sg.last_purchase_month)+'</span>':'';
           return '<div>'
@@ -4148,6 +4150,7 @@ async function openClient(id){
     +assortmentBlock
     +photosBlock
     +abcClientCardHtml(c)
+    +'<div data-stock-card data-stock-client="'+esc(id)+'"></div>'
     +maslistBlock
     +negBlock
     +(th?'<div style="font-size:12px;font-weight:600;color:var(--sub);text-transform:uppercase;margin-bottom:8px">ОТКРЫТЫЕ ЗАДАЧИ</div>'+th:'')
@@ -4165,6 +4168,7 @@ async function openClient(id){
       +'<button onclick="openMergeClient(\''+id+'\')" style="padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:none;cursor:pointer;font-size:12px">🔗 Объединить с другим клиентом (дубль)</button>'
       +'</div></div>':'');
   document.getElementById('modal-client').classList.add('open');
+  void window.crmStockAdvice?.mount(document.getElementById('modal-client-content'));
   window.crmNegotiations?.mountPoint(id);
   void window.crmClientArchive?.mount(c,document.getElementById('client-archive-card'));
 }
@@ -4675,6 +4679,7 @@ async function applyOpenTasksDecisions(containerId,decisions){
   }
 }
 async function renderQvOpenTasks(clientId){
+  window.crmStockAdvice?.visit('qv-open-tasks',clientId);
   const stands=window.crmStandPhotoReminders;
   const routeId=qvRoutePlanId;
   const day=qvVisitDate;
@@ -5722,6 +5727,7 @@ function openAddVisit(clientId){
   document.getElementById('visit-modal-title').textContent=clientId?'Визит — '+(allClients.find(x=>x.id===clientId)?.name||''):'Записать визит';
   if(!clientId){
     document.getElementById('visit-client-select').innerHTML='<div class="form-field"><label class="form-label">Клиент</label><input type="text" class="form-input" id="v-client-search" placeholder="Поиск клиента..." oninput="filterVisitClients()" autocomplete="off"><div id="v-client-list" style="max-height:200px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;display:none;background:#fff;position:relative;z-index:10"></div><input type="hidden" id="v-client"></div>';
+    window.crmStockAdvice?.visit('v-client-tasks',null);
     document.getElementById('v-client-tasks').style.display='none';
   } else {
     document.getElementById('visit-client-select').innerHTML='';
@@ -5745,6 +5751,7 @@ function setVResult(val){
 }
 
 function showVisitClientTasks(clientId){
+  window.crmStockAdvice?.visit('v-client-tasks',clientId);
   renderOpenTasksBlock(clientId,'v-client-tasks','v',vTaskDecisions);
 }
 function validateVOpenTasks(){return validateOpenTasksBlock('v-client-tasks',vTaskDecisions);}

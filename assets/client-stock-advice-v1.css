@@ -1,0 +1,23 @@
+.csa-panel {
+  background: #fffaed;
+  color: #493416;
+  border: 1px solid #e8c680;
+  border-left: 4px solid #be7006;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.csa-panel summary { cursor: pointer; font-weight: 650; color: #804509; }
+.csa-panel details > summary { padding-top: 8px; }
+.csa-note { font-size: 12px; color: #725527; }
+.csa-row { border-top: 1px solid #ead8af; margin-top: 8px; padding-top: 8px; }
+.csa-low, .csa-flag { font-weight: 650; color: #993e08; }
+.csa-mark { background: #fff2cc; color: #493416 !important; }
+.csa-flag { display: block; font-size: 12px; }
+[data-stock-compact] .csa-panel { margin: 5px 0; font-size: 12px; padding: 6px 8px; }
+[data-stock-compact] .csa-panel[open] { min-width: 220px; max-width: 330px; }
