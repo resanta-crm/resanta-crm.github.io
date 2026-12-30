@@ -107,10 +107,9 @@ def reconcile(book,dt,managers,imported):
     return docs
 
 def validate_preview(preview):
-    # The DB enforces both pilot quotas only on directors' escalations.
-    # A busy day for managers must not abort the entire workbook.
-    if 2*preview['pairs']>15 or preview['posted']!=0:
-        raise RuntimeError('VIT_PDZ quota')
+    # No daily cap for managers, DF or DFS. A preview must never write to chats.
+    if preview['posted'] != 0:
+        raise RuntimeError('VIT_PDZ preview wrote messages')
 
 
 def main():
