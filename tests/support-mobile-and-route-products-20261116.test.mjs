@@ -6,10 +6,21 @@ const {parseHTML}=await import(process.env.CRM_DOM_MODULE||'linkedom');
 const core=fs.readFileSync('assets/01-crm-core.js','utf8');
 const routeSource=core.slice(core.indexOf('function routeTaskHtml('),core.indexOf('function toggleRouteTaskBlock('));
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function route(tasks,prices=[]){const ctx={esc,allPrice:prices};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(routeSource,ctx);vm.runInContext(fs.readFileSync('assets/289-route-task-products-v1.js','utf8'),ctx);return ctx.routeTaskHtml(tasks,'test-route-task');}
+function routeContext(values={}){
+ const events=new EventTarget();
+ const ctx=vm.createContext({esc,allPrice:[],...values,addEventListener:events.addEventListener.bind(events)});
+ ctx.window=ctx;
+ vm.runInContext(routeSource,ctx);
+ return ctx;
+}
+function route(tasks,prices=[]){
+ const ctx=routeContext({allPrice:prices});
+ vm.runInContext(fs.readFileSync('assets/289-route-task-products-v1.js','utf8'),ctx);
+ return ctx.routeTaskHtml(tasks,'test-route-task');
+}
 test('ticket 7: base route renderer shows approved names even without optional module',()=>{
  const tasks=[{id:'kept',text:'Отгрузка, подтверждённая 1С: 72/14/52 — 2 шт.; 67/4/34 — 3 шт.',ai_stock_items:[{sku:'72/14/52',product:'Дрель-шуруповерт аккумуляторная ДА-20/2Li ЕА+ Eurolux',qty:2},{sku:'67/4/34',product:'Конвектор ОК-1600Ч Ресанта',qty:3}]}];
- const original=structuredClone(tasks),ctx={esc,allPrice:[]};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(routeSource,ctx);
+ const original=structuredClone(tasks),ctx=routeContext();
  const {document}=parseHTML(ctx.routeTaskHtml(tasks,'ticket-7'));
  assert.match(document.querySelector('.route-task-text').textContent,/72\/14\/52 · Дрель-шуруповерт аккумуляторная ДА-20\/2Li ЕА\+ Eurolux — 2 шт\./);
  assert.match(document.querySelector('.route-task-text').textContent,/67\/4\/34 · Конвектор ОК-1600Ч Ресанта — 3 шт\./);
@@ -27,9 +38,7 @@ test('ticket 7: opening the visit shows the same named products as the route',()
  const task={id:'kept',client_id:'point',text:'Отгрузка 72/14/52 — 2 шт.',ai_stock_items:[{sku:'72/14/52',product:'Дрель Eurolux',qty:2}]};
  const original=structuredClone(task);
  const {document}=parseHTML('<div id="qv-open-tasks"></div><div id="v-client-tasks"></div>');
- const ctx={esc,document,allTasks:[task],allPrice:[],isActiveTask:()=>true,addLocalDays:()=> '2026-11-28',TODAY:'2026-11-25'};
- vm.createContext(ctx);
- vm.runInContext(routeSource,ctx);
+ const ctx=routeContext({document,allTasks:[task],isActiveTask:()=>true,addLocalDays:()=> '2026-11-28',TODAY:'2026-11-25'});
  vm.runInContext(core.slice(core.indexOf('function renderOpenTasksBlock('),core.indexOf('function setTaskDecision(')),ctx);
  for(const [id,prefix] of [['qv-open-tasks','qv'],['v-client-tasks','v']]){
   ctx.renderOpenTasksBlock('point',id,prefix,{});

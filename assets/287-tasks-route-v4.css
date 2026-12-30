@@ -99,3 +99,7 @@
 .tr-client-efficiency{position:relative;margin-inline-start:auto;color:var(--a,#16619c)}
 .tr-client-efficiency summary{cursor:pointer;font-weight:700;white-space:nowrap}
 .tr-client-efficiency small{position:absolute;z-index:2;right:0;min-width:10rem;padding:.5rem;background:var(--card,#fff);border:1px solid var(--border,#dce6ef);border-radius:.5rem;color:var(--text,#152238)}
+
+#tasks-route-v4 .tr-overdue-info{display:grid;gap:3px;line-height:1.4;text-align:left;color:var(--tr-ink);font-size:13px}
+#tasks-route-v4 .tr-client .tr-overdue-info{margin:3px 0}
+#tasks-route-v4 .tr-overdue-info>span:first-child strong{color:#943b23}
